@@ -68,6 +68,9 @@ a previously qualified source archive with both one-operation and
 two-operation conditional-rewrite procedures; it was not used to generate a
 real cohort. The real signed lifecycle, including typed response packets and
 full cost accounting, remains unrun. No real typed cohort has been created or
-run. The lifecycle reducer audits checkpoint-referenced child cost receipts
-and binds its answer-free report to the checkpoint; oracle close receipts do
-not yet validate a complete lifecycle-cost inventory.
+run. The lifecycle reducer reloads checkpoint-referenced child cost receipts
+and compares them with the receipts observed by its custodian, oracle, and
+runner request methods. This detects a returned child receipt that was omitted
+from checkpoint accumulation. It is not yet a protocol-derived expected-call
+inventory, and it does not account for supervisor, preflight, or other setup
+overhead. Oracle close receipts do not validate complete lifecycle costs.

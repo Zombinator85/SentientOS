@@ -544,6 +544,7 @@ class CycleLifecycleRuntime:
 
     def __init__(self, *, repository_root: str | Path | None = None) -> None:
         _require_root_wsl()
+        self._observed_process_cost_receipts: dict[str, str] = {}
         self.repository_root = (Path(repository_root) if repository_root is not None
             else Path(__file__).resolve().parents[1]).resolve(strict=True)
         if not self.repository_root.is_dir():
@@ -1216,6 +1217,31 @@ class CycleLifecycleRuntime:
                 "cycle_supervisor_process_measurement_invalid")
         return values
 
+    def _record_observed_process_cost_receipt(self, measurement: Any) -> None:
+        """Remember each role-process receipt returned to this coordinator."""
+        cost = self.process_cost_record(measurement)
+        if cost is None or "receipt_ref" not in cost:
+            return
+        receipt_ref = cost["receipt_ref"]
+        request_digest = receipt_ref["request_digest"]
+        record_digest = receipt_ref["record_digest"]
+        receipts = getattr(self, "_observed_process_cost_receipts", None)
+        if receipts is None:
+            receipts = {}
+            self._observed_process_cost_receipts = receipts
+        prior = receipts.get(request_digest)
+        if prior is not None and prior != record_digest:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_process_cost_receipt_binding_invalid")
+        receipts[request_digest] = record_digest
+
+    def observed_process_cost_receipt_refs(self) -> list[dict[str, str]]:
+        """Return the unique child receipts observed through runtime methods."""
+        receipts = getattr(self, "_observed_process_cost_receipts", {})
+        return [{"request_digest": request_digest,
+            "record_digest": record_digest}
+            for request_digest, record_digest in sorted(receipts.items())]
+
     def custodian_action(self, *, request_name: str,
             payload: Mapping[str, Any]) -> tuple[Mapping[str, Any], Any]:
         from tools.cognition_cycle_runner_process import run_cycle_request
@@ -1235,6 +1261,7 @@ class CycleLifecycleRuntime:
             response, cost = self._validated_saved_process_cost(record=saved,
                 role="custodian", arm_condition=None,
                 request_name=request_name, payload=payload)
+            self._record_observed_process_cost_receipt(cost)
             return response, cost
         self._raise_for_prior_process_failure(role="custodian",
             arm_condition=None, request_name=request_name, payload=payload)
@@ -1247,6 +1274,7 @@ class CycleLifecycleRuntime:
         cost = self._save_process_cost_record(role="custodian",
             arm_condition=None, request_name=request_name, payload=payload,
             measurement=measurement)
+        self._record_observed_process_cost_receipt(cost)
         return response, cost
 
     def oracle_request(self, *, request_name: str,
@@ -1268,6 +1296,7 @@ class CycleLifecycleRuntime:
             saved_response, cost = self._validated_saved_process_cost(
                 record=saved, role="oracle", arm_condition=None,
                 request_name=request_name, payload=payload)
+            self._record_observed_process_cost_receipt(cost)
             result_name = saved_response.get("result_name")
             if not isinstance(result_name, str) or re.fullmatch(
                     r"[A-Za-z0-9_.-]{1,180}\.result\.json", result_name) is None:
@@ -1313,6 +1342,7 @@ class CycleLifecycleRuntime:
                 "cycle_supervisor_oracle_packet_digest_mismatch")
         cost = self._save_process_cost_record(role="oracle", arm_condition=None,
             request_name=request_name, payload=payload, measurement=measurement)
+        self._record_observed_process_cost_receipt(cost)
         return packet, cost
 
     def oracle_public_identity(self) -> tuple[Mapping[str, Any], Any]:
@@ -1327,6 +1357,7 @@ class CycleLifecycleRuntime:
             response, cost = self._validated_saved_process_cost(record=saved,
                 role="oracle-control", arm_condition=None,
                 request_name=name, payload=payload)
+            self._record_observed_process_cost_receipt(cost)
             return response, cost
         self._raise_for_prior_process_failure(role="oracle-control",
             arm_condition=None, request_name=name, payload=payload)
@@ -1350,6 +1381,7 @@ class CycleLifecycleRuntime:
         cost = self._save_process_cost_record(role="oracle-control",
             arm_condition=None, request_name=name, payload=payload,
             measurement=measurement)
+        self._record_observed_process_cost_receipt(cost)
         return response, cost
 
     def attest_seed_policy(self, *, request_name: str,
@@ -1587,6 +1619,7 @@ class CycleLifecycleRuntime:
             saved_response, cost = self._validated_saved_process_cost(
                 record=saved, role="runner", arm_condition=arm_condition,
                 request_name=request_name, payload=payload)
+            self._record_observed_process_cost_receipt(cost)
             response_path = RESPONSES / slug / expected_response_name
             packet = self._read_json(path=response_path,
                 owner=self._uid[arm_condition], group=self._gid["sc-out-" + slug],
@@ -1651,6 +1684,7 @@ class CycleLifecycleRuntime:
         cost = self._save_process_cost_record(role="runner",
             arm_condition=arm_condition, request_name=request_name,
             payload=payload, measurement=measurement)
+        self._record_observed_process_cost_receipt(cost)
         return packet, cost
 
     def acquire_one(self, *, arm_condition: str, request_prefix: str,
@@ -1907,8 +1941,10 @@ def summarize_process_costs(
 
 
 def audit_lifecycle_process_cost_receipts(*, checkpoint: Mapping[str, Any],
-        receipt_records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Audit checkpoint-bound child costs while reporting unbound extras."""
+        receipt_records: Sequence[Mapping[str, Any]],
+        observed_process_cost_receipt_refs: Sequence[Mapping[str, Any]]
+            | None = None) -> dict[str, Any]:
+    """Audit checkpoint costs and optionally reconcile runtime observations."""
     checkpoint = _validate_checkpoint_value(checkpoint=checkpoint)
     by_request: dict[str, Mapping[str, Any]] = {}
     extras = 0
@@ -1965,20 +2001,49 @@ def audit_lifecycle_process_cost_receipts(*, checkpoint: Mapping[str, Any],
         checkpoint["process_cost"]["process_count"])
     totals_match = (not missing and legacy_unbound == 0
         and bound_costs == checkpoint["process_cost"])
+    observed: dict[str, str] | None = None
+    if observed_process_cost_receipt_refs is not None:
+        observed = {}
+        for receipt_ref in observed_process_cost_receipt_refs:
+            if (not isinstance(receipt_ref, Mapping)
+                    or set(receipt_ref) != {"request_digest", "record_digest"}
+                    or any(not isinstance(receipt_ref.get(key), str)
+                        or _DIGEST.fullmatch(receipt_ref[key]) is None
+                        for key in ("request_digest", "record_digest"))):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_process_cost_receipt_binding_invalid")
+            request_digest = receipt_ref["request_digest"]
+            record_digest = receipt_ref["record_digest"]
+            if (request_digest in observed
+                    and observed[request_digest] != record_digest):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_process_cost_receipt_binding_invalid")
+            observed[request_digest] = record_digest
+    observed_calls_match = observed is not None and observed == expected
     semantic = {"schema_version":
-            "sentientos.boolean_cycle_process_cost_receipt_audit:v1",
-        "scope": "checkpoint-referenced-receipts-only",
+            "sentientos.boolean_cycle_process_cost_receipt_audit:v2",
+        "scope": "checkpoint-referenced-receipts-with-runtime-observation-check",
         "checkpoint_digest": checkpoint["state_digest"],
         "authority": False,
         "bound_receipt_count": len(by_request),
         "missing_receipt_count": len(missing),
         "unbound_extra_receipt_count": extras,
+        "runtime_observed_process_call_count": len(observed or {}),
+        "runtime_observed_calls_missing_checkpoint_binding_count": (
+            len(set(observed or {}) - set(expected))),
+        "checkpoint_refs_not_runtime_observed_count": (
+            len(set(expected) - set(observed or {}))),
+        "runtime_observed_record_digest_mismatch_count": (
+            sum(observed[request_digest] != expected[request_digest]
+                for request_digest in set(observed or {}) & set(expected))),
+        "runtime_observed_calls_all_checkpoint_bound": observed_calls_match,
         "legacy_unbound_process_count": legacy_unbound,
         "bound_process_cost": bound_costs,
         "checkpoint_process_cost": dict(checkpoint["process_cost"]),
         "bound_totals_match_checkpoint": totals_match,
         "complete_process_costs_validated": False,
-        "complete": totals_match}
+        "complete": totals_match and (
+            observed is None or observed_calls_match)}
     return {**semantic, "audit_digest": _digest(semantic)}
 
 
@@ -2597,10 +2662,14 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
             stage=f"generation_{generation_index}_closed",
             evidence=public_summary, process_measurements=generation_costs)
 
+    observed_receipt_refs = getattr(
+        runtime, "observed_process_cost_receipt_refs", None)
     cost_receipt_audit = audit_lifecycle_process_cost_receipts(
         checkpoint=checkpoint,
         receipt_records=runtime.load_checkpoint_process_cost_receipts(
-            checkpoint=checkpoint))
+            checkpoint=checkpoint),
+        observed_process_cost_receipt_refs=(observed_receipt_refs()
+            if callable(observed_receipt_refs) else None))
     if not cost_receipt_audit["complete"]:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_process_cost_receipt_audit_incomplete")
