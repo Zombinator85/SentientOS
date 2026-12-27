@@ -67,8 +67,79 @@ process-cost receipt ledger; the reported lifecycle process costs do not
 include its cost. Neither value should be presented as a complete end-to-end
 acquisition cost.
 
-This code path has CPU fixture coverage and a disposable WSL staging preflight.
-Those checks do not establish transfer, durable learning, or a completed
-three-generation pilot. Always use a fresh run namespace for a changed
-protocol; do not resume an incomplete namespace with changed implementation
-digests.
+## Completed CPU pilot: 2027-01-09
+
+A three-generation run completed on fresh typed-sequence targets with two
+tasks per generation. The source archive and each generation were closed by
+the isolated oracle. All three generation-close attestations were independently
+verified against their embedded public key, protocol, scorer, and close
+digests. Each close reports complete held-out scoring and no answer values
+revealed.
+
+The run bound protocol digest
+`sha256:a2b6b35a733181f7998dc43c487d21e89041d9bfa07d03870e02c816ccf413fd`
+and external-source evidence digest
+`sha256:b5a1051399cbfc30273bba64369790833de56bdd0880e9e7513dfe2d959dc3b8`.
+No task prompts, answers, keys, raw receipts, or machine paths are published.
+
+| Generation | Arm | Qualified | Held out | Candidate evaluations | Arm CPU seconds | Arm wall seconds |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | Library, cumulative history | 2/2 | 4/4 | 736 | 1.60 | 2.45 |
+| 0 | Library, static history | 2/2 | 4/4 | 736 | 1.60 | 2.45 |
+| 0 | Library, no history | 2/2 | 4/4 | 736 | 1.96 | 2.96 |
+| 0 | No library, cumulative history | 2/2 | 4/4 | 136 | 1.58 | 2.45 |
+| 0 | No library, static history | 2/2 | 4/4 | 136 | 1.57 | 2.44 |
+| 0 | No library, no history | 2/2 | 4/4 | 136 | 1.94 | 2.96 |
+| 0 | Ordinary exposure | 2/2 | 4/4 | 136 | 1.91 | 2.96 |
+| 1 | Library, cumulative history | 2/2 | 4/4 | 5,575 | 1.90 | 2.69 |
+| 1 | Library, static history | 2/2 | 4/4 | 2,495 | 1.65 | 2.54 |
+| 1 | Library, no history | 2/2 | 4/4 | 2,495 | 2.01 | 3.06 |
+| 1 | No library, cumulative history | 0/2 | 0/4 | 653 | 0.63 | 0.90 |
+| 1 | No library, static history | 0/2 | 0/4 | 653 | 0.58 | 0.85 |
+| 1 | No library, no history | 0/2 | 0/4 | 653 | 0.94 | 1.37 |
+| 1 | Ordinary exposure | 0/2 | 0/4 | 653 | 0.94 | 1.26 |
+| 2 | Library, cumulative history | 2/2 | 4/4 | 5,377 | 2.00 | 2.85 |
+| 2 | Library, static history | 2/2 | 4/4 | 5,377 | 1.82 | 2.70 |
+| 2 | Library, no history | 2/2 | 4/4 | 5,377 | 2.15 | 3.11 |
+| 2 | No library, cumulative history | 0/2 | 0/4 | 689 | 0.79 | 1.05 |
+| 2 | No library, static history | 0/2 | 0/4 | 689 | 0.57 | 0.85 |
+| 2 | No library, no history | 0/2 | 0/4 | 689 | 0.94 | 1.26 |
+| 2 | Ordinary exposure | 0/2 | 0/4 | 689 | 0.94 | 1.37 |
+
+The cumulative-history policy selected `text_literal_predicate` at generation
+0, `double_conditional_rewrite` at generation 1, and
+`single_conditional_rewrite` at generation 2. Static-history and no-history
+policies selected `text_literal_predicate` throughout. Thus earlier outcomes
+did change cumulative selection. They did not improve qualification or held-
+out accuracy: all library arms matched at 2/2 qualified and 4/4 held out at
+every generation. At generation 1 cumulative history used 5,575 candidate
+evaluations versus 2,495 in each library control, with no accuracy gain. At
+generation 2 all three library arms used 5,377 evaluations and had the same
+accuracy. The no-library cumulative arm also changed strategy at generations
+1 and 2, but failed both tasks in each generation, matching its static and
+no-history controls.
+
+This is evidence that a retained executable procedure library supported
+acquisition and held-out execution on the later typed-sequence generations.
+It is not evidence that cumulative outcomes improved acquisition: library
+availability explains the observed success, while the cumulative-history
+contrast shows no accuracy benefit and incurs greater search work at
+generation 1. The pilot is small and does not establish durable or general
+developmental learning.
+
+The lifecycle recorded 219 process-cost receipts totaling 46.03 CPU seconds
+and 67.45 wall seconds. Per-generation totals, including one shared process
+not attributed to an arm, were 12.59 CPU / 19.23 wall seconds for generation
+0, 9.06 / 13.19 for generation 1, and 9.64 / 13.74 for generation 2. Strategy
+seed acquisition and closure used 12.13 CPU / 18.27 wall seconds. Shared
+source verification/publication and cohort preparation used another 2.61 CPU
+/ 3.03 wall seconds. The receipt references and totals match the checkpoint,
+but the audit leaves `complete_process_costs_validated` false. These are
+receipt-backed process measurements, not independently validated end-to-end
+costs. Historical source acquisition cost is unavailable, and the initial
+source-evidence staging copy is outside the lifecycle ledger. No complete
+end-to-end acquisition-cost claim is supported.
+
+The run used CPU-only model-free search (`gpu: false`, `model_inference:
+false`). Always use a fresh run namespace for a changed protocol; do not
+resume an incomplete namespace with changed implementation digests.
