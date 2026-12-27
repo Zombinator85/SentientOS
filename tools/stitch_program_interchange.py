@@ -256,6 +256,27 @@ def _expand_stitch_json_term(*, expression: str, abstractions: Any,
 
     budget = [0]
 
+    def apply_remaining_arguments(function: Any, arguments: Sequence[Any], *,
+            bindings: list[Any] | None, stack: tuple[str, ...], depth: int
+            ) -> Any:
+        """Apply arguments beyond an abstraction's declared arity.
+
+        Stitch permits an abstraction to return a function and then applies
+        additional arguments to that result. Its surface syntax renders that
+        as one flat parenthesized application, so the first abstraction call
+        consumes exactly its declared arity and the remaining arguments are
+        applied to the expanded result.
+        """
+        if not arguments:
+            return function
+        if isinstance(function, list) and function and isinstance(
+                function[0], str):
+            application = [*function, *arguments]
+        else:
+            application = [function, *arguments]
+        return expand(application, bindings=bindings, stack=stack,
+            depth=depth + 1)
+
     def expand(term: Any, *, bindings: list[Any] | None,
             stack: tuple[str, ...], depth: int) -> Any:
         budget[0] += 1
@@ -288,7 +309,7 @@ def _expand_stitch_json_term(*, expression: str, abstractions: Any,
         if isinstance(head, str) and head in definitions:
             arity, body = definitions[head]
             arguments = term[1:]
-            if len(arguments) != arity:
+            if len(arguments) < arity:
                 raise StitchInterchangeError(
                     "stitch_abstraction_arity_mismatch")
             if head in stack:
@@ -300,9 +321,13 @@ def _expand_stitch_json_term(*, expression: str, abstractions: Any,
                         "stitch_abstraction_arity_mismatch")
             else:
                 resolved_arguments = [expand(argument, bindings=bindings,
-                    stack=stack, depth=depth + 1) for argument in arguments]
-            return expand(body, bindings=resolved_arguments,
+                    stack=stack, depth=depth + 1)
+                    for argument in arguments[:arity]]
+            expanded_body = expand(body, bindings=resolved_arguments,
                 stack=stack + (head,), depth=depth + 1)
+            return apply_remaining_arguments(expanded_body,
+                arguments[arity:], bindings=bindings, stack=stack,
+                depth=depth + 1)
         return [expand(part, bindings=bindings, stack=stack,
             depth=depth + 1) for part in term]
 

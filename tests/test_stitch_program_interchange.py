@@ -177,6 +177,29 @@ def test_stitch_abstraction_expansion_restores_source_program():
     assert expanded == program
 
 
+def test_stitch_abstraction_expansion_supports_overapplied_function_results():
+    program = [{"op": "fixture_operation", "value": "x"}]
+    source = encode_stitch_program(program=program)
+    constructor = "sentientos_json_array_cons"
+    rewritten = source.replace("(" + constructor + " ",
+        "(fn_1 " + constructor + " ", 1)
+    abstractions = [
+        {"name": "fn_0", "arity": 1, "body": "#0"},
+        {"name": "fn_1", "arity": 1, "body": "(fn_0 #0)"},
+    ]
+
+    expanded = expand_stitch_program(expression=rewritten,
+        abstractions=abstractions)
+
+    assert expanded == program
+
+    malformed = rewritten[:-1] + " " + _scalar("extra") + ")"
+    with pytest.raises(StitchInterchangeError,
+            match="stitch_program_constructor_invalid"):
+        expand_stitch_program(expression=malformed,
+            abstractions=abstractions)
+
+
 def test_stitch_hierarchical_abstractions_expand_in_dependency_order():
     program = [{"op": "fixture_operation", "value": "x"}]
     value = _scalar("x")
