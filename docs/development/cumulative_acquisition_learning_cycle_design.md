@@ -821,6 +821,15 @@ implementation and cannot confirm the corrected selector. The result is
 retained as historical diagnostic evidence; confirmation requires a fresh
 cohort frozen after the corrected selector is integrated.
 
+A fresh target cohort was run after the corrected implementation reached
+`main`, using independently verified external typed-sequence source evidence.
+The [v2 transfer report](cumulative_acquisition_transfer_v2_evidence.md)
+records validated signed closes, full target-process costs, and selection
+changes. Cumulative history changed later choices but did not improve
+qualification or held-out accuracy over static history. Historical source
+acquisition costs remain incomplete, and the fresh-source path still needs a
+qualified text-to-text acquisition route.
+
 ## Decision rule
 
 Evidence for developmental improvement requires the cumulative system to
