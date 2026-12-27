@@ -11,10 +11,15 @@ discovers from the same independently qualified source-procedure bank improve
 acquisition over primitive-only search or direct retained-procedure search,
 after charging for abstraction discovery and all candidate work?
 
-This is the first test of the abstraction representation. A positive result
-would justify a later cumulative-history comparison. A null result, a
-non-transferable abstraction, or a cost increase at matched competence must
-remain visible and should prevent lifecycle expansion based on this result.
+The preserved [cumulative acquisition v5 evidence](cumulative_acquisition_v5_evidence.md)
+already records two-generation qualified-procedure reuse and extension with
+lower candidate-filtering work at matched competence. It does not test Stitch
+abstractions, outcome-guided selection, or full lifecycle cost. This is the
+first test of the Stitch abstraction representation; a positive result would
+motivate a follow-up that adds discovered abstractions to cumulative
+acquisition. A null result, a non-transferable abstraction, or a cost increase
+at matched competence must remain visible and should prevent lifecycle
+expansion based on this result.
 
 ## Matched treatments
 
