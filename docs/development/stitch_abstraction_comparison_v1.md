@@ -115,6 +115,14 @@ program-response schema and independent candidate scorer can be reused, as
 confirmed by a CPU regression; policy and runner state need a new versioned
 binding so a Stitch proposal cannot be mislabeled as a v1 strategy.
 
+`tools/boolean_procedure_cycle_treatment_binding.py` now defines the closed,
+answer-free treatment binding packet for the task, protocol, common source
+archive identity, search implementation, candidate budget, and treatment's
+authorized material digest. Its verifier rejects mismatched treatment/material
+pairs and tampering. It is a data-contract prerequisite only: it is not signed,
+consumed by a runner, or an OS isolation mechanism. Those integrations and the
+scorer-side attestation remain required before a cohort can be generated.
+
 Before generating the pilot cohort, use the existing isolated WSL
 custodian/oracle/runner boundary for a disposable access preflight. Verify
 that each runner cannot read answer material, keys, other treatment state, or
