@@ -43,6 +43,7 @@ from tools.score_boolean_procedure_cycle_packets import (
     _select_cumulative_history,
     _select_seed_history,
 )
+from tools import score_boolean_procedure_cycle_independent as cycle_scorer
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
 )
@@ -3250,6 +3251,8 @@ def build_target_policy(*, cohort: Mapping[str, Any], seed_cohort: Mapping[str, 
                 closures.append(close["close_digest"])
         selector_inputs = {
             "task_profile_digest": profile,
+            "target_program_depth": cycle_scorer._recursive_program_cost(
+                task["program"]),
             "procedure_archive_digest": procedure_archive_digest,
             "strategy_revision_digests": strategy_revisions,
             "protocol_digest": protocol_digest,
