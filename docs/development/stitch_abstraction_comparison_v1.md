@@ -132,9 +132,12 @@ dedicated identities for these treatments, with separate inbox, response, and
 learner-state directories. Only the retained-procedure identity receives the
 qualified procedure-archive group; the Stitch identity receives a template
 packet through its own inbox. The default disposable preflight covers these
-identities along with existing cycle and history-baseline identities. These
-accounts have not been provisioned and the expanded preflight has not been
-run; the changes are implementation only.
+identities along with existing cycle and history-baseline identities. The
+three accounts were provisioned in Ubuntu 24.04 WSL, and the disposable
+preflight passed across all 14 identities, including cross-arm input/response/
+state denial, oracle-only score and sealed access, network isolation, and
+sentinel cleanup. This verifies the OS boundary configuration; it does not
+verify a v2 runner or authorize a cohort.
 
 Before generating the pilot cohort, use the existing isolated WSL
 custodian/oracle/runner boundary for a disposable access preflight. Verify
