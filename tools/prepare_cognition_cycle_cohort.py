@@ -284,16 +284,36 @@ def _sequence_probe_rows(*, generation: int, variant: int,
             else source_program[-1])
 
         def match_element(index: int, role: str, separator: str = " ") -> str:
+            if (len(source_program) == 2
+                    and source_program[1].get("op")
+                        == "text_replace_after_token"):
+                first, second = source_program
+                return (f"lead{tag}{role}{index} "
+                    f"{first['preceding_token']}{separator}"
+                    f"{first['target_token']} {second['target_token']}")
             return (f"lead{tag}{role}{index} {match_operation['preceding_token']}"
                 f"{separator}{match_operation['target_token']}")
 
-        def no_match_element(index: int, role: str) -> str:
+        def no_match_element(index: int, role: str, *,
+                break_second_condition: bool) -> str:
             if (len(source_program) == 2
                     and source_program[-1].get("op") == "text_suffix"):
                 source_op = source_program[0]
                 return (f"lead{tag}{role}{index} {source_op['preceding_token']} "
                     f"{source_op['replacement']} gap{tag}{role}{index} "
                     f"{source_op['target_token']}")
+            if (len(source_program) == 2
+                    and source_program[1].get("op")
+                        == "text_replace_after_token"):
+                first, second = source_program
+                gap = f"gap{tag}{role}{index}"
+                if break_second_condition:
+                    return (f"lead{tag}{role}{index} "
+                        f"{first['preceding_token']} {first['target_token']} "
+                        f"{gap} {second['target_token']}")
+                return (f"lead{tag}{role}{index} "
+                    f"{first['preceding_token']} {gap} "
+                    f"{first['target_token']} {second['target_token']}")
             parts = [f"lead{tag}{role}{index}"]
             for operation_index, source_op in enumerate(source_program):
                 if source_op.get("op") != "text_replace_after_token":
@@ -308,7 +328,8 @@ def _sequence_probe_rows(*, generation: int, variant: int,
                 spacing: str = " ") -> list[str]:
             return [match_element(row_index * 2 + position, role, spacing)
                 if position in matching_positions else
-                no_match_element(row_index * 2 + position, role)
+                no_match_element(row_index * 2 + position, role,
+                    break_second_condition=row_index % 2 == 1)
                 for position in range(2)]
 
         if variant == 0:
@@ -402,6 +423,9 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
                 and row["candidate_program"][1]["value"]))
         and (row["candidate_program"][1].get("op")
             != "text_replace_after_token" or (
+                row["candidate_program"][0]["replacement"]
+                    == row["candidate_program"][1]["preceding_token"]
+                and
                 isinstance(row["candidate_program"][1].get("replacement"), str)
                 and row["candidate_program"][1]["replacement"]))
         and not any(char.isspace() for char in

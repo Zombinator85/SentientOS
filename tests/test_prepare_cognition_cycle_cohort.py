@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import itertools
+
 import pytest
 from sentientos.experimental_procedural_skill import (
+    _execute_program,
+    _program_digest,
     build_experimental_procedure,
     build_target_validated_procedure_from_skill,
     build_sequence_map_text_operation,
@@ -266,14 +270,13 @@ def test_sequence_cohort_preparation_builds_three_recursive_cost_generations():
         context_char="8",
         program=[{"op": "text_replace_after_token",
             "preceding_token": "earlier", "target_token": "delta",
-            "replacement": "umber"},
+            "replacement": "next"},
             {"op": "text_replace_after_token",
                 "preceding_token": "next", "target_token": "gamma",
                 "replacement": "indigo"}],
-        examples=[("earlier delta", "earlier umber"),
-            ("next gamma", "next indigo"),
-            ("earlier delta next gamma",
-                "earlier umber next indigo")])
+        examples=[("earlier delta gamma", "earlier next indigo"),
+            ("earlier  delta  gamma", "earlier  next  indigo"),
+            ("earlier filler delta gamma", "earlier filler delta gamma")])
     archive = build_experimental_procedure_archive(
         archive_id="sequence-cycle-source-fixture",
         procedures=[single, double, double_conditional],
@@ -318,6 +321,85 @@ def test_sequence_cohort_preparation_builds_three_recursive_cost_generations():
         CYCLE_CONDITIONS[0]][0]
     assert cycle_task_profile_digest(task=generation_one_task) != (
         cycle_task_profile_digest(task=generation_two_task))
+
+    target_tasks = [task for generation in cohort["generations"]
+        for task in generation["tasks_by_condition"][CYCLE_CONDITIONS[0]]]
+    assert all({_execute_program(row["input"], task["program"],
+            "sequence_text", "boolean") for row in task["probe_rows"]}
+        == {False, True} for task in target_tasks)
+    for task in target_tasks:
+        mapped = task["program"][0]
+        if (mapped.get("op") != "sequence_map_text"
+                or len(mapped.get("program", [])) != 2
+                or mapped["program"][1].get("op")
+                    != "text_replace_after_token"):
+            continue
+        source_program = mapped["program"]
+        positive_inputs = [row["input"] for row in task["probe_rows"]
+            if _execute_program(row["input"], task["program"],
+                "sequence_text", "boolean")]
+        first, second = source_program
+        assert first["replacement"] == second["preceding_token"]
+        assert any(any(
+            f"{first['preceding_token']} {first['target_token']} "
+                f"{second['target_token']}" in element
+            for element in input_value) for input_value in positive_inputs)
+        for operation in source_program:
+            one_operation = [{**mapped, "program": [operation],
+                    "source_program_digest": _program_digest([operation])},
+                task["program"][1]]
+            assert not any(_execute_program(input_value, one_operation,
+                "sequence_text", "boolean") for input_value in positive_inputs)
+    constants = set()
+    terminal_literals = set()
+    for task in target_tasks:
+        for operation in task["program"]:
+            if operation.get("op") == "sequence_map_text":
+                operations = operation["program"]
+            else:
+                operations = [operation]
+            for nested in operations:
+                for field in ("value", "preceding_token", "target_token",
+                        "replacement"):
+                    value = nested.get(field)
+                    if isinstance(value, str) and value:
+                        constants.add(value)
+                        constants.update(value.split())
+            final = task["program"][-1]
+            if final.get("op") in {
+                    "sequence_contains_literal",
+                    "sequence_first_contains_literal",
+                    "sequence_last_contains_literal"}:
+                terminal_literals.add(final["value"])
+
+    items = set(constants)
+    items.update(left + " " + right
+        for left, right in itertools.product(constants, repeat=2))
+    items.update(("prior  alpha", "prior\talpha", "earlier  delta",
+        "earlier\tdelta", "next  gamma", "next\tgamma"))
+    domain = [list(value) for value in sorted({tuple(row)
+        for task in target_tasks for row in task["probe_rows"]})]
+    domain.extend([list(row) for size in range(3)
+        for row in itertools.product(sorted(items), repeat=size)])
+
+    def behavior(program):
+        return tuple(_execute_program(value, program, "sequence_text",
+            "boolean") for value in domain)
+
+    target_vectors = [behavior(task["program"]) for task in target_tasks]
+    assert len(set(target_vectors)) == len(target_vectors)
+    assert all(any(vector) and not all(vector) for vector in target_vectors)
+    historical_programs = [
+        [{"op": operation, "value": literal}]
+        for operation in ("sequence_contains_literal",
+            "sequence_first_contains_literal",
+            "sequence_last_contains_literal")
+        for literal in terminal_literals]
+    historical_programs.extend([[
+        {"op": "sequence_length_parity", "parity": parity}]
+        for parity in (0, 1)])
+    historical_vectors = {behavior(program) for program in historical_programs}
+    assert not any(vector in historical_vectors for vector in target_vectors)
 
 
 def test_prepared_roster_binds_a_larger_generation_count():
