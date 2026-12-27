@@ -74,6 +74,20 @@ that endpoint.
   Procedures were experimenter specified and the result excludes complete
   source and lifecycle costs. It supports bounded sequential reuse, not
   autonomous learning-to-learn.
+- The saved [cumulative acquisition v5 audit](cumulative_acquisition_v5_evidence.md)
+  reports matched 120/120 held-out accuracy for finite-grammar and prior-
+  archive composition arms, with 4,172,116 versus 9,780 candidate replays.
+  Feedback labels did not change selection, and the replay metric excludes
+  archive construction and other lifecycle costs.
+- The saved [cumulative acquisition v6 audit](cumulative_acquisition_v6_evidence.md)
+  reports 20/20 target transfers and 120/120 held-out items for a prior-
+  archive composition arm while both the context-withheld and finite-grammar
+  no-history controls abstained on all 20 trials. Its 40 prior procedures
+  share one core behavior in an intentionally
+  underinformative finite DSL; task operators were experimenter specified.
+  The audit reports 80 fewer feedback labels but has no matched full-lifecycle
+  cost ledger, so this is bounded transfer evidence rather than a cost or
+  autonomous-learning result.
 - The independently audited [400-target cross-domain composition cohort](cross_domain_composition_acquisition_efficiency_result.md)
   selected all 400 targets and scored 2,400/2,400 held-out items in both the
   retained-procedure and no-history arms. The retained-procedure arm used
