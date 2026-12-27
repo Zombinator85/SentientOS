@@ -10,7 +10,7 @@ import hashlib
 import json
 import re
 import secrets
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from tools.score_boolean_procedure_cycle_independent import (
@@ -18,13 +18,29 @@ from tools.score_boolean_procedure_cycle_independent import (
     MAX_TARGET_TASKS_PER_GENERATION,
     MIN_TARGET_TASKS_PER_GENERATION,
     TEXT_CANDIDATE_GRAMMAR,
+    TASK_SCHEMA_V2,
     BooleanProcedureScoreError,
     audit_text_candidate_minimum_depth,
     audit_boolean_procedure_cycle_roster,
     boolean_procedure_task_digest,
 )
+from tools.boolean_procedure_cycle_library import (
+    CycleLibraryCandidateError,
+    build_cycle_library_candidate_inventory,
+    verify_cycle_library_candidate_inventory,
+)
+from tools import score_boolean_procedure_cycle_independent as cycle_scorer
+from sentientos.experimental_procedural_skill import (
+    build_sequence_map_text_operation,
+)
+from sentientos.experimental_procedural_skill_archive import (
+    verify_experimental_procedure_archive,
+)
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
+    SEQUENCE_SEARCH_GRAMMAR,
+    _fits as _search_candidate_fits,
+    _sequence_candidate_programs,
 )
 
 
@@ -35,6 +51,7 @@ _SEED_TASKS_PER_DEPTH = 6
 _SEED_DEPTHS = 3
 _SEED_TASK_COUNT = _SEED_TASKS_PER_DEPTH * _SEED_DEPTHS
 _SEED_ROSTER_SCHEMA = "sentientos.boolean_procedure_cycle_seed_roster:v1"
+_MAX_SEQUENCE_PREFREEZE_CANDIDATES = 4096
 
 
 def _token() -> str:
@@ -45,6 +62,440 @@ def _digest(value: Any) -> str:
     canonical = json.dumps(value, sort_keys=True, separators=(",", ":"),
         ensure_ascii=False, allow_nan=False).encode("utf-8")
     return "sha256:" + hashlib.sha256(canonical).hexdigest()
+
+
+def bind_sequence_task_to_verified_procedure_archive(*,
+        task: Mapping[str, Any], archive: Mapping[str, Any],
+        eligible_source_skill_ids: Sequence[str]
+        ) -> dict[str, Any]:
+    """Bind map operations to an inspected qualified archive before freeze.
+
+    The sealed task carries only the archive commitment and source skill
+    digests. This function is for the trusted custodian side, which can inspect
+    the archive; the independent scorer later checks the sealed binding without
+    receiving private source receipts.
+    """
+    if not isinstance(task, Mapping) or not isinstance(archive, Mapping):
+        raise BooleanProcedureScoreError("boolean_cycle_archive_binding_invalid")
+    if (task.get("schema_version")
+            != "sentientos.boolean_procedure_cycle_task:v1"
+            or not isinstance(task.get("program"), list)):
+        raise BooleanProcedureScoreError("boolean_cycle_task_schema_invalid")
+    try:
+        checked_archive = verify_experimental_procedure_archive(archive)
+    except Exception as exc:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_source_archive_invalid") from exc
+    procedures = {row["skill_id"]: row
+        for row in checked_archive["procedures"]}
+    if (not isinstance(eligible_source_skill_ids, Sequence)
+            or isinstance(eligible_source_skill_ids, (str, bytes, bytearray))
+            or any(not isinstance(item, str) for item in eligible_source_skill_ids)
+            or list(eligible_source_skill_ids)
+                != sorted(set(eligible_source_skill_ids))):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_source_allowlist_invalid")
+    eligible_sources: dict[str, Mapping[str, Any]] = {}
+    for skill_id in eligible_source_skill_ids:
+        source = procedures.get(skill_id)
+        if (source is None or source["input_type"] != "text"
+                or source["output_type"] != "text"):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_source_skill_not_eligible")
+        eligible_sources[skill_id] = source
+    source_digests = {source["skill_digest"]
+        for source in eligible_sources.values()}
+    for operation in task.get("program", []):
+        if not isinstance(operation, Mapping) or operation.get("op") != "sequence_map_text":
+            continue
+        source_id = operation.get("source_skill_id")
+        if not isinstance(source_id, str):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_source_skill_not_allowlisted")
+        source = eligible_sources.get(source_id)
+        if source is None:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_source_skill_not_allowlisted")
+        try:
+            expected_operation = build_sequence_map_text_operation(source)
+        except Exception as exc:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_source_skill_not_mappable") from exc
+        if dict(operation) != expected_operation:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_source_operation_archive_mismatch")
+    bound = dict(task)
+    bound["schema_version"] = TASK_SCHEMA_V2
+    bound["source_procedure_archive_digest"] = checked_archive["archive_digest"]
+    bound["source_skill_digests"] = sorted(source_digests)
+    boolean_procedure_task_digest(task=bound)
+    return bound
+
+
+def audit_sequence_task_prefreeze_identifiability(*,
+        task: Mapping[str, Any],
+        library_inventory: Mapping[str, Any] | None = None
+        ) -> dict[str, Any]:
+    """Check finite-grammar uniqueness over the complete sealed probe roster.
+
+    This is a custodian-only audit: it temporarily evaluates acquisition,
+    qualification, and held-out reference outcomes, then returns only counts
+    and commitments. The learning runner must still receive only the normal
+    acquisition release. The candidate set is exactly the finite sequence
+    search grammar plus the separately verified library projection supplied by
+    the custodian. Candidate enumeration is run once, without manufacturing an
+    acquisition-release packet containing qualification or held-out labels.
+    """
+    checked = cycle_scorer._validate_task(task)
+    if checked["input_type"] != "sequence_text":
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_prefreeze_input_type_invalid")
+    examples = [{"probe_id": row["probe_id"], "role": row["role"],
+        "input": row["input"],
+        "expected_output": cycle_scorer._reference_answer(checked, row["input"])}
+        for row in checked["probe_rows"]]
+    acquisition_examples = [row for row in examples
+        if row["role"] == "acquisition"]
+    library_candidates: Sequence[Mapping[str, Any]] = ()
+    if library_inventory is not None:
+        try:
+            verified_inventory = verify_cycle_library_candidate_inventory(
+                inventory=library_inventory,
+                expected_archive_digest=checked[
+                    "source_procedure_archive_digest"],
+                input_type="text", output_type="text")
+        except CycleLibraryCandidateError as exc:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_prefreeze_library_inventory_invalid") from exc
+        library_candidates = verified_inventory["candidates"]
+        if any(candidate["source_skill_digest"] not in checked[
+                "source_skill_digests"] for candidate in library_candidates):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_prefreeze_library_allowlist_mismatch")
+    words = tuple(sorted({word for row in acquisition_examples
+        for item in row["input"] for word in item.split()}))
+    fitting_digests: list[str] = []
+    fitting_shapes: list[str] = []
+    candidate_digests: set[str] = set()
+    enumerated = 0
+    status = "search_exhausted"
+    for _, candidate_program in _sequence_candidate_programs(
+            words=words, examples=acquisition_examples,
+            strategy_order=("text_literal_predicate",
+                "single_conditional_rewrite", "double_conditional_rewrite"),
+            library_candidates=library_candidates):
+        candidate_digest = _digest(candidate_program)
+        if candidate_digest in candidate_digests:
+            continue
+        candidate_digests.add(candidate_digest)
+        enumerated += 1
+        if enumerated > _MAX_SEQUENCE_PREFREEZE_CANDIDATES:
+            status = "candidate_count_bound_exceeded"
+            break
+        if _search_candidate_fits(candidate_program, examples,
+                candidate_digest=candidate_digest):
+            fitting_digests.append(candidate_digest)
+            fitting_shapes.append(" ".join(
+                operation["op"] + ("(" + "+".join(inner["op"]
+                    for inner in operation["program"]) + ")"
+                    if operation["op"] == "sequence_map_text" else "")
+                for operation in candidate_program))
+    target_digest = _digest(checked["program"])
+    target_matches = fitting_digests.count(target_digest)
+    semantic = {
+        "schema_version":
+            "sentientos.sequence_task_prefreeze_identifiability:v1",
+        "task_digest": boolean_procedure_task_digest(task=checked),
+        "candidate_grammar_id": SEQUENCE_SEARCH_GRAMMAR,
+        "prefreeze_status": status,
+        "full_roster_probe_count": len(examples),
+        "acquisition_answer_count_evaluated": sum(
+            row["role"] == "acquisition" for row in checked["probe_rows"]),
+        "qualification_answer_count_evaluated": sum(
+            row["role"] == "qualification" for row in checked["probe_rows"]),
+        "heldout_answer_count_evaluated": sum(
+            row["role"] == "heldout" for row in checked["probe_rows"]),
+        "candidate_programs_enumerated": enumerated,
+        "candidate_programs_evaluated": enumerated,
+        "full_roster_fitting_candidate_count": len(fitting_digests),
+        "full_roster_fitting_candidate_operation_shapes": sorted(
+            fitting_shapes),
+        "target_program_digest_match_count": target_matches,
+        "target_program_is_unique_in_declared_grammar": (
+            status == "search_exhausted" and len(fitting_digests) == 1
+            and target_matches == 1),
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": True,
+        "authority": False,
+    }
+    return {**semantic, "audit_digest": _digest(semantic)}
+
+
+def _sequence_probe_rows(*, generation: int, variant: int,
+        source_map_operation: Mapping[str, Any] | None,
+        marker: str, tag: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    task_program: list[dict[str, Any]]
+    if generation == 0:
+        first, second = marker.split(" ", 1)
+        predicate = ("text_contains_literal" if variant == 0
+            else "text_starts_with_literal")
+        task_program = [{"op": "sequence_join_whitespace"},
+            {"op": predicate, "value": marker}]
+
+        def positive(index: int, role: str) -> list[str]:
+            lead = f"lead{tag}{role}{index}"
+            tail = f"tail{tag}{role}{index}"
+            return ([f"{lead} {first} {second} {tail}"]
+                if predicate == "text_contains_literal" and index == 0
+                else [f"{first} {second} {tail}"])
+
+        def negative(index: int, role: str) -> list[str]:
+            gap = f"gap{tag}{role}{index}"
+            lead = f"lead{tag}{role}{index}"
+            return ([f"{first} {gap} {second}" if index == 0
+                else f"{second} {lead} {first}"]
+                if predicate == "text_contains_literal" else
+                [f"{lead} {first} {second}" if index == 0
+                    else f"{first} {gap} {second}"])
+
+        inputs = [("acquisition", positive(0, "a"), True),
+            ("acquisition", positive(1, "a"), True),
+            ("acquisition", negative(0, "a"), False),
+            ("acquisition", negative(1, "a"), False),
+            ("qualification", positive(0, "q"), True),
+            ("qualification", negative(0, "q"), False),
+            ("heldout", positive(1, "h"), True),
+            ("heldout", negative(1, "h"), False)]
+    else:
+        if source_map_operation is None:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_sequence_source_program_missing")
+        operation = dict(source_map_operation)
+        task_program = [operation, {"op":
+            "sequence_contains_literal" if variant == 0
+            else "sequence_last_contains_literal", "value": marker}]
+
+        source_program = operation["program"]
+        match_operation = (source_program[0]
+            if source_program[-1].get("op") == "text_suffix"
+            else source_program[-1])
+
+        def match_element(index: int, role: str, separator: str = " ") -> str:
+            return (f"lead{tag}{role}{index} {match_operation['preceding_token']}"
+                f"{separator}{match_operation['target_token']}")
+
+        def no_match_element(index: int, role: str) -> str:
+            if (len(source_program) == 2
+                    and source_program[-1].get("op") == "text_suffix"):
+                source_op = source_program[0]
+                return (f"lead{tag}{role}{index} {source_op['preceding_token']} "
+                    f"{source_op['replacement']} gap{tag}{role}{index} "
+                    f"{source_op['target_token']}")
+            parts = [f"lead{tag}{role}{index}"]
+            for operation_index, source_op in enumerate(source_program):
+                if source_op.get("op") != "text_replace_after_token":
+                    raise BooleanProcedureScoreError(
+                        "boolean_cycle_sequence_source_shape_invalid")
+                parts.extend([source_op["preceding_token"],
+                    f"gap{tag}{role}{index}x{operation_index}",
+                    source_op["target_token"]])
+            return " ".join(parts)
+
+        def sequence(*, role: str, row_index: int, matching_positions: set[int],
+                spacing: str = " ") -> list[str]:
+            return [match_element(row_index * 2 + position, role, spacing)
+                if position in matching_positions else
+                no_match_element(row_index * 2 + position, role)
+                for position in range(2)]
+
+        if variant == 0:
+            acquisition = [
+                (sequence(role="a", row_index=0, matching_positions={0}), True),
+                (sequence(role="a", row_index=1, matching_positions={1},
+                    spacing="  "), True),
+                (sequence(role="a", row_index=2, matching_positions=set()), False),
+                (sequence(role="a", row_index=3, matching_positions=set()), False),
+            ]
+            qualification = [
+                (sequence(role="q", row_index=0, matching_positions={1}), True),
+                (sequence(role="q", row_index=1, matching_positions=set()), False),
+            ]
+            heldout = [
+                (sequence(role="h", row_index=0, matching_positions={0},
+                    spacing="  "), True),
+                (sequence(role="h", row_index=1, matching_positions=set()), False),
+            ]
+        else:
+            acquisition = [
+                (sequence(role="a", row_index=0, matching_positions={1}), True),
+                (sequence(role="a", row_index=1, matching_positions={1},
+                    spacing="  "), True),
+                (sequence(role="a", row_index=2, matching_positions={0}), False),
+                (sequence(role="a", row_index=3, matching_positions=set()), False),
+            ]
+            qualification = [
+                (sequence(role="q", row_index=0, matching_positions={1}), True),
+                (sequence(role="q", row_index=1, matching_positions={0}), False),
+            ]
+            heldout = [
+                (sequence(role="h", row_index=0, matching_positions={1},
+                    spacing="  "), True),
+                (sequence(role="h", row_index=1, matching_positions={0}), False),
+            ]
+        inputs = [("acquisition", value, label)
+            for value, label in acquisition]
+        inputs.extend(("qualification", value, label)
+            for value, label in qualification)
+        inputs.extend(("heldout", value, label) for value, label in heldout)
+
+    probe_rows = []
+    for index, (role, value, _) in enumerate(inputs):
+        probe_rows.append({"probe_id": f"p{index}-{tag}",
+            "role": role, "input": value})
+    return task_program, probe_rows
+
+
+def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
+        source_archive: Mapping[str, Any]
+        ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Prepare a private matched three-generation sequence-composition roster.
+
+    The caller must keep the returned answer-bearing cohort in custodian-only
+    storage. Every task is bound to the same verified qualified source archive
+    and must pass the finite prefreeze candidate-uniqueness audit before the
+    cohort is returned.
+    """
+    if (not isinstance(cycle_design_digest, str)
+            or _DIGEST.fullmatch(cycle_design_digest) is None):
+        raise BooleanProcedureScoreError("boolean_cycle_design_digest_invalid")
+    try:
+        checked_archive = verify_experimental_procedure_archive(source_archive)
+        library_inventory = build_cycle_library_candidate_inventory(
+            archive=checked_archive,
+            expected_archive_digest=checked_archive["archive_digest"],
+            input_type="text", output_type="text")
+    except Exception as exc:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_source_archive_invalid") from exc
+    source_rows = library_inventory["candidates"]
+    eligible_ids = [row["source_skill_id"] for row in source_rows]
+    single_sources = [row for row in source_rows
+        if len(row["candidate_program"]) == 1
+        and row["candidate_program"][0].get("op") == "text_replace_after_token"
+        and isinstance(row["candidate_program"][0].get("replacement"), str)
+        and row["candidate_program"][0]["replacement"]
+        and not any(char.isspace()
+            for char in row["candidate_program"][0]["replacement"])]
+    double_sources = [row for row in source_rows
+        if len(row["candidate_program"]) == 2
+        and row["candidate_program"][0].get("op") == "text_replace_after_token"
+        and row["candidate_program"][1].get("op") in {
+            "text_suffix", "text_replace_after_token"}
+        and isinstance(row["candidate_program"][0].get("replacement"), str)
+        and row["candidate_program"][0]["replacement"]
+        and (row["candidate_program"][1].get("op")
+            != "text_suffix" or (
+                isinstance(row["candidate_program"][1].get("value"), str)
+                and row["candidate_program"][1]["value"]))
+        and (row["candidate_program"][1].get("op")
+            != "text_replace_after_token" or (
+                isinstance(row["candidate_program"][1].get("replacement"), str)
+                and row["candidate_program"][1]["replacement"]))
+        and not any(char.isspace() for char in
+            row["candidate_program"][0]["replacement"]
+                + (row["candidate_program"][1].get("value", "")
+                    if row["candidate_program"][1].get("op")
+                        == "text_suffix" else
+                    row["candidate_program"][1].get("replacement", "")))]
+    if not single_sources or not double_sources:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_source_shapes_missing")
+
+    generations = []
+    task_prefreeze_audits: list[dict[str, Any]] = []
+    family_id = "sequence-procedure-typed-v1"
+    for generation_index in range(3):
+        tasks = []
+        for variant in range(2):
+            tag = secrets.token_hex(3)
+            source_row: Mapping[str, Any] | None = None
+            source_map_operation: Mapping[str, Any] | None = None
+            if generation_index == 0:
+                marker = f"word{tag} signal"
+            else:
+                source_row = (single_sources[variant % len(single_sources)]
+                    if generation_index == 1 else
+                    double_sources[variant % len(double_sources)])
+                embedded = {
+                    "op": "sequence_map_text",
+                    "source_skill_id": source_row["source_skill_id"],
+                    "source_skill_digest": source_row["source_skill_digest"],
+                    "source_program_digest": source_row[
+                        "candidate_program_digest"],
+                    "program": source_row["candidate_program"],
+                }
+                source_map_operation = embedded
+                conditional = source_row["candidate_program"][0]
+                marker = conditional["replacement"]
+                if generation_index == 2:
+                    second_operation = source_row["candidate_program"][1]
+                    marker = (marker + second_operation["value"]
+                        if second_operation.get("op") == "text_suffix"
+                        else second_operation["replacement"])
+            program, probe_rows = _sequence_probe_rows(
+                generation=generation_index, variant=variant,
+                source_map_operation=source_map_operation,
+                marker=marker, tag=tag)
+            task = {
+                "schema_version": "sentientos.boolean_procedure_cycle_task:v1",
+                "task_id": f"sequence-g{generation_index}-v{variant}-{tag}",
+                "task_family_id": family_id,
+                "input_type": "sequence_text",
+                "program": program,
+                "recurrence_context_id": "ctx_" + secrets.token_hex(32),
+                "recurrence_context_status": "stable",
+                "custody_nonce": secrets.token_hex(32),
+                "probe_rows": probe_rows,
+            }
+            task = bind_sequence_task_to_verified_procedure_archive(
+                task=task, archive=checked_archive,
+                eligible_source_skill_ids=eligible_ids)
+            prefreeze = audit_sequence_task_prefreeze_identifiability(
+                task=task, library_inventory=library_inventory)
+            if not prefreeze["target_program_is_unique_in_declared_grammar"]:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_sequence_prefreeze_identifiability_failed:"
+                    f"g{generation_index}-v{variant}-"
+                    f"{prefreeze['prefreeze_status']}-"
+                    f"{prefreeze['full_roster_fitting_candidate_count']}-"
+                    f"{prefreeze['target_program_digest_match_count']}-"
+                    f"{'|'.join(prefreeze['full_roster_fitting_candidate_operation_shapes'])}")
+            task_prefreeze_audits.append(prefreeze)
+            tasks.append(task)
+        generations.append({"generation_index": generation_index,
+            "generation_id": f"sequence-generation-{generation_index}",
+            "tasks_by_condition": {
+                condition: tasks for condition in CYCLE_CONDITIONS}})
+    cohort = {
+        "schema_version": "sentientos.boolean_procedure_cycle_roster:v2",
+        "cohort_id": "sequence-cycle-" + secrets.token_hex(16),
+        "cycle_design_digest": cycle_design_digest,
+        "target_tasks_per_generation": 2,
+        "conditions": list(CYCLE_CONDITIONS),
+        "generations": generations,
+    }
+    roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
+    semantic = {"schema_version":
+            "sentientos.sequence_cycle_prefreeze_cohort_audit:v1",
+        "cohort_id": cohort["cohort_id"],
+        "cycle_design_digest": cycle_design_digest,
+        "source_procedure_archive_digest": checked_archive["archive_digest"],
+        "source_skill_count": len(source_rows),
+        "task_prefreeze_audits": task_prefreeze_audits,
+        "roster_audit": roster_audit,
+        "private_answers_recorded": False,
+        "authority": False}
+    return cohort, {**semantic, "audit_digest": _digest(semantic)}
 
 
 def _task(*, generation: int, task_index: int) -> dict[str, Any]:
@@ -287,7 +738,7 @@ def cycle_task_profile_digest(*, task: Mapping[str, Any]) -> str:
         "input_type": task["input_type"],
         "output_type": "boolean",
         "operator_sequence": operators,
-        "composition_depth": len(operators),
+        "composition_depth": cycle_scorer._recursive_program_cost(program),
     }
     return _digest(semantic)
 

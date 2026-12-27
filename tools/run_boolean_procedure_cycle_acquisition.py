@@ -326,68 +326,82 @@ def propose_cycle_acquisition_candidate(*, state: Mapping[str, Any],
     updated = dict(state)
     work = dict(state["search_work"])
     work["search_calls"] += 1
+    examples = acquisition_release.get("examples", [])
+    sequence_input = (isinstance(examples, list) and bool(examples)
+        and isinstance(examples[0], Mapping)
+        and isinstance(examples[0].get("input"), list))
+    sequence_library_candidates: list[Mapping[str, Any]] = []
+    sequence_inventory_digest: str | None = None
     if library_inventory is not None:
         try:
             inventory = verify_cycle_library_candidate_inventory(
                 inventory=library_inventory,
                 expected_archive_digest=expected_library_archive_digest,
-                input_type="text", output_type="boolean")
+                input_type="text" if sequence_input else "text",
+                output_type="text" if sequence_input else "boolean")
         except CycleLibraryCandidateError as exc:
             raise CycleAcquisitionRunnerError(
                 "cycle_runner_library_inventory_invalid") from exc
         if not inventory["candidates"]:
             raise CycleAcquisitionRunnerError(
                 "cycle_runner_library_candidate_inventory_empty")
-        selected = None
-        for candidate in inventory["candidates"]:
-            work["library_candidates_scanned"] += 1
-            if candidate["candidate_program_digest"] not in state[
-                    "excluded_candidate_digests"]:
-                selected = candidate
-                break
-        if selected is not None:
-            response = {"schema_version":
-                    "sentientos.boolean_procedure_cycle_program_response:v1",
-                "task_digest": state["task_digest"], "status": "candidate",
-                "candidate_program": selected["candidate_program"]}
-            proposal_semantic = {
-                "schema_version":
-                    "sentientos.boolean_procedure_cycle_library_proposal:v1",
-                "task_digest": state["task_digest"],
-                "acquisition_release_digest": state[
-                    "acquisition_release_digest"],
-                "strategy_policy_digest": state["strategy_policy_digest"],
-                "library_inventory_digest": inventory["inventory_digest"],
-                "source_skill_id": selected["source_skill_id"],
-                "source_skill_digest": selected["source_skill_digest"],
-                "candidate_program_digest": selected[
-                    "candidate_program_digest"],
-                "authority": False,
-            }
-            work["library_candidates_proposed"] += 1
-            updated["search_work"] = work
-            updated["status"] = "proposal_pending"
-            updated["pending_candidate"] = {
-                "candidate_program": selected["candidate_program"],
-                "candidate_program_digest": selected[
-                    "candidate_program_digest"],
-                "strategy_id": "library:" + selected["source_skill_id"],
-                "proposal_digest": _digest(proposal_semantic),
-                "response_digest": _digest(response),
-                "search_work": {"candidate_programs_enumerated": 0,
-                    "candidate_evaluations": 0,
-                    "candidate_example_evaluations": 0},
-                "source_skill_id": selected["source_skill_id"],
-                "source_skill_digest": selected["source_skill_digest"],
-                "library_inventory_digest": inventory["inventory_digest"],
-            }
-            return _seal_state(updated), response
+        if sequence_input:
+            sequence_library_candidates = inventory["candidates"]
+            sequence_inventory_digest = inventory["inventory_digest"]
+            work["library_candidates_scanned"] += len(
+                sequence_library_candidates)
+        else:
+            selected = None
+            for candidate in inventory["candidates"]:
+                work["library_candidates_scanned"] += 1
+                if candidate["candidate_program_digest"] not in state[
+                        "excluded_candidate_digests"]:
+                    selected = candidate
+                    break
+            if selected is not None:
+                response = {"schema_version":
+                        "sentientos.boolean_procedure_cycle_program_response:v1",
+                    "task_digest": state["task_digest"], "status": "candidate",
+                    "candidate_program": selected["candidate_program"]}
+                proposal_semantic = {
+                    "schema_version":
+                        "sentientos.boolean_procedure_cycle_library_proposal:v1",
+                    "task_digest": state["task_digest"],
+                    "acquisition_release_digest": state[
+                        "acquisition_release_digest"],
+                    "strategy_policy_digest": state["strategy_policy_digest"],
+                    "library_inventory_digest": inventory["inventory_digest"],
+                    "source_skill_id": selected["source_skill_id"],
+                    "source_skill_digest": selected["source_skill_digest"],
+                    "candidate_program_digest": selected[
+                        "candidate_program_digest"],
+                    "authority": False,
+                }
+                work["library_candidates_proposed"] += 1
+                updated["search_work"] = work
+                updated["status"] = "proposal_pending"
+                updated["pending_candidate"] = {
+                    "candidate_program": selected["candidate_program"],
+                    "candidate_program_digest": selected[
+                        "candidate_program_digest"],
+                    "strategy_id": "library:" + selected["source_skill_id"],
+                    "proposal_digest": _digest(proposal_semantic),
+                    "response_digest": _digest(response),
+                    "search_work": {"candidate_programs_enumerated": 0,
+                        "candidate_evaluations": 0,
+                        "candidate_example_evaluations": 0},
+                    "source_skill_id": selected["source_skill_id"],
+                    "source_skill_digest": selected["source_skill_digest"],
+                    "library_inventory_digest": inventory["inventory_digest"],
+                }
+                return _seal_state(updated), response
 
     proposal = propose_next_cycle_candidate(
         acquisition_release=acquisition_release,
         excluded_candidate_digests=state["excluded_candidate_digests"],
         strategy_order=state["strategy_order"],
         max_candidate_evaluations=max_candidate_evaluations,
+        library_candidates=sequence_library_candidates,
         event_observer=event_observer)
     for key in ("candidate_programs_enumerated", "candidate_evaluations",
             "candidate_example_evaluations"):
@@ -402,18 +416,41 @@ def propose_cycle_acquisition_candidate(*, state: Mapping[str, Any],
             "proposal_digest": proposal["search_digest"],
             "search_work": dict(proposal)}
     response = as_program_response(search_result=proposal)
+    source_map = next((operation for operation in proposal["candidate_program"]
+        if operation.get("op") == "sequence_map_text"), None)
+    source_skill_id = (source_map.get("source_skill_id")
+        if source_map is not None and sequence_inventory_digest is not None
+        else None)
+    source_skill_digest = (source_map.get("source_skill_digest")
+        if source_skill_id is not None else None)
+    if source_skill_id is not None:
+        work["library_candidates_proposed"] += 1
+        updated["search_work"] = work
+        proposal_digest = _digest({
+            "schema_version":
+                "sentientos.boolean_procedure_cycle_sequence_library_proposal:v1",
+            "task_digest": state["task_digest"],
+            "search_proposal_digest": proposal["search_digest"],
+            "library_inventory_digest": sequence_inventory_digest,
+            "source_skill_id": source_skill_id,
+            "source_skill_digest": source_skill_digest,
+            "candidate_program_digest": proposal["candidate_program_digest"],
+            "authority": False})
+    else:
+        proposal_digest = proposal["search_digest"]
     pending = {
         "candidate_program": proposal["candidate_program"],
         "candidate_program_digest": proposal["candidate_program_digest"],
         "strategy_id": proposal["strategy_id"],
-        "proposal_digest": proposal["search_digest"],
+        "proposal_digest": proposal_digest,
         "response_digest": _digest(response),
         "search_work": {key: proposal[key] for key in (
             "candidate_programs_enumerated", "candidate_evaluations",
             "candidate_example_evaluations")},
-        "source_skill_id": None,
-        "source_skill_digest": None,
-        "library_inventory_digest": None,
+        "source_skill_id": source_skill_id,
+        "source_skill_digest": source_skill_digest,
+        "library_inventory_digest": (sequence_inventory_digest
+            if source_skill_id is not None else None),
     }
     updated["status"] = "proposal_pending"
     updated["pending_candidate"] = pending
@@ -675,7 +712,8 @@ def _read_public_key(value: Any) -> bytes:
     return bytes.fromhex(value)
 
 
-def _load_cycle_library_inventory(*, expected_archive_digest: str
+def _load_cycle_library_inventory(*, expected_archive_digest: str,
+        input_type: str = "text", output_type: str = "boolean"
         ) -> dict[str, Any]:
     """Load only the fixed answer-free projection visible to library arms."""
     import grp
@@ -704,7 +742,7 @@ def _load_cycle_library_inventory(*, expected_archive_digest: str
                 "cycle_runner_library_inventory_path_invalid")
         inventory = load_cycle_library_candidate_inventory(
             path=target, expected_archive_digest=expected_archive_digest,
-            input_type="text", output_type="boolean")
+            input_type=input_type, output_type=output_type)
     except CycleAcquisitionRunnerError:
         raise
     except (OSError, CycleLibraryCandidateError, ValueError, TypeError) as exc:
@@ -835,8 +873,20 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
     library_inventory = None
     if action == "propose" and policy["library_available"]:
         try:
+            first_example_input = release["examples"][0]["input"]
+            source_input_type = ("text" if isinstance(first_example_input, str)
+                else "sequence_text" if isinstance(first_example_input, list)
+                else None)
+            if source_input_type is None:
+                raise CycleAcquisitionRunnerError(
+                    "cycle_runner_acquisition_input_type_invalid")
+            source_output_type = ("text" if source_input_type == "sequence_text"
+                else "boolean")
             library_inventory = _load_cycle_library_inventory(
-                expected_archive_digest=policy["procedure_archive_digest"])
+                expected_archive_digest=policy["procedure_archive_digest"],
+                input_type=source_output_type if source_input_type == "sequence_text"
+                    else source_input_type,
+                output_type=source_output_type)
             if not library_inventory["candidates"]:
                 raise CycleAcquisitionRunnerError(
                     "cycle_runner_library_candidate_inventory_empty")

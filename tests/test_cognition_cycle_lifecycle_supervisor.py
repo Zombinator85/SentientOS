@@ -486,6 +486,10 @@ def test_cost_receipt_audit_separates_bound_receipts_from_stale_extras():
         checkpoint=checkpoint, receipt_records=[record, extra])
 
     assert report["complete"] is True
+    assert report["scope"] == "checkpoint-referenced-receipts-only"
+    assert report["complete_process_costs_validated"] is False
+    assert report["audit_digest"] == supervisor._digest({
+        key: value for key, value in report.items() if key != "audit_digest"})
     assert report["bound_receipt_count"] == 1
     assert report["unbound_extra_receipt_count"] == 1
     assert report["bound_totals_match_checkpoint"] is True
@@ -494,6 +498,45 @@ def test_cost_receipt_audit_separates_bound_receipts_from_stale_extras():
         checkpoint=checkpoint, receipt_records=[extra])
     assert missing["complete"] is False
     assert missing["missing_receipt_count"] == 1
+
+
+def test_runtime_reloads_only_checkpoint_bound_cost_receipts(tmp_path,
+        monkeypatch):
+    import tools.cognition_cycle_lifecycle_supervisor as supervisor
+
+    semantic = {"schema_version":
+            "sentientos.boolean_cycle_process_cost_receipt:v1",
+        "role": "runner", "arm_condition": "library-no-history",
+        "request_name": "target-g0-lib-none-t0-p0.json",
+        "payload_digest": "sha256:" + "3" * 64,
+        "response": {"response_digest": "sha256:" + "4" * 64},
+        "wall_clock_ns": 11, "cpu_time_ns": 7,
+        "peak_memory_bytes": 100}
+    semantic["request_digest"] = supervisor._digest({
+        "role": semantic["role"], "arm_condition": semantic["arm_condition"],
+        "request_name": semantic["request_name"],
+        "payload_digest": semantic["payload_digest"]})
+    record = {**semantic, "record_digest": supervisor._digest(semantic)}
+    receipt_ref = {"request_digest": record["request_digest"],
+        "record_digest": record["record_digest"]}
+    checkpoint = advance_lifecycle_checkpoint(
+        checkpoint=new_lifecycle_checkpoint(protocol_digest="sha256:" + "a" * 64),
+        stage=LIFECYCLE_STAGES[0], evidence_digest="sha256:" + "b" * 64,
+        process_measurements=[{"wall_clock_ns": 11, "cpu_time_ns": 7,
+            "peak_memory_bytes": 100, "receipt_ref": receipt_ref}])
+    runtime = object.__new__(supervisor.CycleLifecycleRuntime)
+    monkeypatch.setattr(supervisor, "PROCESS_COSTS", tmp_path)
+    monkeypatch.setattr(runtime, "_process_cost_directory", lambda: None)
+    monkeypatch.setattr(runtime, "_read_json", lambda **kwargs: record)
+
+    records = runtime.load_checkpoint_process_cost_receipts(
+        checkpoint=checkpoint)
+
+    assert records == [record]
+    report = supervisor.audit_lifecycle_process_cost_receipts(
+        checkpoint=checkpoint, receipt_records=records)
+    assert report["complete"] is True
+    assert report["bound_process_cost"] == checkpoint["process_cost"]
 
 
 def test_lifecycle_checkpoint_rejects_tampering_and_invalid_costs():
@@ -555,6 +598,9 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
             return {"source": source, "seed": seed,
                 "target": cohort}[roster_kind]
 
+        def load_checkpoint_process_cost_receipts(self, *, checkpoint):
+            return []
+
         def custodian_action(self, *, request_name, payload):
             action = payload["action"]
             if action == "prepare_source":
@@ -614,6 +660,12 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
     assert result["model_inference"] is False
     assert result["gpu"] is False
     assert result["target_tasks_per_generation"] == target_count
+    assert result["process_cost_receipt_audit"]["complete"] is True
+    assert result["process_cost_receipt_audit"]["bound_receipt_count"] == 0
+    assert result["process_cost_receipt_audit"]["scope"] == (
+        "checkpoint-referenced-receipts-only")
+    assert result["process_cost_receipt_audit"][
+        "complete_process_costs_validated"] is False
     assert close_count == {"seed": 2, "generation": 3}
     assert state["stages"] == ["prepare_source", "build_archive",
         "publish_library_inventory", "prepare_confirmatory"]

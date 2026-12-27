@@ -18,6 +18,7 @@ from typing import Any
 
 
 TASK_SCHEMA = "sentientos.boolean_procedure_cycle_task:v1"
+TASK_SCHEMA_V2 = "sentientos.boolean_procedure_cycle_task:v2"
 RESPONSE_SCHEMA = "sentientos.boolean_procedure_cycle_response:v1"
 PROGRAM_RESPONSE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_program_response:v1")
@@ -169,6 +170,43 @@ def _operation_signature(operation: Any) -> tuple[str, str]:
                 or not operation["value"] or len(operation["value"]) > 256):
             raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
         return "sequence_text", "boolean"
+    if name == "sequence_join_whitespace":
+        if set(operation) != {"op"}:
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "sequence_text", "text"
+    if name == "sequence_reverse":
+        if set(operation) != {"op"}:
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "sequence_text", "sequence_text"
+    if name == "sequence_rotate_left":
+        if (set(operation) != {"op", "amount"}
+                or type(operation["amount"]) is not int
+                or abs(operation["amount"]) > _MAX_SEQUENCE):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "sequence_text", "sequence_text"
+    if name == "sequence_map_text":
+        required = {"op", "source_skill_id", "source_skill_digest",
+            "source_program_digest", "program"}
+        if (set(operation) != required
+                or not isinstance(operation["source_skill_id"], str)
+                or _ID.fullmatch(operation["source_skill_id"]) is None
+                or not _is_digest(operation["source_skill_digest"])
+                or not _is_digest(operation["source_program_digest"])
+                or not isinstance(operation["program"], list)
+                or not 1 <= len(operation["program"]) <= _MAX_PROGRAM):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        inner_type = "text"
+        for inner in operation["program"]:
+            inner_input, inner_output = _operation_signature(inner)
+            if inner_input != inner_type or inner_output != "text":
+                raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+            if inner["op"] in {"sequence_map_text", "sequence_reverse",
+                    "sequence_join_whitespace", "sequence_rotate_left"}:
+                raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+            inner_type = inner_output
+        if _digest(operation["program"]) != operation["source_program_digest"]:
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "sequence_text", "sequence_text"
     if name == "sequence_length_parity":
         if (set(operation) != {"op", "parity"}
                 or type(operation["parity"]) is not int
@@ -186,8 +224,13 @@ def _validate_task(task: Mapping[str, Any]) -> dict[str, Any]:
     expected = {"schema_version", "task_id", "task_family_id",
         "input_type", "program", "recurrence_context_id",
         "recurrence_context_status", "custody_nonce", "probe_rows"}
-    if (not isinstance(task, Mapping) or set(task) != expected
-            or task.get("schema_version") != TASK_SCHEMA
+    if not isinstance(task, Mapping):
+        raise BooleanProcedureScoreError("boolean_cycle_task_invalid")
+    schema = task.get("schema_version")
+    if schema == TASK_SCHEMA_V2:
+        expected |= {"source_procedure_archive_digest", "source_skill_digests"}
+    if (set(task) != expected
+            or schema not in {TASK_SCHEMA, TASK_SCHEMA_V2}
             or not isinstance(task.get("task_id"), str)
             or _ID.fullmatch(task["task_id"]) is None
             or not isinstance(task.get("task_family_id"), str)
@@ -206,12 +249,26 @@ def _validate_task(task: Mapping[str, Any]) -> dict[str, Any]:
             or not task["probe_rows"]):
         raise BooleanProcedureScoreError("boolean_cycle_task_invalid")
 
+    if schema == TASK_SCHEMA_V2:
+        digests = task["source_skill_digests"]
+        if (not _is_digest(task["source_procedure_archive_digest"])
+                or not isinstance(digests, list)
+                or any(not _is_digest(item) for item in digests)
+                or digests != sorted(set(digests))):
+            raise BooleanProcedureScoreError("boolean_cycle_task_invalid")
+
     prior_type = task["input_type"]
     for operation in task["program"]:
         operation_input, operation_output = _operation_signature(operation)
         if operation_input != prior_type:
             raise BooleanProcedureScoreError("boolean_cycle_program_type_invalid")
         prior_type = operation_output
+        if operation["op"] == "sequence_map_text":
+            if (schema != TASK_SCHEMA_V2
+                    or operation["source_skill_digest"]
+                        not in task["source_skill_digests"]):
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_operation_source_unbound")
     if prior_type != "boolean":
         raise BooleanProcedureScoreError("boolean_cycle_program_output_invalid")
 
@@ -397,7 +454,7 @@ def audit_boolean_procedure_cycle_roster(*,
                     raise BooleanProcedureScoreError(
                         "boolean_cycle_roster_cross_task_input_overlap")
                 seen_inputs.add(input_digest)
-            depths.append(len(task["program"]))
+            depths.append(_recursive_program_cost(task["program"]))
         minimum_depth = min(depths)
         maximum_depth = max(depths)
         if minimum_depth <= previous_max_depth:
@@ -493,9 +550,30 @@ def _apply_reference_operation(value: Any,
         return bool(value) and operation["value"] in value[-1]
     if name == "sequence_length_parity":
         return len(value) % 2 == operation["parity"]
+    if name == "sequence_join_whitespace":
+        return " ".join(value)
+    if name == "sequence_reverse":
+        return list(reversed(value))
+    if name == "sequence_rotate_left":
+        if not value:
+            return []
+        amount = operation["amount"] % len(value)
+        return value[amount:] + value[:amount]
+    if name == "sequence_map_text":
+        return [_apply_text_program(item, operation["program"])
+            for item in value]
     if name == "boolean_not":
         return not value
     raise BooleanProcedureScoreError("boolean_cycle_operation_not_supported")
+
+
+def _apply_text_program(value: str, program: Sequence[Mapping[str, Any]]) -> str:
+    result: Any = value
+    for operation in program:
+        result = _apply_reference_operation(result, operation)
+    if not isinstance(result, str):
+        raise BooleanProcedureScoreError("boolean_cycle_reference_output_invalid")
+    return result
 
 
 def _reference_answer(task: Mapping[str, Any], value: Any) -> bool:
@@ -505,6 +583,12 @@ def _reference_answer(task: Mapping[str, Any], value: Any) -> bool:
     if type(result) is not bool:
         raise BooleanProcedureScoreError("boolean_cycle_reference_output_invalid")
     return result
+
+
+def _recursive_program_cost(program: Sequence[Mapping[str, Any]]) -> int:
+    """Count outer operations and every embedded sequence-map operation."""
+    return len(program) + sum(len(operation["program"])
+        for operation in program if operation.get("op") == "sequence_map_text")
 
 
 def audit_text_candidate_minimum_depth(*, task: Mapping[str, Any]
@@ -725,7 +809,8 @@ def score_boolean_procedure_cycle_task(*, task: Mapping[str, Any],
     return {**semantic, "score_digest": _digest(semantic)}
 
 
-def _validate_candidate_program(program: Any, input_type: str) -> list[dict[str, Any]]:
+def _validate_candidate_program(program: Any, input_type: str,
+        task: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
     if not isinstance(program, list) or not 1 <= len(program) <= _MAX_PROGRAM:
         raise BooleanProcedureScoreError("boolean_cycle_candidate_program_invalid")
     prior_type = input_type
@@ -736,6 +821,12 @@ def _validate_candidate_program(program: Any, input_type: str) -> list[dict[str,
             raise BooleanProcedureScoreError(
                 "boolean_cycle_candidate_program_type_invalid")
         prior_type = operation_output
+        if operation["op"] == "sequence_map_text":
+            if (task is None or task.get("schema_version") != TASK_SCHEMA_V2
+                    or operation["source_skill_digest"]
+                        not in task["source_skill_digests"]):
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_operation_source_unbound")
         checked.append(dict(operation))
     if prior_type != "boolean":
         raise BooleanProcedureScoreError(
@@ -773,7 +864,8 @@ def score_boolean_procedure_cycle_qualification(*, task: Mapping[str, Any],
     if response["status"] == "candidate":
         try:
             candidate = _validate_candidate_program(
-                response["candidate_program"], checked_task["input_type"])
+                response["candidate_program"], checked_task["input_type"],
+                checked_task)
         except BooleanProcedureScoreError:
             candidate_error = True
     by_role: dict[str, Counter[str]] = {
@@ -1236,7 +1328,8 @@ def score_boolean_procedure_cycle_program(*, task: Mapping[str, Any],
     if response["status"] == "candidate":
         try:
             candidate = _validate_candidate_program(
-                response["candidate_program"], checked_task["input_type"])
+                response["candidate_program"], checked_task["input_type"],
+                checked_task)
         except BooleanProcedureScoreError:
             candidate_error = True
 
