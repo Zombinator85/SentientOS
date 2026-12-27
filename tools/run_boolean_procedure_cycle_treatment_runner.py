@@ -278,6 +278,7 @@ def run_treatment_request(*, request_name: str) -> dict[str, Any]:
         elif state["status"] == "qualification_pending":
             pending = state["pending_candidate"]
             proposal = {"program_response": pending["program_response"],
+                "status": pending["search_status"],
                 "proposal_digest": pending["proposal_digest"],
                 "candidate_program_digest": pending[
                     "candidate_program_digest"],
@@ -291,6 +292,7 @@ def run_treatment_request(*, request_name: str) -> dict[str, Any]:
         output = {"schema_version": _OUTPUT_SCHEMA, "action": "propose",
             "treatment_id": treatment_id, "task_digest": task_digest,
             "state_digest": updated["state_digest"], "status": updated["status"],
+            "search_status": proposal["status"],
             "program_response": proposal["program_response"],
             "proposal_digest": proposal["proposal_digest"],
             "candidate_program_digest": proposal["candidate_program_digest"],

@@ -248,6 +248,7 @@ def record_treatment_proposal(*, state: Mapping[str, Any],
             "cycle_treatment_proposal_state_not_searching")
     response = proposal.get("program_response") if isinstance(proposal, Mapping) else None
     if (not isinstance(response, Mapping)
+            or proposal.get("status") not in {"candidate_found", "search_exhausted"}
             or proposal.get("treatment_id") != checked["treatment_id"]
             or proposal.get("arm_condition") != checked["arm_condition"]
             or proposal.get("task_digest") != checked["task_digest"]
@@ -274,6 +275,7 @@ def record_treatment_proposal(*, state: Mapping[str, Any],
             "cycle_treatment_proposal_candidate_digest_invalid")
     pending = {
         "program_response": dict(response),
+        "search_status": proposal["status"],
         "response_digest": _digest(response),
         "candidate_program": candidate,
         "candidate_program_digest": candidate_digest,

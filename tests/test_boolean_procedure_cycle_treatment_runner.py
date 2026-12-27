@@ -130,6 +130,7 @@ def _proposal_for_lifecycle(*, binding, release):
     search = propose_next_cycle_candidate(
         acquisition_release=release, max_candidate_evaluations=500)
     return {
+        "status": search["status"],
         "treatment_id": "primitive",
         "arm_condition": "no-library-no-history",
         "treatment_binding_digest": binding["binding_digest"],

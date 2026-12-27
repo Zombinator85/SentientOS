@@ -529,7 +529,8 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
         arm_condition=arm_condition, task_digest=task_digest)
     if (not isinstance(runner_packet, Mapping)
             or set(runner_packet) != {"schema_version", "action", "treatment_id",
-                "task_digest", "state_digest", "status", "program_response",
+                "task_digest", "state_digest", "status", "search_status",
+                "program_response",
                 "proposal_digest", "candidate_program_digest",
                 "candidate_evaluations", "candidate_example_evaluations",
                 "authority"}
@@ -539,6 +540,8 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
             or runner_packet.get("treatment_id") != treatment_id
             or runner_packet.get("task_digest") != task_digest
             or runner_packet.get("status") != "qualification_pending"
+            or runner_packet.get("search_status") not in {
+                "candidate_found", "search_exhausted"}
             or not _valid_digest(runner_packet.get("state_digest"))
             or not _valid_digest(runner_packet.get("proposal_digest"))
             or type(runner_packet.get("candidate_evaluations")) is not int
@@ -568,6 +571,12 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
     if runner_packet.get("candidate_program_digest") != candidate_digest:
         raise CycleOraclePacketError(
             "cycle_oracle_treatment_candidate_digest_invalid")
+    if ((runner_packet["search_status"] == "candidate_found"
+            and response["status"] != "candidate")
+            or (runner_packet["search_status"] == "search_exhausted"
+                and response["status"] != "abstained")):
+        raise CycleOraclePacketError(
+            "cycle_oracle_treatment_search_status_invalid")
     score = score_boolean_procedure_cycle_qualification(task=task,
         response=response)
     attestation = create_boolean_procedure_score_attestation(

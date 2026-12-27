@@ -76,13 +76,15 @@ Search exhaustion and budget exhaustion are terminal abstentions and score as
 zero qualification and zero held-out accuracy. Malformed packets fail the
 generation before held-out scoring.
 
-The treatment-specific WSL entrypoint now accepts a closed, attested request
+The treatment-specific WSL entrypoint accepts a closed, attested request
 under one of three separate runner identities. It persists pending proposals
-in that identity's private learner directory, and the oracle has a separate
-qualification action that checks the treatment binding and response before
-signing feedback. This provides a candidate-to-qualification state path; it
-does not freeze a cohort, launch a generation lifecycle, or authorize an
-experiment.
+in that identity's private learner directory. The root supervisor joins the
+runner and oracle through a one-task proposal, qualification, and feedback
+loop, recording process-cost receipts for each child call. The oracle checks
+the treatment binding and response before signing qualification feedback.
+This provides a candidate-to-qualification lifecycle; it does not freeze a
+cohort or authorize an experiment, and it does not yet implement cumulative
+history selection across generations.
 
 The custodian retains task answers and scoring keys. The independent scorer
 verifies the exact frozen cohort, runner packet, candidate digest, treatment

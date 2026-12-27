@@ -55,7 +55,7 @@ from tools.search_boolean_procedure_cycle_candidates import (
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _FAILURE_CODE = re.compile(
-    r"(?:cycle_oracle|cycle_custodian|binary_runner|baseline|"
+    r"(?:cycle_oracle|cycle_custodian|cycle_treatment|binary_runner|baseline|"
     r"binary_history_freeze|binary_history_overlap)_[a-z0-9_]+"
     r"(?::sha256:[0-9a-f]{64})?\Z")
 _RESULT_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.result\.json\Z")
@@ -102,7 +102,7 @@ def _valid_runtime_request_name(*, role: str, request_name: Any) -> bool:
     if role == "oracle":
         return (_ORACLE_REQUEST_NAME.fullmatch(request_name) is not None
             or request_name == "source-seed-close.json")
-    return role in {"runner", "custodian"} \
+    return role in {"runner", "treatment-runner", "custodian"} \
         and _REQUEST_NAME.fullmatch(request_name) is not None
 
 
@@ -149,6 +149,32 @@ def _validate_runner_request_payload(*, arm_condition: str,
             or payload.get("arm_condition") != arm_condition):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_runner_request_fields_invalid")
+
+
+def _validate_treatment_runner_request_payload(*, treatment_id: str,
+        payload: Mapping[str, Any]) -> None:
+    """Enforce exact treatment runner packets at the custodian boundary."""
+    common = {"schema_version", "action", "treatment_id", "protocol_digest",
+        "scorer_software_digest", "signing_key_id", "acquisition_release_digest",
+        "treatment_binding", "treatment_attestation", "oracle_public_key_hex"}
+    action = payload.get("action") if isinstance(payload, Mapping) else None
+    if action == "propose":
+        expected = common | {"acquisition_release", "max_candidate_evaluations"}
+        if treatment_id == "retained_procedure":
+            expected.add("library_inventory")
+        elif treatment_id == "stitch_abstraction":
+            expected.add("stitch_template")
+    elif action == "qualification_feedback":
+        expected = common | {"task_digest", "score", "attestation"}
+    else:
+        expected = set()
+    if (not expected or set(payload) != expected
+            or payload.get("schema_version") !=
+                "sentientos.boolean_procedure_cycle_treatment_request:v1"
+            or payload.get("treatment_id") != treatment_id
+            or treatment_id not in _TREATMENT_SLUGS):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_treatment_runner_request_fields_invalid")
 
 
 def _validate_binary_runner_output_packet(*, packet: Mapping[str, Any],
@@ -212,6 +238,16 @@ _RUNNER_SLUGS = {
     "static-relevant": "baseline-static",
     "cumulative-relevant": "baseline-cumulative",
     "irrelevant-history": "baseline-irrelevant",
+}
+_TREATMENT_SLUGS = {
+    "primitive": "treat-primitive",
+    "retained_procedure": "lib-treat-retained",
+    "stitch_abstraction": "treat-stitch",
+}
+_TREATMENT_ARM_CONDITION = {
+    "primitive": "no-library-no-history",
+    "retained_procedure": "library-no-history",
+    "stitch_abstraction": "ordinary-exposure",
 }
 
 
@@ -620,6 +656,14 @@ class CycleLifecycleRuntime:
             "sc-in-" + slug).gr_gid for slug in self._arm_slugs.values()})
         self._gid.update({"sc-out-" + slug: grp.getgrnam(
             "sc-out-" + slug).gr_gid for slug in self._arm_slugs.values()})
+        self._treatment_slugs = dict(_TREATMENT_SLUGS)
+        self._uid.update({treatment: pwd.getpwnam(
+            "sc-runner-" + slug).pw_uid
+            for treatment, slug in self._treatment_slugs.items()})
+        self._gid.update({"sc-in-" + slug: grp.getgrnam(
+            "sc-in-" + slug).gr_gid for slug in self._treatment_slugs.values()})
+        self._gid.update({"sc-out-" + slug: grp.getgrnam(
+            "sc-out-" + slug).gr_gid for slug in self._treatment_slugs.values()})
 
     def ensure_run_namespace(self) -> None:
         """Create the private root for a fresh, isolated cycle namespace.
@@ -1593,6 +1637,254 @@ class CycleLifecycleRuntime:
                 "cycle_supervisor_seed_policy_attestation_invalid")
         return packet, measurement
 
+    def score_treatment_proposal(self, *, request_name: str,
+            cohort_digest: str, seed_cohort_digest: str,
+            generation_index: int,
+            arm_condition: str, treatment_binding: Mapping[str, Any],
+            treatment_binding_attestation: Mapping[str, Any],
+            response_name: str, protocol_digest: str,
+            scorer_software_digest: str, signing_key_id: str,
+            oracle_public_key: bytes) -> tuple[Mapping[str, Any], Any]:
+        """Ask the oracle to score only the qualification rows for one proposal."""
+        try:
+            binding = verify_cycle_treatment_binding(
+                binding=treatment_binding)
+        except (TypeError, ValueError) as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_binding_invalid") from exc
+        treatment_id = binding["treatment_id"]
+        if (not _valid_runtime_request_name(role="oracle",
+                request_name=request_name)
+                or not isinstance(cohort_digest, str)
+                or _DIGEST.fullmatch(cohort_digest) is None
+                or not isinstance(seed_cohort_digest, str)
+                or _DIGEST.fullmatch(seed_cohort_digest) is None
+                or type(generation_index) is not int
+                or not 0 <= generation_index < 3
+                or arm_condition not in CYCLE_CONDITIONS
+                or _TREATMENT_ARM_CONDITION.get(treatment_id) != arm_condition
+                or binding["protocol_digest"] != protocol_digest
+                or not isinstance(response_name, str)
+                or re.fullmatch(r"[A-Za-z0-9_.-]{1,180}\.response\.json",
+                    response_name) is None
+                or not isinstance(oracle_public_key, bytes)
+                or len(oracle_public_key) != 32
+                or not verify_cycle_treatment_attestation(
+                    binding=binding,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id,
+                    public_key=oracle_public_key,
+                    attestation=treatment_binding_attestation)):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_scoring_scope_invalid")
+        request = {"schema_version":
+                "sentientos.boolean_procedure_cycle_oracle_request:v1",
+            "action": "treatment_qualification",
+            "cohort_digest": cohort_digest,
+            "seed_cohort_digest": seed_cohort_digest,
+            "protocol_digest": protocol_digest,
+            "scorer_software_digest": scorer_software_digest,
+            "signing_key_id": signing_key_id,
+            "generation_index": generation_index,
+            "arm_condition": arm_condition,
+            "task_digest": binding["task_digest"],
+            "response_name": response_name,
+            "treatment_binding": binding,
+            "treatment_binding_attestation": dict(
+                treatment_binding_attestation)}
+        packet, measurement = self.oracle_request(request_name=request_name,
+            payload=request)
+        semantic = {key: value for key, value in packet.items()
+            if key not in {"packet_digest", "oracle_public_key_hex"}}
+        score = packet.get("score")
+        attestation = packet.get("attestation")
+        if (set(packet) != {"schema_version", "action", "cohort_digest",
+                "generation_index", "arm_condition", "treatment_id",
+                "task_digest", "treatment_binding_digest",
+                "runner_state_digest", "proposal_digest", "score",
+                "attestation", "answer_values_revealed",
+                "heldout_answers_accessed", "authority", "packet_digest",
+                "oracle_public_key_hex"}
+                or packet.get("schema_version") !=
+                    "sentientos.boolean_procedure_cycle_oracle_packet:v1"
+                or packet.get("action") != "treatment_qualification_feedback"
+                or packet.get("cohort_digest") != cohort_digest
+                or packet.get("generation_index") != generation_index
+                or packet.get("arm_condition") != arm_condition
+                or packet.get("treatment_id") != treatment_id
+                or packet.get("task_digest") != binding["task_digest"]
+                or packet.get("treatment_binding_digest")
+                    != binding["binding_digest"]
+                or packet.get("answer_values_revealed") is not False
+                or packet.get("heldout_answers_accessed") is not False
+                or packet.get("authority") is not False
+                or packet.get("oracle_public_key_hex")
+                    != oracle_public_key.hex()
+                or packet.get("packet_digest") != _digest(semantic)
+                or not isinstance(score, Mapping)
+                or score.get("task_digest") != binding["task_digest"]
+                or score.get("heldout_evaluated") is not False
+                or score.get("heldout_answers_accessed") is not False
+                or not isinstance(attestation, Mapping)
+                or not cycle_scorer.verify_boolean_procedure_score_attestation(
+                    protocol_digest=protocol_digest,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id,
+                    public_key=oracle_public_key, score=score,
+                    attestation=attestation)):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_score_packet_invalid")
+        return packet, measurement
+
+    def acquire_treatment_task(self, *, request_prefix: str,
+            cohort_digest: str, seed_cohort_digest: str,
+            generation_index: int, arm_condition: str,
+            treatment_binding: Mapping[str, Any],
+            treatment_binding_attestation: Mapping[str, Any],
+            acquisition_release: Mapping[str, Any],
+            protocol_digest: str, scorer_software_digest: str,
+            signing_key_id: str, oracle_public_key: bytes,
+            max_attempts: int = 100,
+            library_inventory: Mapping[str, Any] | None = None,
+            stitch_template: Mapping[str, Any] | None = None
+            ) -> tuple[Mapping[str, Any], list[Any]]:
+        """Run proposal, independent qualification, and feedback for one task."""
+        if not isinstance(acquisition_release, Mapping):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_acquisition_binding_invalid")
+        try:
+            binding = verify_cycle_treatment_binding(
+                binding=treatment_binding)
+        except (TypeError, ValueError) as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_binding_invalid") from exc
+        treatment_id = binding["treatment_id"]
+        task_digest = acquisition_release.get("task_digest")
+        material_ok = (
+            (treatment_id == "primitive" and library_inventory is None
+                and stitch_template is None)
+            or (treatment_id == "retained_procedure"
+                and isinstance(library_inventory, Mapping)
+                and stitch_template is None)
+            or (treatment_id == "stitch_abstraction"
+                and isinstance(stitch_template, Mapping)
+                and library_inventory is None))
+        if (not isinstance(request_prefix, str)
+                or re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", request_prefix) is None
+                or not isinstance(task_digest, str)
+                or _DIGEST.fullmatch(task_digest) is None
+                or task_digest != binding["task_digest"]
+                or acquisition_release.get("release_digest")
+                    != _digest({key: value for key, value in
+                        acquisition_release.items() if key != "release_digest"})
+                or treatment_id not in self._treatment_slugs
+                or _TREATMENT_ARM_CONDITION.get(treatment_id) != arm_condition
+                or type(generation_index) is not int
+                or not 0 <= generation_index < 3
+                or not isinstance(cohort_digest, str)
+                or _DIGEST.fullmatch(cohort_digest) is None
+                or not isinstance(seed_cohort_digest, str)
+                or _DIGEST.fullmatch(seed_cohort_digest) is None
+                or binding["protocol_digest"] != protocol_digest
+                or type(max_attempts) is not int or not 1 <= max_attempts <= 100
+                or not material_ok
+                or not verify_cycle_treatment_attestation(
+                    binding=binding,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id, public_key=oracle_public_key,
+                    attestation=treatment_binding_attestation)):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_acquisition_binding_invalid")
+        costs: list[Any] = []
+        for attempt in range(max_attempts):
+            propose_name = f"{request_prefix}-p{attempt}.json"
+            proposal_request = {"schema_version":
+                    "sentientos.boolean_procedure_cycle_treatment_request:v1",
+                "action": "propose", "treatment_id": treatment_id,
+                "protocol_digest": protocol_digest,
+                "scorer_software_digest": scorer_software_digest,
+                "signing_key_id": signing_key_id,
+                "acquisition_release_digest": acquisition_release["release_digest"],
+                "treatment_binding": binding,
+                "treatment_attestation": dict(treatment_binding_attestation),
+                "oracle_public_key_hex": oracle_public_key.hex(),
+                "acquisition_release": dict(acquisition_release),
+                "max_candidate_evaluations":
+                    binding["max_candidate_evaluations"]}
+            if treatment_id == "retained_procedure":
+                proposal_request["library_inventory"] = dict(library_inventory or {})
+            elif treatment_id == "stitch_abstraction":
+                proposal_request["stitch_template"] = dict(stitch_template or {})
+            proposal, measurement = self.treatment_runner_request(
+                treatment_id=treatment_id, request_name=propose_name,
+                payload=proposal_request)
+            if measurement is not None:
+                costs.append(self.process_cost_record(measurement))
+            if (proposal.get("action") != "propose"
+                    or proposal.get("treatment_id") != treatment_id
+                    or proposal.get("task_digest") != task_digest
+                    or proposal.get("status") != "qualification_pending"
+                    or proposal.get("search_status") not in {
+                        "candidate_found", "search_exhausted"}
+                    or not isinstance(proposal.get("program_response"), Mapping)):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_proposal_invalid")
+            response_name = propose_name[:-5] + ".response.json"
+            score_name = f"cycle-score-{request_prefix}-q{attempt}.json"
+            score_packet, measurement = self.score_treatment_proposal(
+                request_name=score_name, cohort_digest=cohort_digest,
+                seed_cohort_digest=seed_cohort_digest,
+                generation_index=generation_index, arm_condition=arm_condition,
+                treatment_binding=binding,
+                treatment_binding_attestation=treatment_binding_attestation,
+                response_name=response_name, protocol_digest=protocol_digest,
+                scorer_software_digest=scorer_software_digest,
+                signing_key_id=signing_key_id,
+                oracle_public_key=oracle_public_key)
+            if measurement is not None:
+                costs.append(self.process_cost_record(measurement))
+            score = score_packet["score"]
+            feedback_name = f"{request_prefix}-f{attempt}.json"
+            feedback_request = {"schema_version":
+                    "sentientos.boolean_procedure_cycle_treatment_request:v1",
+                "action": "qualification_feedback", "treatment_id": treatment_id,
+                "protocol_digest": protocol_digest,
+                "scorer_software_digest": scorer_software_digest,
+                "signing_key_id": signing_key_id,
+                "acquisition_release_digest": acquisition_release["release_digest"],
+                "treatment_binding": binding,
+                "treatment_attestation": dict(treatment_binding_attestation),
+                "oracle_public_key_hex": oracle_public_key.hex(),
+                "task_digest": task_digest, "score": score,
+                "attestation": score_packet["attestation"]}
+            feedback, measurement = self.treatment_runner_request(
+                treatment_id=treatment_id, request_name=feedback_name,
+                payload=feedback_request)
+            if measurement is not None:
+                costs.append(self.process_cost_record(measurement))
+            expected_status = ("qualified" if score.get("candidate_qualified")
+                else "rejected_and_excluded")
+            if (feedback.get("action") != "qualification_feedback"
+                    or feedback.get("treatment_id") != treatment_id
+                    or feedback.get("task_digest") != task_digest
+                    or feedback.get("status") != expected_status):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_feedback_invalid")
+            if expected_status == "qualified":
+                return {"status": "qualified", "task_digest": task_digest,
+                    "treatment_id": treatment_id,
+                    "runner_packet": dict(proposal),
+                    "qualification_packet": dict(score_packet),
+                    "feedback_packet": dict(feedback)}, costs
+            if proposal["search_status"] == "search_exhausted":
+                return {"status": "search_exhausted",
+                    "task_digest": task_digest, "treatment_id": treatment_id,
+                    "runner_packet": dict(proposal),
+                    "qualification_packet": dict(score_packet),
+                    "feedback_packet": dict(feedback)}, costs
+        return {"status": "attempt_limit_reached", "task_digest": task_digest,
+            "treatment_id": treatment_id}, costs
+
     def attest_target_policy(self, *, request_name: str,
             policy: Mapping[str, Any], cohort_digest: str,
             seed_cohort_digest: str, protocol_digest: str,
@@ -1846,6 +2138,78 @@ class CycleLifecycleRuntime:
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_close_receipt_invalid")
         return packet, measurement
+
+    def treatment_runner_request(self, *, treatment_id: str,
+            request_name: str, payload: Mapping[str, Any]
+            ) -> tuple[Mapping[str, Any], Any]:
+        """Launch one treatment packet under its provisioned OS identity."""
+        from tools.cognition_cycle_runner_process import run_cycle_request
+
+        if (not _valid_runtime_request_name(role="treatment-runner",
+                request_name=request_name)
+                or treatment_id not in self._treatment_slugs):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_runner_request_invalid")
+        _validate_treatment_runner_request_payload(
+            treatment_id=treatment_id, payload=payload)
+        slug = self._treatment_slugs[treatment_id]
+        inbox = INBOX / slug
+        self._publish_request(path=inbox / request_name, payload=payload,
+            owner=self._uid[CUSTODIAN], group=self._gid["sc-in-" + slug],
+            directory_owner=self._uid[CUSTODIAN],
+            directory_group=self._gid["sc-in-" + slug], directory_mode=0o2750)
+        response_name = request_name[:-5] + ".response.json"
+        saved = self._process_cost_record(role="treatment-runner",
+            arm_condition=treatment_id, request_name=request_name,
+            payload=payload)
+        if saved is not None:
+            saved_response, cost = self._validated_saved_process_cost(
+                record=saved, role="treatment-runner",
+                arm_condition=treatment_id, request_name=request_name,
+                payload=payload)
+            self._record_observed_process_cost_receipt(cost)
+            packet = self._read_json(path=RESPONSES / slug / response_name,
+                owner=self._uid[treatment_id],
+                group=self._gid["sc-out-" + slug], mode=0o640)
+            if _digest(packet) != saved_response.get("response_digest"):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_response_digest_mismatch")
+            return packet, cost
+        cached = self._read_existing_json(path=RESPONSES / slug / response_name,
+            owner=self._uid[treatment_id], group=self._gid["sc-out-" + slug],
+            mode=0o640)
+        if cached is not None:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_cached_cost_receipt_missing")
+        self._raise_for_prior_process_failure(role="treatment-runner",
+            arm_condition=treatment_id, request_name=request_name,
+            payload=payload)
+        measurement = run_cycle_request(role="treatment-runner",
+            arm_condition=treatment_id, request_name=request_name,
+            repository_root=self.repository_root, timeout_seconds=900)
+        response = self._complete_child_process(role="treatment-runner",
+            arm_condition=treatment_id, request_name=request_name,
+            payload=payload, measurement=measurement)
+        actual_name = response.get("response_name")
+        if actual_name != response_name:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_response_name_invalid")
+        packet = self._read_json(path=RESPONSES / slug / response_name,
+            owner=self._uid[treatment_id], group=self._gid["sc-out-" + slug],
+            mode=0o640)
+        if (_digest(packet) != response.get("response_digest")
+                or packet.get("schema_version") !=
+                    "sentientos.boolean_procedure_cycle_treatment_output:v1"
+                or packet.get("treatment_id") != treatment_id
+                or packet.get("action") != payload.get("action")
+                or packet.get("authority") is not False):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_response_invalid")
+        cost = self._save_process_cost_record(role="treatment-runner",
+            arm_condition=treatment_id, request_name=request_name,
+            payload=payload, measurement=measurement)
+        self._record_observed_process_cost_receipt(cost)
+        return packet, cost
 
     def runner_request(self, *, arm_condition: str, request_name: str,
             payload: Mapping[str, Any]) -> tuple[Mapping[str, Any], Any]:
