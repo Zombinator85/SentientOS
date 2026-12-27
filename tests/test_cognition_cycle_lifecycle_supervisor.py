@@ -74,6 +74,26 @@ def test_protocol_plan_binds_configured_target_cohort_size():
             target_tasks_per_generation=1)
 
 
+def test_protocol_plan_binds_typed_sequence_target_family():
+    root = Path(__file__).resolve().parents[1]
+    default = build_lifecycle_protocol_plan(repository_root=root)
+    sequence = build_lifecycle_protocol_plan(repository_root=root,
+        target_family="sequence-procedure-typed-v1")
+
+    assert sequence["manifest"]["target_family"] == (
+        "sequence-procedure-typed-v1")
+    assert sequence["protocol_digest"] != default["protocol_digest"]
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_target_family_invalid"):
+        build_lifecycle_protocol_plan(repository_root=root,
+            target_family="unknown-family")
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_target_family_invalid"):
+        build_lifecycle_protocol_plan(repository_root=root,
+            target_family="sequence-procedure-typed-v1",
+            target_tasks_per_generation=3)
+
+
 def test_module_entrypoint_runs_after_all_coordinator_definitions():
     source = Path(__file__).resolve().parents[1] / (
         "tools/cognition_cycle_lifecycle_supervisor.py")
@@ -172,6 +192,10 @@ def test_confirmatory_roster_count_distinguishes_unique_tasks_from_exposures():
     assert not _confirmatory_roster_counts_match(
         summary={"cycle_task_count": 42,
             "target_tasks_per_generation": 2}, cohort=cohort)
+    assert not _confirmatory_roster_counts_match(
+        summary={"cycle_task_count": 6,
+            "target_tasks_per_generation": 2}, cohort=cohort,
+        target_family="sequence-procedure-typed-v1")
 
 
 def test_confirmatory_roster_count_accepts_configured_size():
@@ -583,10 +607,12 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
         repository_root = root
 
         def run_os_boundary_preflight(self, *,
-                target_tasks_per_generation=2):
+                target_tasks_per_generation=2,
+                target_family="text-procedure-v1"):
             preflight_plan = build_lifecycle_protocol_plan(
                 repository_root=root,
-                target_tasks_per_generation=target_tasks_per_generation)
+                target_tasks_per_generation=target_tasks_per_generation,
+                target_family=target_family)
             return {"status": "passed", "authority": False,
                 "protocol_digest": preflight_plan["protocol_digest"]}
 
@@ -624,6 +650,7 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
                     "cycle_task_count": target_count * 3,
                     "seed_task_count": 18,
                     "target_tasks_per_generation": target_count,
+                    "target_family": "text-procedure-v1",
                     "answer_values_recorded": False}
             semantic = {"action": action, "result_summary": summary,
                 "authority": False}
@@ -660,6 +687,7 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
     assert result["model_inference"] is False
     assert result["gpu"] is False
     assert result["target_tasks_per_generation"] == target_count
+    assert result["target_family"] == "text-procedure-v1"
     assert result["process_cost_receipt_audit"]["complete"] is True
     assert result["process_cost_receipt_audit"]["bound_receipt_count"] == 0
     assert result["process_cost_receipt_audit"]["scope"] == (

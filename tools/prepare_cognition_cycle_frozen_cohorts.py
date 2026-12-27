@@ -20,11 +20,15 @@ from pathlib import Path
 from typing import Any
 
 from tools.prepare_cognition_cycle_cohort import (
+    COHORT_FAMILIES,
+    SEQUENCE_COHORT_FAMILY,
+    TEXT_COHORT_FAMILY,
     TARGET_TASKS_PER_GENERATION,
     audit_cycle_seed_cohort,
     boolean_procedure_task_digest,
     prepare_cognition_cycle_cohort,
     prepare_cycle_seed_cohort,
+    prepare_sequence_cycle_cohort,
 )
 
 
@@ -153,7 +157,7 @@ def _read_source_seed_cohort(*, owner: int, group: int) -> dict[str, Any]:
 
 def _verify_source_archive_close(*, oracle_public_key_hex: str,
         protocol_digest: str, signing_key_id: str
-        ) -> tuple[str, str]:
+        ) -> tuple[Mapping[str, Any], str]:
     from sentientos.experimental_procedural_skill_archive import (
         load_experimental_procedure_archive,
     )
@@ -192,7 +196,7 @@ def _verify_source_archive_close(*, oracle_public_key_hex: str,
                 signing_key_id=signing_key_id, public_key=public_key)
             or close_receipt.get("close_digest") not in source_artifacts):
         raise ValueError("cycle_source_archive_close_binding_invalid")
-    return archive["archive_digest"], close_receipt["close_digest"]
+    return archive, close_receipt["close_digest"]
 
 
 def _audit_confirmatory_nonoverlap(*, source_seed_cohort: Mapping[str, Any],
@@ -217,7 +221,8 @@ def _audit_confirmatory_nonoverlap(*, source_seed_cohort: Mapping[str, Any],
         task_digests = {boolean_procedure_task_digest(task=task)
             for task in tasks}
         contexts = {task["recurrence_context_id"] for task in tasks}
-        inputs = {probe["input"] for task in tasks
+        inputs = {_digest({"input_type": task["input_type"],
+            "input": probe["input"]}) for task in tasks
             for probe in task["probe_rows"]}
         return task_digests, contexts, inputs
 
@@ -295,17 +300,35 @@ def _publish_bundle(*, payloads: Mapping[str, tuple[bytes, int]],
 def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         seed_design_digest: str, protocol_digest: str,
         signing_key_id: str, oracle_public_key_hex: str,
-        target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION
+        target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
+        target_family: str = TEXT_COHORT_FAMILY
         ) -> dict[str, Any]:
     """Generate disjoint confirmatory rosters bound to the source archive."""
+    if (not isinstance(target_family, str)
+            or target_family not in COHORT_FAMILIES
+            or (target_family == SEQUENCE_COHORT_FAMILY
+                and target_tasks_per_generation != TARGET_TASKS_PER_GENERATION)):
+        raise ValueError("cycle_target_family_invalid")
     owner, group = _verify_private_directory()
     source_seed_cohort = _read_source_seed_cohort(owner=owner, group=group)
-    source_archive_digest, source_close_digest = _verify_source_archive_close(
+    source_archive, source_close_digest = _verify_source_archive_close(
         oracle_public_key_hex=oracle_public_key_hex,
         protocol_digest=protocol_digest, signing_key_id=signing_key_id)
-    cohort, cohort_audit = prepare_cognition_cycle_cohort(
-        cycle_design_digest=cycle_design_digest,
-        target_tasks_per_generation=target_tasks_per_generation)
+    source_archive_digest = source_archive["archive_digest"]
+    if target_family == TEXT_COHORT_FAMILY:
+        cohort, cohort_audit = prepare_cognition_cycle_cohort(
+            cycle_design_digest=cycle_design_digest,
+            target_tasks_per_generation=target_tasks_per_generation)
+        sequence_audit = None
+    elif target_family == SEQUENCE_COHORT_FAMILY:
+        if target_tasks_per_generation != TARGET_TASKS_PER_GENERATION:
+            raise ValueError("cycle_sequence_task_count_unsupported")
+        cohort, sequence_audit = prepare_sequence_cycle_cohort(
+            cycle_design_digest=cycle_design_digest,
+            source_archive=source_archive)
+        cohort_audit = sequence_audit["roster_audit"]
+    else:
+        raise ValueError("cycle_target_family_invalid")
     seed_cohort, seed_audit = prepare_cycle_seed_cohort(
         seed_design_digest=seed_design_digest)
     separation = _audit_confirmatory_nonoverlap(
@@ -331,6 +354,10 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         "scorer_software_digest": freeze["scorer_software_digest"],
         "cycle_task_count": cohort_audit["unique_task_count"],
         "target_tasks_per_generation": target_tasks_per_generation,
+        "target_family": target_family,
+        "sequence_prefreeze_audit_digest": (
+            sequence_audit.get("audit_digest")
+            if isinstance(sequence_audit, Mapping) else None),
         "seed_task_count": seed_audit["task_count"],
         "seed_strategy_priority_counts": seed_audit[
             "strategy_priority_counts"],
@@ -374,6 +401,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--oracle-public-key-hex", required=True)
     parser.add_argument("--target-tasks-per-generation", type=int,
         default=TARGET_TASKS_PER_GENERATION)
+    parser.add_argument("--target-family", choices=sorted(COHORT_FAMILIES),
+        default=TEXT_COHORT_FAMILY)
     parser.add_argument("--source-bootstrap", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -394,7 +423,8 @@ def main(argv: list[str] | None = None) -> int:
                 signing_key_id=args.signing_key_id,
                 oracle_public_key_hex=args.oracle_public_key_hex,
                 target_tasks_per_generation=(
-                    args.target_tasks_per_generation))
+                    args.target_tasks_per_generation),
+                target_family=args.target_family)
     except (OSError, ValueError, RuntimeError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
