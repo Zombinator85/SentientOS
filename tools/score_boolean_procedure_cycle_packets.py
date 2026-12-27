@@ -50,6 +50,7 @@ from tools.search_boolean_procedure_cycle_candidates import (
 )
 from tools.prepare_cognition_cycle_cohort import (
     audit_cycle_seed_cohort,
+    audit_sequence_cycle_minimum_depth,
     cycle_task_profile_digest,
 )
 from work.acquisition_strategy_history_ablation import (
@@ -65,6 +66,7 @@ SCORES = ROOT / "scores"
 COHORT_PATH = PRIVATE / "cohort.json"
 SEED_COHORT_PATH = PRIVATE / "seed-cohort.json"
 FREEZE_PATH = PRIVATE / "cycle-freeze.json"
+SOURCE_ARCHIVE_PATH = PRIVATE / "qualified-source-archive.json"
 BASELINE_BUNDLE_PATH = PRIVATE / "binary-history-baseline-bundle.json"
 SOURCE_SEED_COHORT_PATH = PRIVATE / "source-seed-cohort.json"
 SOURCE_FREEZE_PATH = PRIVATE / "source-cycle-freeze.json"
@@ -82,6 +84,7 @@ GENERATION_CLOSE_SCHEMA_V1 = (
 GENERATION_CLOSE_SCHEMA_V2 = (
     "sentientos.boolean_procedure_cycle_generation_close:v2")
 FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v4"
+SEQUENCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v5"
 SOURCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_source_freeze:v1"
 RUNNER_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v4"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -3436,13 +3439,18 @@ def _atomic_publish(*, path: Path, payload: Mapping[str, Any]) -> str:
 
 
 def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
-        seed_cohort: Mapping[str, Any], request: Mapping[str, Any]) -> None:
-    fields = {"schema_version", "cohort_digest", "seed_cohort_digest",
+        seed_cohort: Mapping[str, Any], request: Mapping[str, Any],
+        source_archive: Mapping[str, Any] | None = None) -> None:
+    common_fields = {"schema_version", "cohort_digest", "seed_cohort_digest",
         "source_archive_digest", "source_close_digest", "protocol_digest",
         "scorer_software_digest", "signing_key_id",
         "implementation_file_digests", "authority"}
+    schema_version = freeze.get("schema_version")
+    fields = (common_fields | {"sequence_depth_audit"}
+        if schema_version == SEQUENCE_FREEZE_SCHEMA else common_fields)
     files = freeze.get("implementation_file_digests")
-    if (set(freeze) != fields or freeze.get("schema_version") != FREEZE_SCHEMA
+    if (set(freeze) != fields
+            or schema_version not in {FREEZE_SCHEMA, SEQUENCE_FREEZE_SCHEMA}
             or freeze.get("cohort_digest") != _digest(cohort)
             or freeze.get("seed_cohort_digest") != _digest(seed_cohort)
             or not _valid_digest(freeze.get("source_archive_digest"))
@@ -3461,6 +3469,42 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
     except BooleanProcedureScoreError as exc:
         raise CycleOraclePacketError(
             "cycle_oracle_seed_roster_invalid") from exc
+    conditions = cohort.get("conditions") if isinstance(cohort, Mapping) else None
+    generations = cohort.get("generations") if isinstance(cohort, Mapping) else None
+    sequence_tasks = []
+    if (isinstance(conditions, list) and conditions
+            and isinstance(generations, list)):
+        for generation in generations:
+            tasks_by_condition = (generation.get("tasks_by_condition")
+                if isinstance(generation, Mapping) else None)
+            tasks = (tasks_by_condition.get(conditions[0])
+                if isinstance(tasks_by_condition, Mapping) else None)
+            if isinstance(tasks, list):
+                sequence_tasks.extend(task for task in tasks
+                    if isinstance(task, Mapping)
+                    and task.get("input_type") == "sequence_text")
+    if sequence_tasks:
+        if schema_version != SEQUENCE_FREEZE_SCHEMA:
+            raise CycleOraclePacketError(
+                "cycle_oracle_sequence_depth_certificate_unfrozen")
+        if (not isinstance(source_archive, Mapping)
+                or source_archive.get("archive_digest")
+                    != freeze["source_archive_digest"]):
+            raise CycleOraclePacketError(
+                "cycle_oracle_sequence_depth_archive_unavailable")
+        try:
+            sequence_depth_audit = audit_sequence_cycle_minimum_depth(
+                cohort=cohort, source_archive=source_archive)
+        except BooleanProcedureScoreError as exc:
+            raise CycleOraclePacketError(
+                "cycle_oracle_sequence_depth_audit_invalid") from exc
+        if freeze.get("sequence_depth_audit") != sequence_depth_audit:
+            raise CycleOraclePacketError(
+                "cycle_oracle_sequence_depth_audit_binding_invalid")
+    elif (schema_version == SEQUENCE_FREEZE_SCHEMA
+            and freeze.get("sequence_depth_audit") is not None):
+        raise CycleOraclePacketError(
+            "cycle_oracle_sequence_depth_audit_unexpected")
     observed = current_implementation_file_digests()
     scorer_digest = _digest({relative: observed[relative]
         for relative in _SCORER_FILES})
@@ -4248,8 +4292,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 group=SEALED_GROUP, mode=0o640)
             freeze = _read_json(path=FREEZE_PATH, owner=CUSTODIAN,
                 group=SEALED_GROUP, mode=0o440)
+            sequence_tasks = [task for generation in cohort["generations"]
+                for task in generation["tasks_by_condition"][
+                    cohort["conditions"][0]]
+                if isinstance(task, Mapping)
+                and task.get("input_type") == "sequence_text"]
+            source_archive = (_read_json(path=SOURCE_ARCHIVE_PATH,
+                owner=CUSTODIAN, group=SEALED_GROUP, mode=0o440)
+                if sequence_tasks else None)
             _check_freeze(freeze=freeze, cohort=cohort,
-                seed_cohort=seed_cohort, request=request)
+                seed_cohort=seed_cohort, request=request,
+                source_archive=source_archive)
             expected_archive_digest = freeze["source_archive_digest"]
         key, public_key, key_id = _key_identity(key_path=SIGNING_KEY_PATH)
         packet = _process_request(request=request, cohort=cohort,

@@ -85,14 +85,17 @@ def build_source_cycle_freeze_record(*, source_seed_cohort: Mapping[str, Any],
 def build_cycle_freeze_record(*, cohort: Mapping[str, Any],
         seed_cohort: Mapping[str, Any], protocol_digest: str,
         signing_key_id: str, source_archive_digest: str,
-        source_close_digest: str) -> dict[str, Any]:
+        source_close_digest: str,
+        source_archive: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Bind confirmatory rosters to the immutable, independently sourced archive."""
     from tools.prepare_cognition_cycle_cohort import (
         audit_cycle_seed_cohort,
         audit_boolean_procedure_cycle_roster,
+        audit_sequence_cycle_minimum_depth,
     )
     from tools.score_boolean_procedure_cycle_packets import (
         FREEZE_SCHEMA,
+        SEQUENCE_FREEZE_SCHEMA,
         current_implementation_file_digests,
         current_scorer_software_digest,
     )
@@ -106,11 +109,33 @@ def build_cycle_freeze_record(*, cohort: Mapping[str, Any],
             or not isinstance(source_close_digest, str)
             or not _DIGEST.fullmatch(source_close_digest)):
         raise ValueError("cycle_freeze_input_invalid")
-    audit_boolean_procedure_cycle_roster(cohort=cohort)
+    roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
+    sequence_tasks = [task for generation in cohort["generations"]
+        for task in generation["tasks_by_condition"][cohort["conditions"][0]]
+        if task.get("input_type") == "sequence_text"]
+    if sequence_tasks:
+        if (not isinstance(source_archive, Mapping)
+                or source_archive.get("archive_digest") != source_archive_digest):
+            raise ValueError("cycle_sequence_depth_archive_unavailable")
+        sequence_depth_audit = audit_sequence_cycle_minimum_depth(
+            cohort=cohort, source_archive=source_archive)
+        if sequence_depth_audit["source_procedure_archive_digest"] != (
+                source_archive_digest):
+            raise ValueError("cycle_sequence_depth_archive_binding_invalid")
+        roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort,
+            sequence_minimum_depth_certificates={row["task_digest"]:
+                row["certificate"] for row in sequence_depth_audit[
+                    "task_certificates"]})
+        if not all(row["minimum_candidate_depth_verified"]
+                for row in roster_audit["generation_rows"]):
+            raise ValueError("cycle_sequence_depth_roster_incomplete")
+    else:
+        sequence_depth_audit = None
     audit_cycle_seed_cohort(cohort=seed_cohort)
     files = current_implementation_file_digests()
     semantic = {
-        "schema_version": FREEZE_SCHEMA,
+        "schema_version": (SEQUENCE_FREEZE_SCHEMA
+            if sequence_depth_audit is not None else FREEZE_SCHEMA),
         "cohort_digest": _digest(cohort),
         "seed_cohort_digest": _digest(seed_cohort),
         "source_archive_digest": source_archive_digest,
@@ -121,6 +146,8 @@ def build_cycle_freeze_record(*, cohort: Mapping[str, Any],
         "implementation_file_digests": files,
         "authority": False,
     }
+    if sequence_depth_audit is not None:
+        semantic["sequence_depth_audit"] = sequence_depth_audit
     return semantic
 
 
@@ -338,7 +365,8 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         seed_cohort=seed_cohort, protocol_digest=protocol_digest,
         signing_key_id=signing_key_id,
         source_archive_digest=source_archive_digest,
-        source_close_digest=source_close_digest)
+        source_close_digest=source_close_digest,
+        source_archive=(source_archive if sequence_audit is not None else None))
     payloads = {
         "cohort.json": (_canonical(cohort), 0o640),
         "seed-cohort.json": (_canonical(seed_cohort), 0o640),
@@ -358,6 +386,10 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         "sequence_prefreeze_audit_digest": (
             sequence_audit.get("audit_digest")
             if isinstance(sequence_audit, Mapping) else None),
+        "sequence_depth_audit_digest": (
+            freeze["sequence_depth_audit"].get("audit_digest")
+            if isinstance(freeze.get("sequence_depth_audit"), Mapping)
+            else None),
         "seed_task_count": seed_audit["task_count"],
         "seed_strategy_priority_counts": seed_audit[
             "strategy_priority_counts"],

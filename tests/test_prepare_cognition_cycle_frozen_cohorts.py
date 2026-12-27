@@ -25,7 +25,9 @@ from tools.prepare_cognition_cycle_frozen_cohorts import (
     prepare_and_freeze_cycle_cohorts,
 )
 from tools.score_boolean_procedure_cycle_packets import (
+    CycleOraclePacketError,
     FREEZE_SCHEMA,
+    SEQUENCE_FREEZE_SCHEMA,
     _check_freeze,
     _check_source_freeze,
     _digest,
@@ -197,8 +199,35 @@ def test_typed_sequence_roster_flows_through_custodian_freeze_boundary(
         target_family=SEQUENCE_COHORT_FAMILY)
 
     frozen_cohort = json.loads(published["cohort.json"][0])
+    frozen_seed_cohort = json.loads(published["seed-cohort.json"][0])
+    freeze = json.loads(published["cycle-freeze.json"][0])
     assert result["target_family"] == SEQUENCE_COHORT_FAMILY
     assert result["sequence_prefreeze_audit_digest"].startswith("sha256:")
+    sequence_depth_audit = freeze["sequence_depth_audit"]
+    assert freeze["schema_version"] == SEQUENCE_FREEZE_SCHEMA
+    assert result["sequence_depth_audit_digest"] == (
+        sequence_depth_audit["audit_digest"])
+    assert sequence_depth_audit["schema_version"] == (
+        "sentientos.sequence_cycle_minimum_depth_audit:v1")
+    assert sequence_depth_audit["cohort_digest"] == _digest(frozen_cohort)
+    assert sequence_depth_audit["source_procedure_archive_digest"] == (
+        archive["archive_digest"])
+    assert sequence_depth_audit["generation_depth_verified"] is True
+    assert sequence_depth_audit["answer_values_recorded"] is False
+    assert len(sequence_depth_audit["task_certificates"]) == 6
+    assert all(row["certificate"]["heldout_answers_accessed"] is False
+        for row in sequence_depth_audit["task_certificates"])
+    request = {"protocol_digest": PROTOCOL_DIGEST,
+        "seed_cohort_digest": _digest(frozen_seed_cohort),
+        "scorer_software_digest": freeze["scorer_software_digest"],
+        "signing_key_id": SIGNING_KEY_ID}
+    _check_freeze(freeze=freeze, cohort=frozen_cohort,
+        seed_cohort=frozen_seed_cohort, request=request,
+        source_archive=archive)
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_sequence_depth_archive_unavailable"):
+        _check_freeze(freeze=freeze, cohort=frozen_cohort,
+            seed_cohort=frozen_seed_cohort, request=request)
     assert frozen_cohort["target_tasks_per_generation"] == 2
     assert all(task["input_type"] == "sequence_text"
         for generation in frozen_cohort["generations"]
