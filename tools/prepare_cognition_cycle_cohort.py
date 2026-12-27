@@ -159,6 +159,8 @@ def audit_sequence_task_prefreeze_identifiability(*,
         for row in checked["probe_rows"]]
     acquisition_examples = [row for row in examples
         if row["role"] == "acquisition"]
+    visible_examples = [row for row in examples
+        if row["role"] in {"acquisition", "qualification"}]
     library_candidates: Sequence[Mapping[str, Any]] = ()
     if library_inventory is not None:
         try:
@@ -179,9 +181,13 @@ def audit_sequence_task_prefreeze_identifiability(*,
         for item in row["input"] for word in item.split()}))
     fitting_digests: list[str] = []
     fitting_shapes: list[str] = []
+    visible_fitting_depths: list[int] = []
     candidate_digests: set[str] = set()
     enumerated = 0
     status = "search_exhausted"
+    target_digest = _digest(checked["program"])
+    target_depth = cycle_scorer._recursive_program_cost(checked["program"])
+    visible_target_match_count = 0
     for _, candidate_program in _sequence_candidate_programs(
             words=words, examples=acquisition_examples,
             strategy_order=("text_literal_predicate",
@@ -203,11 +209,18 @@ def audit_sequence_task_prefreeze_identifiability(*,
                     for inner in operation["program"]) + ")"
                     if operation["op"] == "sequence_map_text" else "")
                 for operation in candidate_program))
-    target_digest = _digest(checked["program"])
+        if _search_candidate_fits(candidate_program, visible_examples,
+                candidate_digest=candidate_digest):
+            candidate_depth = cycle_scorer._recursive_program_cost(
+                candidate_program)
+            visible_fitting_depths.append(candidate_depth)
+            visible_target_match_count += candidate_digest == target_digest
     target_matches = fitting_digests.count(target_digest)
+    minimum_candidate_depth = (min(visible_fitting_depths)
+        if visible_fitting_depths else None)
     semantic = {
         "schema_version":
-            "sentientos.sequence_task_prefreeze_identifiability:v1",
+            "sentientos.sequence_task_prefreeze_identifiability:v2",
         "task_digest": boolean_procedure_task_digest(task=checked),
         "candidate_grammar_id": SEQUENCE_SEARCH_GRAMMAR,
         "prefreeze_status": status,
@@ -220,6 +233,19 @@ def audit_sequence_task_prefreeze_identifiability(*,
             row["role"] == "heldout" for row in checked["probe_rows"]),
         "candidate_programs_enumerated": enumerated,
         "candidate_programs_evaluated": enumerated,
+        "visible_probe_count": len(visible_examples),
+        "visible_fitting_candidate_count": len(visible_fitting_depths),
+        "minimum_candidate_depth": minimum_candidate_depth,
+        "minimum_depth_fitting_candidate_count": sum(
+            depth == minimum_candidate_depth for depth
+                in visible_fitting_depths),
+        "target_program_depth": target_depth,
+        "target_program_is_minimum_depth_candidate": (
+            status == "search_exhausted"
+            and minimum_candidate_depth == target_depth
+            and visible_target_match_count == 1),
+        "minimum_candidate_depth_verified": (
+            status == "search_exhausted" and minimum_candidate_depth is not None),
         "full_roster_fitting_candidate_count": len(fitting_digests),
         "full_roster_fitting_candidate_operation_shapes": sorted(
             fitting_shapes),
@@ -284,16 +310,36 @@ def _sequence_probe_rows(*, generation: int, variant: int,
             else source_program[-1])
 
         def match_element(index: int, role: str, separator: str = " ") -> str:
+            if (len(source_program) == 2
+                    and source_program[1].get("op")
+                        == "text_replace_after_token"):
+                first, second = source_program
+                return (f"lead{tag}{role}{index} "
+                    f"{first['preceding_token']}{separator}"
+                    f"{first['target_token']} {second['target_token']}")
             return (f"lead{tag}{role}{index} {match_operation['preceding_token']}"
                 f"{separator}{match_operation['target_token']}")
 
-        def no_match_element(index: int, role: str) -> str:
+        def no_match_element(index: int, role: str, *,
+                break_second_condition: bool) -> str:
             if (len(source_program) == 2
                     and source_program[-1].get("op") == "text_suffix"):
                 source_op = source_program[0]
                 return (f"lead{tag}{role}{index} {source_op['preceding_token']} "
                     f"{source_op['replacement']} gap{tag}{role}{index} "
                     f"{source_op['target_token']}")
+            if (len(source_program) == 2
+                    and source_program[1].get("op")
+                        == "text_replace_after_token"):
+                first, second = source_program
+                gap = f"gap{tag}{role}{index}"
+                if break_second_condition:
+                    return (f"lead{tag}{role}{index} "
+                        f"{first['preceding_token']} {first['target_token']} "
+                        f"{gap} {second['target_token']}")
+                return (f"lead{tag}{role}{index} "
+                    f"{first['preceding_token']} {gap} "
+                    f"{first['target_token']} {second['target_token']}")
             parts = [f"lead{tag}{role}{index}"]
             for operation_index, source_op in enumerate(source_program):
                 if source_op.get("op") != "text_replace_after_token":
@@ -308,7 +354,8 @@ def _sequence_probe_rows(*, generation: int, variant: int,
                 spacing: str = " ") -> list[str]:
             return [match_element(row_index * 2 + position, role, spacing)
                 if position in matching_positions else
-                no_match_element(row_index * 2 + position, role)
+                no_match_element(row_index * 2 + position, role,
+                    break_second_condition=row_index % 2 == 1)
                 for position in range(2)]
 
         if variant == 0:
@@ -402,6 +449,9 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
                 and row["candidate_program"][1]["value"]))
         and (row["candidate_program"][1].get("op")
             != "text_replace_after_token" or (
+                row["candidate_program"][0]["replacement"]
+                    == row["candidate_program"][1]["preceding_token"]
+                and
                 isinstance(row["candidate_program"][1].get("replacement"), str)
                 and row["candidate_program"][1]["replacement"]))
         and not any(char.isspace() for char in
@@ -465,7 +515,10 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
                 eligible_source_skill_ids=eligible_ids)
             prefreeze = audit_sequence_task_prefreeze_identifiability(
                 task=task, library_inventory=library_inventory)
-            if not prefreeze["target_program_is_unique_in_declared_grammar"]:
+            if (not prefreeze[
+                    "target_program_is_unique_in_declared_grammar"]
+                    or not prefreeze[
+                        "target_program_is_minimum_depth_candidate"]):
                 raise BooleanProcedureScoreError(
                     "boolean_cycle_sequence_prefreeze_identifiability_failed:"
                     f"g{generation_index}-v{variant}-"
@@ -489,7 +542,7 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
     }
     roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
     semantic = {"schema_version":
-            "sentientos.sequence_cycle_prefreeze_cohort_audit:v1",
+            "sentientos.sequence_cycle_prefreeze_cohort_audit:v2",
         "cohort_id": cohort["cohort_id"],
         "cycle_design_digest": cycle_design_digest,
         "source_procedure_archive_digest": checked_archive["archive_digest"],
