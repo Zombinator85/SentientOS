@@ -133,13 +133,14 @@ pairs and tampering. The protected oracle now signs a binding only after
 confirming its task digest belongs to the named generation and arm in the
 frozen roster. The supervisor checks the returned packet digest and Ed25519
 attestation against the pinned protocol, scorer revision, key ID, task, and
-treatment. The runner does not yet consume the binding, and a signature does
-not establish OS isolation. `tools/boolean_procedure_cycle_treatment_runner.py`
-now dispatches one answer-free candidate proposal for all three treatments,
-verifies the scorer attestation and exact authorized material, and checks a
-manifest digest over the runner and candidate-search modules. It remains a
-pure proposal function: persistent state, isolated request handling, feedback,
-and scorer integration are still required before a cohort can be generated.
+treatment. `tools/run_boolean_procedure_cycle_treatment_runner.py` consumes
+the signed binding under the isolated treatment identity, persists pending
+proposals in private state, and accepts only score-attested feedback. The
+protected oracle scores treatment responses against the named frozen task and
+does not evaluate held-out rows. The supervisor exposes a bounded one-task
+proposal, scoring, and feedback loop and records process-cost receipts for its
+child calls. The search implementation digest covers the candidate dispatcher,
+state transitions, process entrypoint, and candidate-search dependencies.
 
 The WSL boundary contract and provisioner now define three additional
 dedicated identities for these treatments, with separate inbox, response, and
@@ -151,13 +152,16 @@ three accounts were provisioned in Ubuntu 24.04 WSL, and the disposable
 preflight passed across all 14 identities, including cross-arm input/response/
 state denial, oracle-only score and sealed access, network isolation, and
 sentinel cleanup. This verifies the OS boundary configuration; it does not
-verify a v2 runner or authorize a cohort.
+exercise a treatment request through that boundary or authorize a cohort.
 
 Before generating the pilot cohort, use the existing isolated WSL
 custodian/oracle/runner boundary for a disposable access preflight. Verify
 that each runner cannot read answer material, keys, other treatment state, or
 network resources, and that a restarted runner receives only its allowed
-history. Freeze code, protocol, scorer, archive, grammar, and task generator
-digests before the cohort is generated.
+history. The current one-task loop is not the frozen three-generation
+comparison: the supervisor does not yet accumulate qualified target procedures
+or use prior-generation outcomes to select new procedures. Freeze code,
+protocol, scorer, archive, grammar, and task generator digests before the
+cohort is generated.
 
 No GPU, CUDA, or model inference is part of this comparison.
