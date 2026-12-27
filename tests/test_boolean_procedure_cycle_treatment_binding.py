@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tools.boolean_procedure_cycle_treatment_binding import (
     CycleTreatmentBindingError,
     build_cycle_treatment_binding,
+    create_cycle_treatment_attestation,
+    verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
 )
 
@@ -78,3 +82,26 @@ def test_treatment_binding_rejects_invalid_candidate_budget(budget):
             protocol_digest=DIGEST_B, source_archive_digest=DIGEST_C,
             search_implementation_digest=DIGEST_A,
             max_candidate_evaluations=budget)
+
+
+def test_custodian_attestation_binds_exact_treatment_packet():
+    binding = _binding("stitch_abstraction", DIGEST_C)
+    key = Ed25519PrivateKey.generate()
+    public_key = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    attestation = create_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=DIGEST_B,
+        signing_key_id="pilot-custodian", signer=key.sign)
+    assert verify_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=DIGEST_B,
+        signing_key_id="pilot-custodian", public_key=public_key,
+        attestation=attestation)
+    other_treatment = _binding("retained_procedure", DIGEST_C)
+    assert not verify_cycle_treatment_attestation(
+        binding=other_treatment, scorer_software_digest=DIGEST_B,
+        signing_key_id="pilot-custodian", public_key=public_key,
+        attestation=attestation)
+    assert not verify_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=DIGEST_A,
+        signing_key_id="pilot-custodian", public_key=public_key,
+        attestation=attestation)

@@ -5,6 +5,7 @@ the runner, verify filesystem isolation, or authorize qualification.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -13,8 +14,11 @@ from typing import Any
 
 TREATMENT_BINDING_SCHEMA = (
     "sentientos.boolean_procedure_cycle_treatment_binding:v1")
+TREATMENT_ATTESTATION_SCHEMA = (
+    "sentientos.boolean_procedure_cycle_treatment_attestation:v1")
 TREATMENTS = {"primitive", "retained_procedure", "stitch_abstraction"}
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 
 
 class CycleTreatmentBindingError(ValueError):
@@ -109,3 +113,80 @@ def verify_cycle_treatment_binding(*, binding: Mapping[str, Any]
             or binding["binding_digest"] != _digest(semantic)):
         raise CycleTreatmentBindingError("cycle_treatment_binding_invalid")
     return dict(binding)
+
+
+def create_cycle_treatment_attestation(*, binding: Mapping[str, Any],
+        scorer_software_digest: str, signing_key_id: str, signer: Any
+        ) -> dict[str, Any]:
+    """Sign an exact treatment binding with the custodian's Ed25519 signer."""
+    checked = verify_cycle_treatment_binding(binding=binding)
+    if (not _valid_digest(scorer_software_digest)
+            or not isinstance(signing_key_id, str)
+            or _ID.fullmatch(signing_key_id) is None or not callable(signer)):
+        raise CycleTreatmentBindingError(
+            "cycle_treatment_attestation_input_invalid")
+    payload = {
+        "schema_version": TREATMENT_ATTESTATION_SCHEMA,
+        "protocol_digest": checked["protocol_digest"],
+        "scorer_software_digest": scorer_software_digest,
+        "signing_key_id": signing_key_id,
+        "treatment_id": checked["treatment_id"],
+        "task_digest": checked["task_digest"],
+        "binding_digest": checked["binding_digest"],
+        "authority": False,
+    }
+    try:
+        signature = signer(_canonical(payload))
+    except Exception as exc:
+        raise CycleTreatmentBindingError(
+            "cycle_treatment_attestation_signing_failed") from exc
+    if not isinstance(signature, bytes) or len(signature) != 64:
+        raise CycleTreatmentBindingError(
+            "cycle_treatment_attestation_signature_invalid")
+    return {**payload, "signature": base64.urlsafe_b64encode(signature)
+        .decode("ascii").rstrip("=")}
+
+
+def verify_cycle_treatment_attestation(*, binding: Mapping[str, Any],
+        scorer_software_digest: str, signing_key_id: str, public_key: bytes,
+        attestation: Mapping[str, Any]) -> bool:
+    """Verify exact binding, protocol, scorer, custodian key, and signature."""
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PublicKey,
+        )
+        checked = verify_cycle_treatment_binding(binding=binding)
+        fields = {"schema_version", "protocol_digest", "scorer_software_digest",
+            "signing_key_id", "treatment_id", "task_digest", "binding_digest",
+            "authority", "signature"}
+        if (not _valid_digest(scorer_software_digest)
+                or not isinstance(signing_key_id, str)
+                or _ID.fullmatch(signing_key_id) is None
+                or not isinstance(public_key, bytes) or len(public_key) != 32
+                or not isinstance(attestation, Mapping)
+                or set(attestation) != fields
+                or attestation.get("schema_version")
+                    != TREATMENT_ATTESTATION_SCHEMA
+                or attestation.get("protocol_digest")
+                    != checked["protocol_digest"]
+                or attestation.get("scorer_software_digest")
+                    != scorer_software_digest
+                or attestation.get("signing_key_id") != signing_key_id
+                or attestation.get("treatment_id") != checked["treatment_id"]
+                or attestation.get("task_digest") != checked["task_digest"]
+                or attestation.get("binding_digest") != checked["binding_digest"]
+                or attestation.get("authority") is not False
+                or not isinstance(attestation.get("signature"), str)
+                or re.fullmatch(r"[A-Za-z0-9_-]{86}",
+                    attestation["signature"]) is None):
+            return False
+        encoded = attestation["signature"]
+        signature = base64.b64decode(encoded + "==", altchars=b"-_",
+            validate=True)
+        payload = {key: value for key, value in attestation.items()
+            if key != "signature"}
+        Ed25519PublicKey.from_public_bytes(public_key).verify(
+            signature, _canonical(payload))
+        return True
+    except Exception:
+        return False
