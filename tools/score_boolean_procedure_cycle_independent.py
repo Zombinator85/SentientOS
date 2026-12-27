@@ -35,7 +35,10 @@ _MAX_STRING = 4096
 _MAX_SEQUENCE = 256
 _MAX_PROGRAM = 16
 TEXT_CANDIDATE_GRAMMAR = "sentientos.text_candidate_grammar:tokens-v1"
+SEQUENCE_CANDIDATE_GRAMMAR = (
+    "sentientos.boolean_procedure_candidate_search:typed-sequence-v1")
 _CERTIFIED_TEXT_TASK_FAMILY = "typed-text-boolean-cycle-v2"
+_CERTIFIED_SEQUENCE_TASK_FAMILY = "sequence-procedure-typed-v1"
 CYCLE_CONDITIONS = (
     "no-library-no-history",
     "library-no-history",
@@ -339,8 +342,57 @@ def release_boolean_procedure_scoring_probes(*,
     return {**semantic, "release_digest": _digest(semantic)}
 
 
+def _sequence_depth_certificate_matches(*, task: Mapping[str, Any],
+        certificate: Mapping[str, Any]) -> bool:
+    """Check an independent sequence-depth certificate against its task."""
+    expected_fields = {"schema_version", "task_digest",
+        "procedure_archive_digest", "library_inventory_digest",
+        "candidate_grammar_id", "search_status", "candidate_count",
+        "acquisition_probe_count", "qualification_probe_count",
+        "heldout_probe_count", "heldout_answers_accessed",
+        "target_program_depth", "minimum_candidate_depth",
+        "minimum_depth_fitting_candidate_count",
+        "target_program_fits_visible_examples",
+        "target_program_is_minimum_depth_candidate",
+        "minimum_depth_verified", "answer_values_recorded", "authority",
+        "certificate_digest"}
+    if not isinstance(certificate, Mapping) or set(certificate) != expected_fields:
+        return False
+    semantic = {key: value for key, value in certificate.items()
+        if key != "certificate_digest"}
+    roles = Counter(row["role"] for row in task["probe_rows"])
+    target_depth = _recursive_program_cost(task["program"])
+    return (certificate.get("schema_version")
+            == "sentientos.boolean_procedure_sequence_minimum_depth:v1"
+        and certificate.get("task_digest") == _digest(task)
+        and certificate.get("procedure_archive_digest")
+            == task.get("source_procedure_archive_digest")
+        and isinstance(certificate.get("library_inventory_digest"), str)
+        and _DIGEST.fullmatch(certificate["library_inventory_digest"]) is not None
+        and certificate.get("candidate_grammar_id") == SEQUENCE_CANDIDATE_GRAMMAR
+        and certificate.get("search_status") == "search_exhausted"
+        and type(certificate.get("candidate_count")) is int
+        and 1 <= certificate["candidate_count"] <= 4_096
+        and certificate.get("acquisition_probe_count") == roles["acquisition"]
+        and certificate.get("qualification_probe_count") == roles["qualification"]
+        and certificate.get("heldout_probe_count") == roles["heldout"]
+        and certificate.get("heldout_answers_accessed") is False
+        and certificate.get("target_program_depth") == target_depth
+        and certificate.get("minimum_candidate_depth") == target_depth
+        and type(certificate.get("minimum_depth_fitting_candidate_count")) is int
+        and certificate["minimum_depth_fitting_candidate_count"] >= 1
+        and certificate.get("target_program_fits_visible_examples") is True
+        and certificate.get("target_program_is_minimum_depth_candidate") is True
+        and certificate.get("minimum_depth_verified") is True
+        and certificate.get("answer_values_recorded") is False
+        and certificate.get("authority") is False
+        and certificate.get("certificate_digest") == _digest(semantic))
+
+
 def audit_boolean_procedure_cycle_roster(*,
-        cohort: Mapping[str, Any]) -> dict[str, Any]:
+        cohort: Mapping[str, Any],
+        sequence_minimum_depth_certificates: Mapping[str, Mapping[str, Any]]
+            | None = None) -> dict[str, Any]:
     """Validate matched conditions and novel, increasingly deep task blocks.
 
     The cohort object contains private task plans. This audit returns only
@@ -368,6 +420,10 @@ def audit_boolean_procedure_cycle_roster(*,
             or len(cohort["generations"]) < 3):
         raise BooleanProcedureScoreError("boolean_cycle_roster_invalid")
 
+    if (sequence_minimum_depth_certificates is not None
+            and not isinstance(sequence_minimum_depth_certificates, Mapping)):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_depth_certificates_invalid")
     conditions = cohort["conditions"]
     seen_generation_ids: set[str] = set()
     seen_task_ids: set[str] = set()
@@ -432,6 +488,17 @@ def audit_boolean_procedure_cycle_roster(*,
                     raise BooleanProcedureScoreError(
                         "boolean_cycle_task_minimum_depth_not_verified")
                 depth_certificates.append(depth_certificate)
+            elif (task["task_family_id"] == _CERTIFIED_SEQUENCE_TASK_FAMILY
+                    and sequence_minimum_depth_certificates is not None):
+                depth_certificate = sequence_minimum_depth_certificates.get(
+                    task_digest)
+                if (not isinstance(depth_certificate, Mapping)
+                        or not _sequence_depth_certificate_matches(
+                            task=task, certificate=depth_certificate)):
+                    raise BooleanProcedureScoreError(
+                        "boolean_cycle_sequence_minimum_depth_certificate_invalid")
+                depth_certificates.append({"grammar_id":
+                    SEQUENCE_CANDIDATE_GRAMMAR})
             if task["task_id"] in seen_task_ids:
                 raise BooleanProcedureScoreError(
                     "boolean_cycle_roster_task_id_reused")
@@ -473,8 +540,13 @@ def audit_boolean_procedure_cycle_roster(*,
             "maximum_program_depth": maximum_depth,
             "minimum_candidate_depth_verified": (
                 len(depth_certificates) == len(reference_digests)),
-            "candidate_grammar_id": (TEXT_CANDIDATE_GRAMMAR
+            "candidate_grammar_id": (
+                TEXT_CANDIDATE_GRAMMAR
                 if len(depth_certificates) == len(reference_digests)
+                    and task["task_family_id"] == _CERTIFIED_TEXT_TASK_FAMILY
+                else SEQUENCE_CANDIDATE_GRAMMAR
+                if len(depth_certificates) == len(reference_digests)
+                    and task["task_family_id"] == _CERTIFIED_SEQUENCE_TASK_FAMILY
                 else None),
         })
 
@@ -489,9 +561,11 @@ def audit_boolean_procedure_cycle_roster(*,
         "cross_task_input_overlap_count": 0,
         "cross_generation_program_reuse_count": 0,
         "generation_rows": generation_rows,
-        "candidate_grammar_id": (TEXT_CANDIDATE_GRAMMAR
-            if all(row["candidate_grammar_id"] == TEXT_CANDIDATE_GRAMMAR
-                for row in generation_rows) else None),
+        "candidate_grammar_id": (generation_rows[0]["candidate_grammar_id"]
+            if generation_rows and generation_rows[0]["candidate_grammar_id"]
+                is not None and all(row["candidate_grammar_id"]
+                    == generation_rows[0]["candidate_grammar_id"]
+                    for row in generation_rows) else None),
         "reference_answers_evaluated": False,
         "answer_values_recorded": False,
         "authority": False,
@@ -719,6 +793,204 @@ def audit_text_candidate_minimum_depth(*, task: Mapping[str, Any]
         "observed_token_count": len(words),
         "tested_shorter_candidate_count": tested,
         "minimum_depth_verified": True}
+
+
+def _sequence_minimum_depth_candidates(*, words: Sequence[str],
+        acquisition_examples: Sequence[Mapping[str, Any]],
+        library_candidates: Sequence[Mapping[str, Any]]
+        ) -> Sequence[tuple[dict[str, Any], ...]]:
+    """Independently enumerate the pinned typed-sequence audit grammar.
+
+    Keep this finite verifier separate from the runner-facing proposal
+    generator. The grammar comprises direct sequence predicates, whitespace
+    join plus text predicates, reversal/rotation plus sequence predicates,
+    and an allowlisted one- or two-operation text procedure mapped over the
+    sequence plus a sequence predicate.
+    """
+    sequence_words = set(words)
+    for example in acquisition_examples:
+        sequence_words.update(" ".join(example["input"]).split())
+    for candidate in library_candidates:
+        source_program = candidate["candidate_program"]
+        for operation in source_program:
+            for field in ("value", "target", "replacement", "target_token",
+                    "preceding_token"):
+                value = operation.get(field)
+                if isinstance(value, str) and value:
+                    sequence_words.update(value.split())
+        if (len(source_program) == 2
+                and source_program[0].get("op") == "text_replace_after_token"
+                and source_program[1].get("op") == "text_suffix"):
+            replacement = source_program[0].get("replacement")
+            suffix = source_program[1].get("value")
+            if isinstance(replacement, str) and isinstance(suffix, str):
+                sequence_words.update((replacement + suffix).split())
+
+    sequence_predicates: list[dict[str, Any]] = []
+    for word in sorted(sequence_words):
+        sequence_predicates.extend((
+            {"op": "sequence_contains_literal", "value": word},
+            {"op": "sequence_first_contains_literal", "value": word},
+            {"op": "sequence_last_contains_literal", "value": word},
+        ))
+    sequence_predicates.extend({"op": "sequence_length_parity", "parity": parity}
+        for parity in (0, 1))
+
+    text_words = set(sequence_words)
+    for example in acquisition_examples:
+        joined = " ".join(example["input"])
+        text_words.add(joined)
+        tokens = joined.split()
+        text_words.update(" ".join(tokens[index:index + 2])
+            for index in range(max(0, len(tokens) - 1)))
+    text_predicates: list[dict[str, Any]] = []
+    for word in sorted(text_words):
+        text_predicates.extend((
+            {"op": "text_contains_literal", "value": word},
+            {"op": "text_starts_with_literal", "value": word},
+            {"op": "text_ends_with_literal", "value": word},
+        ))
+    text_predicates.extend({"op": "text_length_parity", "parity": parity}
+        for parity in (0, 1))
+
+    programs: list[tuple[dict[str, Any], ...]] = []
+    programs.extend((predicate,) for predicate in sequence_predicates)
+    programs.extend(({"op": "sequence_join_whitespace"}, predicate)
+        for predicate in text_predicates)
+    for transform in (
+            {"op": "sequence_reverse"},
+            {"op": "sequence_rotate_left", "amount": -1},
+            {"op": "sequence_rotate_left", "amount": 1}):
+        programs.extend((transform, predicate)
+            for predicate in sequence_predicates)
+
+    for candidate in library_candidates:
+        source_program = candidate["candidate_program"]
+        inner_count = len(source_program)
+        if (inner_count == 1
+                and source_program[0].get("op") != "text_replace_after_token"):
+            continue
+        if (inner_count == 2 and (source_program[0].get("op")
+                != "text_replace_after_token"
+                or source_program[1].get("op") not in {
+                    "text_suffix", "text_replace_after_token"})):
+            continue
+        if inner_count not in {1, 2}:
+            continue
+        mapped = {"op": "sequence_map_text",
+            "source_skill_id": candidate["source_skill_id"],
+            "source_skill_digest": candidate["source_skill_digest"],
+            "source_program_digest": candidate["candidate_program_digest"],
+            "program": source_program}
+        programs.extend((mapped, predicate) for predicate in sequence_predicates)
+    return tuple(programs)
+
+
+def audit_sequence_candidate_minimum_depth(*, task: Mapping[str, Any],
+        library_inventory: Mapping[str, Any], max_candidates: int = 4_096
+        ) -> dict[str, Any]:
+    """Independently certify typed-sequence minimum cost from visible labels.
+
+    Only acquisition and qualification rows contribute answers. The candidate
+    inventory is answer-free and must match the task's bound source archive
+    and skill allowlist. The task contract is structurally validated, but
+    held-out labels are never evaluated.
+    """
+    checked = _validate_task(task)
+    if (checked["input_type"] != "sequence_text"
+            or checked.get("schema_version") != TASK_SCHEMA_V2
+            or type(max_candidates) is not int or max_candidates < 1):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_depth_input_invalid")
+    try:
+        from tools.boolean_procedure_cycle_library import (
+            verify_cycle_library_candidate_inventory,
+        )
+        inventory = verify_cycle_library_candidate_inventory(
+            inventory=library_inventory,
+            expected_archive_digest=checked["source_procedure_archive_digest"],
+            input_type="text", output_type="text")
+    except Exception as exc:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_depth_inventory_invalid") from exc
+    allowed_digests = set(checked["source_skill_digests"])
+    candidates = inventory["candidates"]
+    if any(candidate["source_skill_digest"] not in allowed_digests
+            for candidate in candidates):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_depth_allowlist_mismatch")
+
+    visible_rows = [row for row in checked["probe_rows"]
+        if row["role"] in {"acquisition", "qualification"}]
+    acquisition_rows = [row for row in visible_rows
+        if row["role"] == "acquisition"]
+    examples = [{"input": row["input"],
+        "expected_output": _reference_answer(checked, row["input"])}
+        for row in visible_rows]
+    words = tuple(sorted({word for row in acquisition_rows
+        for item in row["input"] for word in item.split()}))
+    target_digest = _digest(checked["program"])
+    target_depth = _recursive_program_cost(checked["program"])
+    seen: set[str] = set()
+    minimum_depth: int | None = None
+    minimum_fitting_count = 0
+    target_fits = False
+    enumerated = 0
+    status = "search_exhausted"
+    for program in _sequence_minimum_depth_candidates(words=words,
+            acquisition_examples=[{"input": row["input"]}
+                for row in acquisition_rows], library_candidates=candidates):
+        candidate_digest = _digest(program)
+        if candidate_digest in seen:
+            continue
+        seen.add(candidate_digest)
+        enumerated += 1
+        if enumerated > max_candidates:
+            status = "candidate_count_bound_exceeded"
+            break
+        fits = True
+        for example in examples:
+            result: Any = example["input"]
+            for operation in program:
+                result = _apply_reference_operation(result, operation)
+            if type(result) is not bool or result is not example["expected_output"]:
+                fits = False
+                break
+        if not fits:
+            continue
+        depth = _recursive_program_cost(program)
+        if minimum_depth is None or depth < minimum_depth:
+            minimum_depth = depth
+            minimum_fitting_count = 1
+        elif depth == minimum_depth:
+            minimum_fitting_count += 1
+        if candidate_digest == target_digest:
+            target_fits = True
+
+    verified = status == "search_exhausted" and minimum_depth is not None
+    semantic = {"schema_version":
+            "sentientos.boolean_procedure_sequence_minimum_depth:v1",
+        "task_digest": boolean_procedure_task_digest(task=checked),
+        "procedure_archive_digest": checked["source_procedure_archive_digest"],
+        "library_inventory_digest": inventory["inventory_digest"],
+        "candidate_grammar_id": SEQUENCE_CANDIDATE_GRAMMAR,
+        "search_status": status,
+        "candidate_count": enumerated,
+        "acquisition_probe_count": len(acquisition_rows),
+        "qualification_probe_count": len(visible_rows) - len(acquisition_rows),
+        "heldout_probe_count": sum(row["role"] == "heldout"
+            for row in checked["probe_rows"]),
+        "heldout_answers_accessed": False,
+        "target_program_depth": target_depth,
+        "minimum_candidate_depth": minimum_depth,
+        "minimum_depth_fitting_candidate_count": minimum_fitting_count,
+        "target_program_fits_visible_examples": target_fits,
+        "target_program_is_minimum_depth_candidate": verified
+            and target_fits and target_depth == minimum_depth,
+        "minimum_depth_verified": verified,
+        "answer_values_recorded": False,
+        "authority": False}
+    return {**semantic, "certificate_digest": _digest(semantic)}
 
 
 def score_boolean_procedure_cycle_task(*, task: Mapping[str, Any],

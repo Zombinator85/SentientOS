@@ -3,6 +3,7 @@ from __future__ import annotations
 import itertools
 
 import pytest
+import tools.score_boolean_procedure_cycle_independent as cycle_scorer
 from sentientos.experimental_procedural_skill import (
     _execute_program,
     _program_digest,
@@ -15,6 +16,10 @@ from sentientos.experimental_procedural_skill_archive import (
     build_experimental_procedure_archive,
 )
 
+import tools.search_boolean_procedure_cycle_candidates as runner_candidates
+from tools.boolean_procedure_cycle_library import (
+    build_cycle_library_candidate_inventory,
+)
 from tools.prepare_cognition_cycle_cohort import (
     audit_sequence_task_prefreeze_identifiability,
     bind_sequence_task_to_verified_procedure_archive,
@@ -28,6 +33,7 @@ from tools.score_boolean_procedure_cycle_independent import (
     CYCLE_CONDITIONS,
     PROGRAM_RESPONSE_SCHEMA,
     boolean_procedure_task_digest,
+    audit_sequence_candidate_minimum_depth,
     release_boolean_procedure_acquisition_examples,
     audit_text_candidate_minimum_depth,
     score_boolean_procedure_cycle_qualification,
@@ -230,7 +236,8 @@ def test_sequence_prefreeze_audit_requires_one_full_roster_candidate(
     assert candidate_roles == {"acquisition"}
 
 
-def test_sequence_cohort_preparation_builds_three_recursive_cost_generations():
+def test_sequence_cohort_preparation_builds_three_recursive_cost_generations(
+        monkeypatch):
     def qualify(*, skill_id: str, context_char: str,
             program: list[dict], examples: list[tuple[str, str]]):
         context = "ctx_" + context_char * 64
@@ -304,6 +311,43 @@ def test_sequence_cohort_preparation_builds_three_recursive_cost_generations():
             + item["qualification_answer_count_evaluated"])
         and item["visible_probe_count"] < item["full_roster_probe_count"]
         for item in audit["task_prefreeze_audits"])
+    assert all(row["minimum_candidate_depth_verified"]
+        and row["candidate_grammar_id"]
+            == "sentientos.boolean_procedure_candidate_search:typed-sequence-v1"
+        for row in audit["roster_audit"]["generation_rows"])
+    certificates = [item["independent_minimum_depth_certificate"]
+        for item in audit["task_prefreeze_audits"]]
+    assert all(certificate["minimum_depth_verified"]
+        and certificate["target_program_is_minimum_depth_candidate"]
+        and certificate["minimum_candidate_depth"]
+            == certificate["target_program_depth"]
+        and certificate["heldout_answers_accessed"] is False
+        for certificate in certificates)
+    inventory = build_cycle_library_candidate_inventory(archive=archive,
+        expected_archive_digest=archive["archive_digest"],
+        input_type="text", output_type="text")
+    sequence_tasks = [task for generation in cohort["generations"]
+        for task in generation["tasks_by_condition"][CYCLE_CONDITIONS[0]]]
+    monkeypatch.setattr(runner_candidates, "_sequence_candidate_programs",
+        lambda **_: pytest.fail("independent verifier called runner generator"))
+    heldout_inputs = {tuple(row["input"]) for task in sequence_tasks
+        for row in task["probe_rows"] if row["role"] == "heldout"}
+    original_reference_answer = cycle_scorer._reference_answer
+    def visible_only_reference(task, value):
+        if isinstance(value, list) and tuple(value) in heldout_inputs:
+            pytest.fail("minimum-depth verifier evaluated a held-out label")
+        return original_reference_answer(task, value)
+    monkeypatch.setattr(cycle_scorer, "_reference_answer",
+        visible_only_reference)
+    replayed_certificate = audit_sequence_candidate_minimum_depth(
+        task=sequence_tasks[-1], library_inventory=inventory)
+    assert replayed_certificate["certificate_digest"] == certificates[-1][
+        "certificate_digest"]
+    bounded_certificate = audit_sequence_candidate_minimum_depth(
+        task=sequence_tasks[-1], library_inventory=inventory,
+        max_candidates=1)
+    assert bounded_certificate["search_status"] == "candidate_count_bound_exceeded"
+    assert bounded_certificate["minimum_depth_verified"] is False
     assert [row["minimum_program_depth"] for row in audit[
         "roster_audit"]["generation_rows"]] == [2, 3, 4]
     generation_two_program_shapes = {
