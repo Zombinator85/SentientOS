@@ -81,6 +81,36 @@ def test_custodian_action_passes_frozen_task_count_to_cohort_builder(
     assert observed["target_family"] == "text-procedure-v1"
 
 
+def test_custodian_binds_external_evidence_to_sequence_freeze(monkeypatch):
+    observed = {}
+
+    def prepare(**kwargs):
+        observed.update(kwargs)
+        return {"authority": False}
+
+    from tools import prepare_cognition_cycle_frozen_cohorts
+    monkeypatch.setattr(prepare_cognition_cycle_frozen_cohorts,
+        "prepare_and_freeze_cycle_cohorts", prepare)
+    request = {"action": "prepare_confirmatory",
+        "cycle_design_digest": "sha256:" + "a" * 64,
+        "seed_design_digest": "sha256:" + "b" * 64,
+        "protocol_digest": "sha256:" + "c" * 64,
+        "signing_key_id": "cycle-oracle-0123456789abcdef",
+        "oracle_public_key_hex": "d" * 64,
+        "target_tasks_per_generation": 2,
+        "target_family": "sequence-procedure-typed-v1",
+        "external_source_evidence_digest": "sha256:" + "e" * 64}
+
+    assert _check_request(request=request) == "prepare_confirmatory"
+    assert _execute(request=request,
+        action="prepare_confirmatory") == {"authority": False}
+    assert observed["external_source_evidence_digest"] == (
+        request["external_source_evidence_digest"])
+    with pytest.raises(CognitionCycleCustodianActionError,
+            match="cycle_custodian_external_source_target_family_invalid"):
+        _check_request(request={**request, "target_family": "text-procedure-v1"})
+
+
 def test_custodian_action_accepts_typed_sequence_family_only_at_fixed_size():
     request = {
         "action": "prepare_confirmatory",
@@ -114,6 +144,72 @@ def test_custodian_action_rejects_unknown_action_and_wrong_digest():
             "source_design_digest": "sha256:short",
             "protocol_digest": "sha256:" + "b" * 64,
             "signing_key_id": "cycle-oracle-0123456789abcdef"})
+
+
+def test_custodian_action_allows_only_fixed_external_source_verification(
+        monkeypatch):
+    import tools.cognition_cycle_custodian_action as custodian_action
+
+    expected = {"schema_version": "sentientos.typed_sequence_external_source_evidence:v1",
+        "evidence_digest": "sha256:" + "a" * 64,
+        "candidate_count": 16, "authority": False}
+    monkeypatch.setattr(custodian_action, "_verify_external_source",
+        lambda: expected)
+    request = {"action": "verify_external_source"}
+
+    assert _check_request(request=request) == "verify_external_source"
+    assert _execute(request=request,
+        action="verify_external_source") == expected
+    with pytest.raises(CognitionCycleCustodianActionError,
+            match="cycle_custodian_action_fields_invalid"):
+        _check_request(request={**request, "bundle_path": "/tmp/source"})
+
+
+def test_external_source_import_is_bound_to_evidence_and_sequence_family(
+        monkeypatch):
+    import tools.cognition_cycle_custodian_action as custodian_action
+
+    request = {"action": "import_external_source",
+        "expected_evidence_digest": "sha256:" + "e" * 64,
+        "target_family": "sequence-procedure-typed-v1"}
+    expected = {"status": "verified_external_source_archive_published",
+        "evidence_digest": request["expected_evidence_digest"],
+        "authority": False}
+    observed = {}
+
+    def import_source(*, request):
+        observed.update(request)
+        return expected
+
+    monkeypatch.setattr(custodian_action, "_import_external_source",
+        import_source)
+    assert _check_request(request=request) == "import_external_source"
+    assert _execute(request=request,
+        action="import_external_source") == expected
+    assert observed == request
+
+    with pytest.raises(CognitionCycleCustodianActionError,
+            match="cycle_custodian_external_source_target_family_invalid"):
+        _check_request(request={**request, "target_family": "text-procedure-v1"})
+
+
+def test_custodian_publishes_only_requested_typed_inventory(monkeypatch):
+    import tools.cognition_cycle_custodian_action as custodian_action
+
+    observed = {}
+
+    def prepare(*, output_type):
+        observed["output_type"] = output_type
+        return {"status": "answer_free_library_inventory_published",
+            "output_type": output_type, "authority": False}
+
+    monkeypatch.setattr(custodian_action, "_prepare_library_inventory",
+        prepare)
+    request = {"action": "publish_library_inventory", "output_type": "text"}
+    assert _check_request(request=request) == "publish_library_inventory"
+    assert _execute(request=request,
+        action="publish_library_inventory")["output_type"] == "text"
+    assert observed == {"output_type": "text"}
 
 
 def test_custodian_action_routes_binary_history_baseline_freeze(monkeypatch):

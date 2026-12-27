@@ -66,6 +66,16 @@ LIFECYCLE_STAGES = (
     "generation_2_closed",
     "lifecycle_reduced",
 )
+EXTERNAL_SOURCE_LIFECYCLE_STAGES = (
+    "external_source_verified",
+    "external_source_archive_published",
+    "confirmatory_cohorts_prepared",
+    "strategy_seed_closed",
+    "generation_0_closed",
+    "generation_1_closed",
+    "generation_2_closed",
+    "lifecycle_reduced",
+)
 ROOT = cycle_root()
 PRIVATE = ROOT / "private"
 PROCESS_COSTS = PRIVATE / "runtime-process-costs"
@@ -210,18 +220,23 @@ def _validate_checkpoint_value(*, checkpoint: Any) -> dict[str, Any]:
         "stage_evidence_digests", "process_cost", "authority", "state_digest"}
     current_fields = legacy_fields | {"stage_process_cost_receipts",
         "legacy_unbound_process_count"}
+    planned_fields = current_fields | {"stage_plan"}
     fields = set(checkpoint) if isinstance(checkpoint, Mapping) else set()
     if (not isinstance(checkpoint, Mapping)
-            or fields not in (legacy_fields, current_fields)
+            or fields not in (legacy_fields, current_fields, planned_fields)
             or checkpoint.get("schema_version")
                 not in {"sentientos.boolean_cycle_lifecycle_checkpoint:v1",
-                    "sentientos.boolean_cycle_lifecycle_checkpoint:v2"}
+                    "sentientos.boolean_cycle_lifecycle_checkpoint:v2",
+                    "sentientos.boolean_cycle_lifecycle_checkpoint:v3"}
             or (checkpoint.get("schema_version")
                     == "sentientos.boolean_cycle_lifecycle_checkpoint:v1"
                 and fields != legacy_fields)
             or (checkpoint.get("schema_version")
                     == "sentientos.boolean_cycle_lifecycle_checkpoint:v2"
                 and fields != current_fields)
+            or (checkpoint.get("schema_version")
+                    == "sentientos.boolean_cycle_lifecycle_checkpoint:v3"
+                and fields != planned_fields)
             or not isinstance(checkpoint.get("protocol_digest"), str)
             or _DIGEST.fullmatch(checkpoint["protocol_digest"]) is None
             or checkpoint.get("authority") is not False
@@ -233,6 +248,7 @@ def _validate_checkpoint_value(*, checkpoint: Any) -> dict[str, Any]:
     completed = checkpoint.get("completed_stages")
     evidence = checkpoint.get("stage_evidence_digests")
     cost = checkpoint.get("process_cost")
+    stage_plan = checkpoint.get("stage_plan", list(LIFECYCLE_STAGES))
     receipt_stages = checkpoint.get("stage_process_cost_receipts", {})
     legacy_unbound = checkpoint.get("legacy_unbound_process_count", 0)
     if (not isinstance(receipt_stages, Mapping)
@@ -240,12 +256,22 @@ def _validate_checkpoint_value(*, checkpoint: Any) -> dict[str, Any]:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_checkpoint_invalid")
     if (not isinstance(completed, list)
-            or len(completed) > len(LIFECYCLE_STAGES)
-            or completed != list(LIFECYCLE_STAGES[:len(completed)])
+            or not isinstance(stage_plan, list)
+            or not stage_plan
+            or len(stage_plan) > 20
+            or any(not isinstance(stage, str)
+                or re.fullmatch(r"[a-z][a-z0-9_]{0,79}", stage) is None
+                for stage in stage_plan)
+            or len(set(stage_plan)) != len(stage_plan)
+            or tuple(stage_plan) not in {tuple(LIFECYCLE_STAGES),
+                tuple(EXTERNAL_SOURCE_LIFECYCLE_STAGES)}
+            or len(completed) > len(stage_plan)
+            or completed != stage_plan[:len(completed)]
             or not isinstance(evidence, Mapping)
             or set(evidence) != set(completed)
-            or (checkpoint.get("schema_version")
-                    == "sentientos.boolean_cycle_lifecycle_checkpoint:v2"
+            or (checkpoint.get("schema_version") in {
+                    "sentientos.boolean_cycle_lifecycle_checkpoint:v2",
+                    "sentientos.boolean_cycle_lifecycle_checkpoint:v3"}
                 and (set(receipt_stages) != set(completed)
                     or sum(len(value) for value in receipt_stages.values()
                         if isinstance(value, list)) + legacy_unbound
@@ -278,15 +304,27 @@ def _validate_checkpoint_value(*, checkpoint: Any) -> dict[str, Any]:
     return dict(checkpoint)
 
 
-def new_lifecycle_checkpoint(*, protocol_digest: str) -> dict[str, Any]:
+def new_lifecycle_checkpoint(*, protocol_digest: str,
+        stage_plan: Sequence[str] = LIFECYCLE_STAGES) -> dict[str, Any]:
     """Create an answer-free, serializable lifecycle progress checkpoint."""
     if not isinstance(protocol_digest, str) or _DIGEST.fullmatch(
             protocol_digest) is None:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_protocol_digest_invalid")
+    plan = list(stage_plan)
+    if (not plan or len(plan) > 20
+            or any(not isinstance(stage, str)
+                or re.fullmatch(r"[a-z][a-z0-9_]{0,79}", stage) is None
+                for stage in plan)
+            or len(set(plan)) != len(plan)
+            or tuple(plan) not in {tuple(LIFECYCLE_STAGES),
+                tuple(EXTERNAL_SOURCE_LIFECYCLE_STAGES)}):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_stage_plan_invalid")
     return _seal_checkpoint({
-        "schema_version": "sentientos.boolean_cycle_lifecycle_checkpoint:v2",
+        "schema_version": "sentientos.boolean_cycle_lifecycle_checkpoint:v3",
         "protocol_digest": protocol_digest,
+        "stage_plan": plan,
         "completed_stages": [],
         "stage_evidence_digests": {},
         "stage_process_cost_receipts": {},
@@ -311,10 +349,11 @@ def advance_lifecycle_checkpoint(*, checkpoint: Mapping[str, Any],
     completed = checkpoint["completed_stages"]
     evidence = checkpoint["stage_evidence_digests"]
     cost = checkpoint["process_cost"]
-    if len(completed) >= len(LIFECYCLE_STAGES):
+    stage_plan = checkpoint.get("stage_plan", list(LIFECYCLE_STAGES))
+    if len(completed) >= len(stage_plan):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_lifecycle_already_complete")
-    expected_stage = LIFECYCLE_STAGES[len(completed)]
+    expected_stage = stage_plan[len(completed)]
     if stage != expected_stage:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_stage_order_invalid")
@@ -373,7 +412,9 @@ def advance_lifecycle_checkpoint(*, checkpoint: Mapping[str, Any],
     semantic = {key: value for key, value in checkpoint.items()
         if key != "state_digest"}
     return _seal_checkpoint({**semantic,
-        "schema_version": "sentientos.boolean_cycle_lifecycle_checkpoint:v2",
+        "schema_version": ("sentientos.boolean_cycle_lifecycle_checkpoint:v3"
+            if "stage_plan" in checkpoint else
+            "sentientos.boolean_cycle_lifecycle_checkpoint:v2"),
         "completed_stages": [*completed, stage],
         "stage_evidence_digests": next_evidence,
         "stage_process_cost_receipts": next_receipts,
@@ -486,11 +527,14 @@ def save_lifecycle_checkpoint(*, checkpoint: Mapping[str, Any]) -> str:
         new_evidence = checkpoint.get("stage_evidence_digests")
         old_cost = existing["process_cost"]
         new_cost = checkpoint.get("process_cost")
-        if (len(old_stages) >= len(LIFECYCLE_STAGES)
+        old_plan = existing.get("stage_plan", list(LIFECYCLE_STAGES))
+        new_plan = checkpoint.get("stage_plan", list(LIFECYCLE_STAGES))
+        if (len(old_stages) >= len(old_plan)
                 or checkpoint.get("protocol_digest")
                     != existing["protocol_digest"]
+                or new_plan != old_plan
                 or not isinstance(new_stages, list)
-                or new_stages != [*old_stages, LIFECYCLE_STAGES[len(old_stages)]]
+                or new_stages != [*old_stages, old_plan[len(old_stages)]]
                 or not isinstance(new_evidence, Mapping)
                 or any(new_evidence.get(key) != value
                     for key, value in old_evidence.items())
@@ -667,7 +711,8 @@ class CycleLifecycleRuntime:
 
     def run_os_boundary_preflight(self, *,
             target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
-            target_family: str = TEXT_COHORT_FAMILY
+            target_family: str = TEXT_COHORT_FAMILY,
+            external_source_evidence_digest: str | None = None
             ) -> dict[str, Any]:
         """Run the disposable sentinel preflight before any cohort stage."""
         import contextlib
@@ -692,7 +737,9 @@ class CycleLifecycleRuntime:
             "protocol_digest": build_lifecycle_protocol_plan(
                 repository_root=self.repository_root,
                 target_tasks_per_generation=target_tasks_per_generation,
-                target_family=target_family)[
+                target_family=target_family,
+                external_source_evidence_digest=(
+                    external_source_evidence_digest))[
                     "protocol_digest"],
             "preflight_source_digest": preflight_source_digest,
             "sentinel_check_count": len(lines),
@@ -1834,7 +1881,11 @@ class CycleLifecycleRuntime:
                     "cycle_supervisor_runner_proposal_binding_invalid")
             if proposal.get("status") in {
                     "search_exhausted", "search_budget_exceeded"}:
-                return dict(proposal), costs
+                return {"runner_response_name": propose_name[:-5]
+                        + ".response.json",
+                    "runner_packet": dict(proposal),
+                    "search_work": dict(proposal.get("search_work", {})),
+                    "status": proposal["status"]}, costs
             response_name = propose_name[:-5] + ".response.json"
             if (proposal.get("status") != "proposal_pending"
                     or not isinstance(proposal.get("program_response"), Mapping)):
@@ -2363,7 +2414,8 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
             costs.extend(acquisition_costs)
             task_costs = [*policy_costs, *acquisition_costs]
             response_name = acquired.get("runner_response_name")
-            if (acquired.get("status") != "qualified"
+            if (acquired.get("status") not in {"qualified",
+                    "search_exhausted", "search_budget_exceeded"}
                     or not isinstance(response_name, str)
                     or re.fullmatch(r"[A-Za-z0-9_.-]{1,180}\.response\.json",
                         response_name) is None
@@ -2375,6 +2427,7 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
                 "policy": dict(policy), "attestation": dict(attestation)}
             task_results[arm_condition].append({"task_digest": task_digest,
                 "strategy_policy_digest": policy["policy_digest"],
+                "acquisition_status": acquired["status"],
                 "runner_response_name": response_name,
                 "search_work": dict(acquired.get("search_work", {})),
                 "process_cost": summarize_process_costs(task_costs)})
@@ -2479,7 +2532,14 @@ def _generation_public_summary(*, packet: Mapping[str, Any],
             denominator += bottom
         work_totals: dict[str, int] = {}
         task_cost_rows = task_results.get(condition, ())
+        acquisition_status_counts: dict[str, int] = {}
         for task_result in task_cost_rows:
+            acquisition_status = task_result.get("acquisition_status")
+            if not isinstance(acquisition_status, str):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_generation_summary_invalid")
+            acquisition_status_counts[acquisition_status] = (
+                acquisition_status_counts.get(acquisition_status, 0) + 1)
             work = task_result.get("search_work")
             if not isinstance(work, Mapping):
                 raise CognitionCycleLifecycleError(
@@ -2492,12 +2552,17 @@ def _generation_public_summary(*, packet: Mapping[str, Any],
         condition_summary[condition] = {
             "task_count": len(rows), "heldout_accuracy_numerator": numerator,
             "heldout_accuracy_denominator": denominator,
+            "acquisition_status_counts": acquisition_status_counts,
             "search_work": work_totals,
             "process_cost": summarize_process_costs([
                 task_result["process_cost"] for task_result in task_cost_rows]),
         }
     return {"generation_index": receipt.get("generation_index"),
         "close_digest": receipt.get("close_digest"),
+        "all_candidates_qualified_before_heldout_scoring": receipt.get(
+            "all_candidates_qualified_before_heldout_scoring"),
+        "all_acquisition_attempts_resolved_before_heldout_scoring": receipt.get(
+            "all_acquisition_attempts_resolved_before_heldout_scoring"),
         "condition_summary": condition_summary,
         "answer_values_revealed": False, "authority": False}
 
@@ -2548,6 +2613,8 @@ def _confirmatory_roster_counts_match(*, summary: Mapping[str, Any],
 def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None = None,
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
         target_family: str = TEXT_COHORT_FAMILY,
+        external_source: bool = False,
+        external_source_directory: str | Path | None = None,
         runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
     """Run or safely resume the fixed three-generation CPU lifecycle.
 
@@ -2559,20 +2626,67 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     if runtime is None:
         runtime = CycleLifecycleRuntime(repository_root=repository_root)
     root = runtime.repository_root
+    external_evidence: dict[str, Any] | None = None
+    external_verify_cost: Mapping[str, Any] | None = None
+    external_staging: Mapping[str, Any] | None = None
+    if external_source:
+        if target_family != SEQUENCE_COHORT_FAMILY:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_external_source_requires_sequence_family")
+        if external_source_directory is None:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_external_source_directory_required")
+        from tools.cognition_cycle_custodian_action import (
+            stage_external_source_evidence,
+        )
+        external_staging = stage_external_source_evidence(
+            source_directory=external_source_directory)
+        external_envelope, external_verify_cost = runtime.custodian_action(
+            request_name="cycle-external-source-verify.json",
+            payload={"action": "verify_external_source"})
+        external_evidence = _custodian_summary(response=external_envelope,
+            action="verify_external_source")
+        if (external_evidence.get("schema_version")
+                != "sentientos.typed_sequence_external_source_evidence:v1"
+                or external_evidence.get("authority") is not False
+                or not isinstance(external_evidence.get("evidence_digest"), str)
+                or _DIGEST.fullmatch(external_evidence["evidence_digest"]) is None
+                or not isinstance(external_evidence.get("archive_digest"), str)
+                or _DIGEST.fullmatch(external_evidence["archive_digest"]) is None
+                or type(external_evidence.get("candidate_count")) is not int
+                or external_evidence["candidate_count"] < 1
+                or type(external_evidence.get("source_task_count")) is not int
+                or external_evidence["source_task_count"] < 1
+                or external_evidence.get("production_eligible") is not False
+                or not isinstance(external_staging, Mapping)
+                or external_staging.get("authority") is not False
+                or external_staging.get("file_count") != 4
+                or not isinstance(external_staging.get("bundle_digest"), str)
+                or _DIGEST.fullmatch(external_staging["bundle_digest"]) is None):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_external_source_evidence_invalid")
+    elif external_source_directory is not None:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_external_source_directory_without_mode")
     plan = build_lifecycle_protocol_plan(repository_root=root,
         target_tasks_per_generation=target_tasks_per_generation,
-        target_family=target_family)
+        target_family=target_family,
+        external_source_evidence_digest=(external_evidence["evidence_digest"]
+            if external_evidence is not None else None))
     checkpoint = load_lifecycle_checkpoint()
     if checkpoint is None:
         checkpoint = new_lifecycle_checkpoint(
-            protocol_digest=plan["protocol_digest"])
+            protocol_digest=plan["protocol_digest"],
+            stage_plan=plan["lifecycle_stage_plan"])
         save_lifecycle_checkpoint(checkpoint=checkpoint)
     elif checkpoint["protocol_digest"] != plan["protocol_digest"]:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_checkpoint_protocol_mismatch")
     preflight = runtime.run_os_boundary_preflight(
         target_tasks_per_generation=target_tasks_per_generation,
-        target_family=target_family)
+        target_family=target_family,
+        external_source_evidence_digest=(external_evidence["evidence_digest"]
+            if external_evidence is not None else None))
     if preflight.get("protocol_digest") != plan["protocol_digest"]:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_os_boundary_protocol_mismatch")
@@ -2592,66 +2706,121 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     revisions = plan["strategy_revision_digests"]
     request_prefix = "cycle25"
 
-    source_prepare_payload = {"action": "prepare_source",
-        "source_design_digest": plan["source_design_digest"],
-        "protocol_digest": protocol, "signing_key_id": signing_key_id}
-    source_envelope, source_prepare_cost = runtime.custodian_action(
-        request_name="cycle-source-prepare.json", payload=source_prepare_payload)
-    source_summary = _custodian_summary(response=source_envelope,
-        action="prepare_source")
-    source_roster = runtime.load_private_roster(roster_kind="source")
-    source_digest = _digest(source_roster)
-    if (source_summary.get("source_seed_cohort_digest") != source_digest
-            or source_summary.get("protocol_digest") != protocol
-            or source_summary.get("source_task_count") != 18
-            or source_summary.get("answer_values_recorded") is not False):
-        raise CognitionCycleLifecycleError(
-            "cycle_supervisor_source_roster_binding_invalid")
-    checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
-        stage="source_cohort_prepared", evidence={"preflight": preflight,
-            "key_id": signing_key_id, "source_summary": source_summary},
-        process_measurements=[m for m in (key_cost, source_prepare_cost)
-            if m is not None])
-    source_close, source_task_results, source_costs = acquire_seed_roster(
-        runtime=runtime, roster=source_roster, cohort_digest=source_digest,
-        seed_cohort_digest=source_digest, protocol_digest=protocol,
-        scorer_software_digest=scorer, signing_key_id=signing_key_id,
-        oracle_public_key_hex=public_hex,
-        procedure_archive_digest=SOURCE_BOOTSTRAP_ARCHIVE_DIGEST,
-        strategy_revisions=revisions, request_prefix="src", source=True)
-    checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
-        stage="source_cohort_closed", evidence={"close_digest":
-            source_close["close_digest"], "task_results": source_task_results},
-        process_measurements=source_costs)
+    if external_evidence is not None:
+        checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
+            stage="external_source_verified", evidence={
+                "preflight": preflight, "key_id": signing_key_id,
+                "external_evidence": external_evidence,
+                "staged_bundle_digest": external_staging["bundle_digest"],
+                "staged_file_count": external_staging["file_count"]},
+            process_measurements=[m for m in (external_verify_cost, key_cost)
+                if m is not None])
 
-    archive_envelope, archive_cost = runtime.custodian_action(
-        request_name="cycle-source-archive.json", payload={
-            "action": "build_archive", "oracle_public_key_hex": public_hex})
-    archive_summary = _custodian_summary(response=archive_envelope,
-        action="build_archive")
-    if (archive_summary.get("status") != "scored_cycle_seed_archive_published"
-            or archive_summary.get("source_close_digest")
-                != source_close.get("close_digest")
-            or archive_summary.get("answer_values_recorded") is not False
-            or archive_summary.get("heldout_answers_accessed") is not False
-            or not isinstance(archive_summary.get("archive_digest"), str)
-            or _DIGEST.fullmatch(archive_summary["archive_digest"]) is None):
-        raise CognitionCycleLifecycleError(
-            "cycle_supervisor_source_archive_invalid")
+    source_close: Mapping[str, Any] | None = None
+    source_task_results: list[Mapping[str, Any]] = []
+    source_costs: list[Mapping[str, Any]] = []
+    if external_evidence is None:
+        source_prepare_payload = {"action": "prepare_source",
+            "source_design_digest": plan["source_design_digest"],
+            "protocol_digest": protocol, "signing_key_id": signing_key_id}
+        source_envelope, source_prepare_cost = runtime.custodian_action(
+            request_name="cycle-source-prepare.json", payload=source_prepare_payload)
+        source_summary = _custodian_summary(response=source_envelope,
+            action="prepare_source")
+        source_roster = runtime.load_private_roster(roster_kind="source")
+        source_digest = _digest(source_roster)
+        if (source_summary.get("source_seed_cohort_digest") != source_digest
+                or source_summary.get("protocol_digest") != protocol
+                or source_summary.get("source_task_count") != 18
+                or source_summary.get("answer_values_recorded") is not False):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_source_roster_binding_invalid")
+        checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
+            stage="source_cohort_prepared", evidence={"preflight": preflight,
+                "key_id": signing_key_id, "source_summary": source_summary},
+            process_measurements=[m for m in (key_cost, source_prepare_cost)
+                if m is not None])
+        source_close, source_task_results, source_costs = acquire_seed_roster(
+            runtime=runtime, roster=source_roster, cohort_digest=source_digest,
+            seed_cohort_digest=source_digest, protocol_digest=protocol,
+            scorer_software_digest=scorer, signing_key_id=signing_key_id,
+            oracle_public_key_hex=public_hex,
+            procedure_archive_digest=SOURCE_BOOTSTRAP_ARCHIVE_DIGEST,
+            strategy_revisions=revisions, request_prefix="src", source=True)
+        checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
+            stage="source_cohort_closed", evidence={"close_digest":
+                source_close["close_digest"], "task_results": source_task_results},
+            process_measurements=source_costs)
+
+        archive_envelope, archive_cost = runtime.custodian_action(
+            request_name="cycle-source-archive.json", payload={
+                "action": "build_archive", "oracle_public_key_hex": public_hex})
+        archive_summary = _custodian_summary(response=archive_envelope,
+            action="build_archive")
+        if (archive_summary.get("status") != "scored_cycle_seed_archive_published"
+                or archive_summary.get("source_close_digest")
+                    != source_close.get("close_digest")
+                or archive_summary.get("answer_values_recorded") is not False
+                or archive_summary.get("heldout_answers_accessed") is not False
+                or not isinstance(archive_summary.get("archive_digest"), str)
+                or _DIGEST.fullmatch(archive_summary["archive_digest"]) is None):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_source_archive_invalid")
+        inventory_request = {"action": "publish_library_inventory"}
+        inventory_action_name = "publish_library_inventory"
+    else:
+        import_envelope, import_cost = runtime.custodian_action(
+            request_name="cycle-external-source-import.json", payload={
+                "action": "import_external_source",
+                "expected_evidence_digest": external_evidence["evidence_digest"],
+                "target_family": target_family})
+        archive_summary = _custodian_summary(response=import_envelope,
+            action="import_external_source")
+        if (archive_summary.get("status")
+                != "verified_external_source_archive_published"
+                or archive_summary.get("evidence_digest")
+                    != external_evidence["evidence_digest"]
+                or archive_summary.get("archive_digest")
+                    != external_evidence["archive_digest"]
+                or archive_summary.get("candidate_count")
+                    != external_evidence["candidate_count"]
+                or archive_summary.get("fresh_target_qualification_required")
+                    is not True
+                or archive_summary.get("historical_process_cost_complete")
+                    is not False
+                or not isinstance(archive_summary.get("archive_digest"), str)
+                or _DIGEST.fullmatch(archive_summary["archive_digest"]) is None):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_external_source_import_invalid")
+        inventory_request = {"action": "publish_library_inventory",
+            "output_type": "text"}
+        inventory_action_name = "publish_library_inventory"
+        archive_cost = import_cost
+
     inventory_envelope, inventory_cost = runtime.custodian_action(
         request_name="cycle-library-inventory.json",
-        payload={"action": "publish_library_inventory"})
+        payload=inventory_request)
     inventory_summary = _custodian_summary(response=inventory_envelope,
-        action="publish_library_inventory")
+        action=inventory_action_name)
     if (inventory_summary.get("status")
             != "answer_free_library_inventory_published"
             or inventory_summary.get("procedure_archive_digest")
                 != archive_summary["archive_digest"]
-            or inventory_summary.get("answer_values_recorded") is not False):
+            or inventory_summary.get("answer_values_recorded") is not False
+            or (external_evidence is not None
+                and inventory_summary.get("output_type") != "text")):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_library_inventory_invalid")
     checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
-        stage="source_archive_published", evidence={
+        stage=("external_source_archive_published"
+            if external_evidence is not None else "source_archive_published"),
+        evidence={
+            "source_mode": ("external_retained_archive"
+                if external_evidence is not None else "fresh_acquisition"),
+            "external_evidence_digest": (external_evidence["evidence_digest"]
+                if external_evidence is not None else None),
+            "historical_process_cost_complete": (False
+                if external_evidence is not None else True),
             "archive_summary": archive_summary,
             "inventory_summary": inventory_summary},
         process_measurements=[m for m in (archive_cost, inventory_cost)
@@ -2664,6 +2833,9 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         "oracle_public_key_hex": public_hex,
         "target_tasks_per_generation": target_tasks_per_generation,
         "target_family": target_family}
+    if external_evidence is not None:
+        confirmatory_payload["external_source_evidence_digest"] = (
+            external_evidence["evidence_digest"])
     confirmatory_envelope, confirmatory_cost = runtime.custodian_action(
         request_name="cycle-confirmatory-prepare.json",
         payload=confirmatory_payload)
@@ -2680,7 +2852,14 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
                 summary=confirmatory_summary, cohort=cohort,
                 target_family=target_family)
             or confirmatory_summary.get("target_family") != target_family
-            or confirmatory_summary.get("seed_task_count") != 18
+            or confirmatory_summary.get("seed_task_count") != (
+                12 if target_family == SEQUENCE_COHORT_FAMILY else 18)
+            or (external_evidence is not None
+                and (confirmatory_summary.get(
+                        "external_source_evidence_digest")
+                        != external_evidence["evidence_digest"]
+                    or confirmatory_summary.get("source_close_digest")
+                        is not None))
             or confirmatory_summary.get("answer_values_recorded") is not False):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_confirmatory_roster_binding_invalid")
@@ -2734,11 +2913,18 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
             "cycle_supervisor_process_cost_receipt_audit_incomplete")
     reduced = {"schema_version": "sentientos.boolean_cycle_lifecycle_result:v2",
         "protocol_digest": protocol, "source_close_digest":
-            source_close.get("close_digest"), "seed_close_digest":
+            (source_close.get("close_digest") if source_close is not None
+                else None), "seed_close_digest":
             seed_close.get("close_digest"),
         "target_tasks_per_generation": target_tasks_per_generation,
         "target_family": target_family,
         "generations": generation_summaries,
+        "source_mode": ("external_retained_archive"
+            if external_evidence is not None else "fresh_acquisition"),
+        "external_source_evidence_digest": (external_evidence["evidence_digest"]
+            if external_evidence is not None else None),
+        "historical_source_process_cost_complete": (
+            external_evidence is None),
         "process_cost_receipt_audit": cost_receipt_audit,
         "process_cost": checkpoint["process_cost"],
         "model_inference": False, "gpu": False,
@@ -2761,12 +2947,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--target-family", choices=sorted(COHORT_FAMILIES),
         default=TEXT_COHORT_FAMILY,
         help="select the frozen target task family")
+    parser.add_argument("--external-source", action="store_true",
+        help="use a custodian-verified prior typed-sequence archive")
+    parser.add_argument("--external-source-directory", type=Path,
+        help="directory containing the four fixed prior-run evidence files")
     args = parser.parse_args(argv)
     try:
         result = run_cumulative_acquisition_lifecycle(
             repository_root=args.repository_root,
             target_tasks_per_generation=(args.target_tasks_per_generation),
-            target_family=args.target_family)
+            target_family=args.target_family,
+            external_source=args.external_source,
+            external_source_directory=args.external_source_directory)
         print(json.dumps(result, sort_keys=True, separators=(",", ":")))
         return 0
     except (CognitionCycleLifecycleError, OSError, ValueError) as exc:
@@ -2788,7 +2980,8 @@ def _digest(value: Any) -> str:
 
 def build_lifecycle_protocol_plan(*, repository_root: str | Path,
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
-        target_family: str = TEXT_COHORT_FAMILY
+        target_family: str = TEXT_COHORT_FAMILY,
+        external_source_evidence_digest: str | None = None
         ) -> dict[str, Any]:
     """Return the staged design plus digests used by both freeze stages."""
     root = Path(repository_root).resolve(strict=True)
@@ -2807,14 +3000,30 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
                 and target_tasks_per_generation != TARGET_TASKS_PER_GENERATION)):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_target_family_invalid")
+    if (external_source_evidence_digest is not None
+            and (target_family != SEQUENCE_COHORT_FAMILY
+                or not isinstance(external_source_evidence_digest, str)
+                or _DIGEST.fullmatch(external_source_evidence_digest) is None)):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_external_source_evidence_invalid")
     design = {
         "schema_version": _MANIFEST_SCHEMA,
         "run_namespace_id": cycle_run_id(),
-        "source_acquisition_task_count": 18,
-        "strategy_history_seed_task_count": 18,
+        "source_acquisition_task_count": (0
+            if external_source_evidence_digest is not None else 18),
+        "strategy_history_seed_task_count": (12
+            if target_family == SEQUENCE_COHORT_FAMILY else 18),
         "target_generation_count": 3,
         "target_tasks_per_condition_generation": target_tasks_per_generation,
         "target_family": target_family,
+        "source_mode": ("external_retained_archive"
+            if external_source_evidence_digest is not None else "fresh_acquisition"),
+        "external_source_evidence_digest": external_source_evidence_digest,
+        "lifecycle_stage_plan": list(EXTERNAL_SOURCE_LIFECYCLE_STAGES
+            if external_source_evidence_digest is not None
+            else LIFECYCLE_STAGES),
+        "historical_source_process_cost_complete": (
+            external_source_evidence_digest is None),
         "conditions": list(CYCLE_CONDITIONS),
         "history_policy": {
             "static": ["seed"],
@@ -2845,6 +3054,7 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
             "stage": "strategy-history-seed"}),
         "cycle_design_digest": _digest({"protocol": protocol_digest,
             "stage": "matched-target-cycle"}),
+        "lifecycle_stage_plan": design["lifecycle_stage_plan"],
         "scorer_software_digest": current_scorer_software_digest(),
         "strategy_revision_digests": strategy_revision_digests(
             repository_root=root),

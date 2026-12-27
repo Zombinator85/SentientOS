@@ -55,6 +55,8 @@ _SEED_TASKS_PER_DEPTH = 6
 _SEED_DEPTHS = 3
 _SEED_TASK_COUNT = _SEED_TASKS_PER_DEPTH * _SEED_DEPTHS
 _SEED_ROSTER_SCHEMA = "sentientos.boolean_procedure_cycle_seed_roster:v1"
+_SEQUENCE_SEED_ROSTER_SCHEMA = (
+    "sentientos.boolean_procedure_cycle_sequence_seed_roster:v1")
 _MAX_SEQUENCE_PREFREEZE_CANDIDATES = (
     cycle_scorer.MAX_SEQUENCE_CANDIDATE_PROGRAMS)
 
@@ -809,7 +811,8 @@ def verify_cohort_matches_design(*, cohort: Mapping[str, Any],
     return audit
 
 
-def prepare_cycle_seed_cohort(*, seed_design_digest: str
+def prepare_cycle_seed_cohort(*, seed_design_digest: str,
+        target_cohort: Mapping[str, Any] | None = None
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Prepare a private 18-task source roster for strategy-history bootstrap.
 
@@ -821,6 +824,10 @@ def prepare_cycle_seed_cohort(*, seed_design_digest: str
     if (not isinstance(seed_design_digest, str)
             or _DIGEST.fullmatch(seed_design_digest) is None):
         raise BooleanProcedureScoreError("boolean_cycle_seed_design_digest_invalid")
+    if target_cohort is not None:
+        return _prepare_sequence_cycle_seed_cohort(
+            seed_design_digest=seed_design_digest,
+            target_cohort=target_cohort)
     entries = []
     for generation_index in range(_SEED_DEPTHS):
         priorities = list(DEFAULT_STRATEGY_ORDER) * 2
@@ -843,6 +850,100 @@ def prepare_cycle_seed_cohort(*, seed_design_digest: str
         "tasks": entries,
     }
     audit = audit_cycle_seed_cohort(cohort=cohort)
+    return cohort, audit
+
+
+def _prepare_sequence_cycle_seed_cohort(*, seed_design_digest: str,
+        target_cohort: Mapping[str, Any]
+        ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build two independent seed outcomes per strategy and target profile.
+
+    Sequence-cycle generation zero has two typed query profiles that the
+    no-library seed runner can solve. Later sequence profiles may require the
+    retained procedure library, so their evidence must come from completed
+    target generations rather than the no-library seed phase.
+    """
+    generations = target_cohort.get("generations")
+    if (target_cohort.get("schema_version")
+            != "sentientos.boolean_procedure_cycle_roster:v2"
+            or not isinstance(generations, list) or len(generations) != 3
+            or target_cohort.get("cohort_id", "").startswith("cycle-")):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_seed_target_cohort_invalid")
+    target_tasks = generations[0].get("tasks_by_condition", {}).get(
+        CYCLE_CONDITIONS[0])
+    if not isinstance(target_tasks, list) or not target_tasks:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_seed_target_profiles_invalid")
+    target_profiles: dict[str, tuple[int, list[dict[str, Any]]]] = {}
+    for target in target_tasks:
+        if (not isinstance(target, Mapping)
+                or target.get("task_family_id") != SEQUENCE_COHORT_FAMILY
+                or target.get("input_type") != "sequence_text"
+                or not isinstance(target.get("program"), list)):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_sequence_seed_target_profiles_invalid")
+        profile = cycle_task_profile_digest(task=target)
+        operations = target["program"]
+        if (len(operations) != 2
+                or operations[0].get("op") != "sequence_join_whitespace"
+                or operations[1].get("op") not in {
+                    "text_contains_literal", "text_starts_with_literal"}):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_sequence_seed_target_profile_unsupported")
+        variant = (0 if operations[1]["op"] == "text_contains_literal" else 1)
+        if profile in target_profiles:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_sequence_seed_target_profiles_duplicate")
+        target_profiles[profile] = (variant, operations)
+    if len(target_profiles) != 2:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_seed_target_profile_count_invalid")
+
+    entries: list[dict[str, Any]] = []
+    for profile_index, (profile, (variant, operations)) in enumerate(
+            sorted(target_profiles.items())):
+        marker_prefix = f"seed{secrets.token_hex(4)}"
+        for strategy_index, strategy in enumerate(DEFAULT_STRATEGY_ORDER):
+            for replicate in range(2):
+                tag = secrets.token_hex(8)
+                marker = (f"{marker_prefix}{profile_index}"
+                    f"{strategy_index}{replicate} signal")
+                program, probes = _sequence_probe_rows(generation=0,
+                    variant=variant, source_map_operation=None,
+                    marker=marker, tag=tag)
+                program[1] = {**operations[1], "value": marker}
+                task = {
+                    "schema_version": "sentientos.boolean_procedure_cycle_task:v1",
+                    "task_id": f"sequence-seed-{tag}",
+                    "task_family_id": SEQUENCE_COHORT_FAMILY,
+                    "input_type": "sequence_text",
+                    "program": program,
+                    "recurrence_context_id": "ctx_" + secrets.token_hex(32),
+                    "recurrence_context_status": "stable",
+                    "custody_nonce": secrets.token_hex(32),
+                    "probe_rows": probes,
+                }
+                if cycle_task_profile_digest(task=task) != profile:
+                    raise BooleanProcedureScoreError(
+                        "boolean_cycle_sequence_seed_profile_generation_invalid")
+                entries.append({"seed_task_index": len(entries),
+                    "generation_index": 0,
+                    "strategy_priority_id": strategy, "task": task})
+    cohort = {
+        "schema_version": _SEQUENCE_SEED_ROSTER_SCHEMA,
+        "seed_cohort_id": "cycle-seed-" + secrets.token_hex(16),
+        "seed_design_digest": seed_design_digest,
+        "task_family_id": SEQUENCE_COHORT_FAMILY,
+        "strategy_order": list(DEFAULT_STRATEGY_ORDER),
+        "tasks": entries,
+    }
+    audit = audit_cycle_seed_cohort(cohort=cohort)
+    if audit["profile_strategy_counts"] != {
+            profile: {strategy: 2 for strategy in DEFAULT_STRATEGY_ORDER}
+            for profile in target_profiles}:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_seed_profile_balance_invalid")
     return cohort, audit
 
 
@@ -879,6 +980,9 @@ def cycle_task_profile_digest(*, task: Mapping[str, Any]) -> str:
 def audit_cycle_seed_cohort(*, cohort: Mapping[str, Any]
         ) -> dict[str, Any]:
     """Return only task commitments and balance checks for a private seed roster."""
+    if (isinstance(cohort, Mapping)
+            and cohort.get("schema_version") == _SEQUENCE_SEED_ROSTER_SCHEMA):
+        return _audit_sequence_cycle_seed_cohort(cohort=cohort)
     expected_fields = {"schema_version", "seed_cohort_id",
         "seed_design_digest", "task_family_id", "strategy_order", "tasks"}
     if (not isinstance(cohort, Mapping) or set(cohort) != expected_fields
@@ -970,6 +1074,98 @@ def audit_cycle_seed_cohort(*, cohort: Mapping[str, Any]
         "cross_task_input_overlap_count": 0,
         "unique_recurrence_context_count": len(seen_contexts),
         "minimum_depth_grammar_verified": True,
+        "answer_values_recorded": False,
+        "reference_answers_evaluated": False,
+        "authority": False,
+    }
+    return {**semantic, "audit_digest": _digest(semantic)}
+
+
+def _audit_sequence_cycle_seed_cohort(*, cohort: Mapping[str, Any]
+        ) -> dict[str, Any]:
+    expected_fields = {"schema_version", "seed_cohort_id",
+        "seed_design_digest", "task_family_id", "strategy_order", "tasks"}
+    if (set(cohort) != expected_fields
+            or not isinstance(cohort.get("seed_cohort_id"), str)
+            or re.fullmatch(r"cycle-seed-[0-9a-f]{32}",
+                cohort["seed_cohort_id"]) is None
+            or not isinstance(cohort.get("seed_design_digest"), str)
+            or _DIGEST.fullmatch(cohort["seed_design_digest"]) is None
+            or cohort.get("task_family_id") != SEQUENCE_COHORT_FAMILY
+            or cohort.get("strategy_order") != list(DEFAULT_STRATEGY_ORDER)
+            or not isinstance(cohort.get("tasks"), list)
+            or len(cohort["tasks"]) != 12):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_seed_roster_invalid")
+    seen_contexts: set[str] = set()
+    seen_inputs: set[str] = set()
+    profile_counts: dict[str, dict[str, int]] = {}
+    priority_counts = {strategy: 0 for strategy in DEFAULT_STRATEGY_ORDER}
+    task_digests: list[str] = []
+    for expected_index, entry in enumerate(cohort["tasks"]):
+        if (not isinstance(entry, Mapping)
+                or set(entry) != {"seed_task_index", "generation_index",
+                    "strategy_priority_id", "task"}
+                or entry.get("seed_task_index") != expected_index
+                or type(entry.get("generation_index")) is not int
+                or entry["generation_index"] != 0
+                or entry.get("strategy_priority_id") not in DEFAULT_STRATEGY_ORDER
+                or not isinstance(entry.get("task"), Mapping)):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_sequence_seed_task_invalid")
+        task = entry["task"]
+        if (task.get("task_family_id") != SEQUENCE_COHORT_FAMILY
+                or task.get("input_type") != "sequence_text"
+                or task.get("recurrence_context_status") != "stable"
+                or not isinstance(task.get("recurrence_context_id"), str)
+                or not isinstance(task.get("custody_nonce"), str)
+                or not isinstance(task.get("program"), list)
+                or len(task["program"]) != 2
+                or task["program"][0].get("op") != "sequence_join_whitespace"
+                or task["program"][1].get("op") not in {
+                    "text_contains_literal", "text_starts_with_literal"}):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_sequence_seed_task_scope_invalid")
+        digest = boolean_procedure_task_digest(task=task)
+        profile = cycle_task_profile_digest(task=task)
+        context = task["recurrence_context_id"]
+        if (context in seen_contexts
+                or not isinstance(task.get("probe_rows"), list)):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_sequence_seed_task_reused")
+        seen_contexts.add(context)
+        for row in task["probe_rows"]:
+            if not isinstance(row, Mapping) or "input" not in row:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_sequence_seed_probe_invalid")
+            input_digest = _digest({"input_type": task["input_type"],
+                "input": row["input"]})
+            if input_digest in seen_inputs:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_sequence_seed_cross_task_input_overlap")
+            seen_inputs.add(input_digest)
+        strategy = entry["strategy_priority_id"]
+        profile_counts.setdefault(profile, {key: 0
+            for key in DEFAULT_STRATEGY_ORDER})[strategy] += 1
+        priority_counts[strategy] += 1
+        task_digests.append(digest)
+    if (len(profile_counts) != 2
+            or any(count != 2 for counts in profile_counts.values()
+                for count in counts.values())
+            or any(count != 4 for count in priority_counts.values())):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_seed_profile_balance_invalid")
+    semantic = {
+        "schema_version": "sentientos.boolean_procedure_cycle_sequence_seed_roster_audit:v1",
+        "seed_cohort_id": cohort["seed_cohort_id"],
+        "seed_design_digest": cohort["seed_design_digest"],
+        "task_family_id": SEQUENCE_COHORT_FAMILY,
+        "task_count": len(cohort["tasks"]),
+        "task_digests": task_digests,
+        "strategy_priority_counts": priority_counts,
+        "profile_strategy_counts": profile_counts,
+        "unique_recurrence_context_count": len(seen_contexts),
+        "cross_task_input_overlap_count": 0,
         "answer_values_recorded": False,
         "reference_answers_evaluated": False,
         "authority": False,

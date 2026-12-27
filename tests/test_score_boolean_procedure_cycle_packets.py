@@ -702,7 +702,8 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
     generation_close_results = {}
     for condition in cohort["conditions"]:
         generation_close_results[condition] = {}
-        for task in cohort["generations"][0]["tasks_by_condition"][condition]:
+        for task_index, task in enumerate(cohort["generations"][0][
+                "tasks_by_condition"][condition]):
             task_digest = boolean_procedure_task_digest(task=task)
             if condition in {"no-library-cumulative-history",
                     "library-cumulative-history"}:
@@ -732,10 +733,17 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
             else:
                 binding = _policy_binding(cohort=cohort, task=task,
                     condition=condition, key=key)
-            generation_close_results[condition][task_digest] = {
-                "packet": _runner_packet(task=task, condition=condition,
+            runner_packet = _runner_packet(task=task, condition=condition,
                     policy_digest=binding["policy"]["policy_digest"],
-                    action="retained_candidate"),
+                    action="retained_candidate")
+            if (condition == "no-library-cumulative-history"
+                    and task_index == 0):
+                runner_packet = _terminal_runner_packet(task=task,
+                    condition=condition,
+                    policy_digest=binding["policy"]["policy_digest"],
+                    strategy_policy=binding["policy"])
+            generation_close_results[condition][task_digest] = {
+                "packet": runner_packet,
                 "binding": binding}
     prior_runner_packets = {
         condition: {task_digest: row["packet"] for task_digest, row in rows.items()}
@@ -948,6 +956,50 @@ def _runner_packet(*, task, condition, policy_digest,
     return packet
 
 
+def _terminal_runner_packet(*, task, condition, policy_digest,
+        strategy_policy=None, status="search_exhausted"):
+    task_digest = boolean_procedure_task_digest(task=task)
+    acquisition = release_boolean_procedure_acquisition_examples(task=task)
+    support_count = len(acquisition["examples"])
+    capture = CycleSearchEventCapture(task_digest=task_digest,
+        acquisition_release_digest=acquisition["release_digest"],
+        strategy_policy_digest=policy_digest,
+        support_example_count=support_count)
+    policy = strategy_policy or {"history_policy": "none",
+        "history_source_ids": [], "selection_digest": None,
+        "strategy_order": list(DEFAULT_STRATEGY_ORDER)}
+    return {
+        "schema_version": RUNNER_OUTPUT_SCHEMA,
+        "action": "propose",
+        "arm_condition": condition,
+        "task_digest": task_digest,
+        "strategy_policy_digest": policy_digest,
+        "source_skill_id": None,
+        "source_skill_digest": None,
+        "library_inventory_digest": None,
+        "state_digest": STATE_DIGEST,
+        "status": status,
+        "program_response": {"status": status,
+            "task_digest": task_digest,
+            "proposal_digest": "sha256:" + "d" * 64,
+            "search_work": {"candidate_evaluations": 0,
+                "candidate_example_evaluations": 0}},
+        "search_work": {"search_calls": 1,
+            "candidate_programs_enumerated": 0,
+            "candidate_evaluations": 0,
+            "candidate_example_evaluations": 0,
+            "library_candidates_scanned": 0,
+            "library_candidates_proposed": 0},
+        "search_event_payload": capture.evidence_payload(),
+        "history_policy": policy["history_policy"],
+        "history_source_ids": policy["history_source_ids"],
+        "selection_digest": policy["selection_digest"],
+        "strategy_order": policy["strategy_order"],
+        "search_call_work": {"candidate_programs_enumerated": 0,
+            "candidate_evaluations": 0,
+            "candidate_example_evaluations": 0}}
+
+
 def test_qualification_packet_is_signed_and_withholds_heldout_results(
         signed_cohort):
     cohort, key, public = signed_cohort
@@ -1143,6 +1195,57 @@ def test_generation_close_aborts_before_emitting_scores_if_one_task_fails(
             signer=key.sign)
 
 
+def test_generation_close_scores_resolved_search_abstention_as_zero(
+        signed_cohort):
+    cohort, key, public = signed_cohort
+    packets = {}
+    policy_bindings = {}
+    abstained_digest = None
+    for condition in cohort["conditions"]:
+        packets[condition] = {}
+        policy_bindings[condition] = {}
+        for index, task in enumerate(cohort["generations"][0][
+                "tasks_by_condition"][condition]):
+            task_digest = boolean_procedure_task_digest(task=task)
+            binding = _policy_binding(cohort=cohort, task=task,
+                condition=condition, key=key)
+            packet = _runner_packet(task=task, condition=condition,
+                policy_digest=binding["policy"]["policy_digest"],
+                action="retained_candidate")
+            if condition == "no-library-no-history" and index == 0:
+                packet = _terminal_runner_packet(task=task,
+                    condition=condition,
+                    policy_digest=binding["policy"]["policy_digest"],
+                    strategy_policy=binding["policy"])
+                abstained_digest = task_digest
+            packets[condition][task_digest] = packet
+            policy_bindings[condition][task_digest] = binding
+
+    result = close_generation_packet(cohort=cohort, generation_index=0,
+        runner_packets=packets, policy_bindings=policy_bindings,
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public, signer=key.sign)
+
+    receipt = result["close_receipt"]
+    assert receipt["schema_version"] == cycle_packets.GENERATION_CLOSE_SCHEMA_V3
+    assert receipt["all_candidates_qualified_before_heldout_scoring"] is False
+    assert receipt[
+        "all_acquisition_attempts_resolved_before_heldout_scoring"] is True
+    score = result["final_score_packets"]["no-library-no-history"][
+        abstained_digest]["score"]
+    assert score["candidate_qualified"] is False
+    assert score["candidate_program_digest"] is None
+    assert score["heldout_accuracy_numerator"] == 0
+    assert score["heldout_accuracy_denominator"] > 0
+    assert verify_generation_close_attestation(
+        attestation=result["close_attestation"], close_receipt=receipt,
+        cohort_digest=result["cohort_digest"],
+        protocol_digest=PROTOCOL_DIGEST,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        public_key=public)
+
+
 def test_generation_close_attestation_rejects_out_of_range_score_even_if_redigested(
         signed_cohort):
     cohort, key, public = signed_cohort
@@ -1247,7 +1350,8 @@ def test_generation_close_attestation_keeps_legacy_v1_receipts_verifiable(
         scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
         public_key=public, signer=key.sign)
     receipt = {key: value for key, value in result["close_receipt"].items()
-        if key != "condition_strategy_outcomes"}
+        if key not in {"condition_strategy_outcomes",
+            "all_acquisition_attempts_resolved_before_heldout_scoring"}}
     receipt["schema_version"] = packets.GENERATION_CLOSE_SCHEMA_V1
     receipt["close_digest"] = _digest({key: value
         for key, value in receipt.items() if key != "close_digest"})
