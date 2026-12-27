@@ -328,6 +328,13 @@ def test_sequence_cohort_preparation_builds_three_recursive_cost_generations(
         input_type="text", output_type="text")
     sequence_tasks = [task for generation in cohort["generations"]
         for task in generation["tasks_by_condition"][CYCLE_CONDITIONS[0]]]
+    assert cycle_scorer.MAX_SEQUENCE_CANDIDATE_PROGRAMS == 8_192
+    over_old_bound = {**certificates[-1], "candidate_count": 4_161}
+    over_old_bound["certificate_digest"] = cycle_scorer._digest({
+        key: value for key, value in over_old_bound.items()
+        if key != "certificate_digest"})
+    assert cycle_scorer._sequence_depth_certificate_matches(
+        task=sequence_tasks[-1], certificate=over_old_bound)
     monkeypatch.setattr(runner_candidates, "_sequence_candidate_programs",
         lambda **_: pytest.fail("independent verifier called runner generator"))
     heldout_inputs = {tuple(row["input"]) for task in sequence_tasks

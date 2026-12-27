@@ -87,6 +87,17 @@ receipt from the same protocol. No external-retained-library import mode is
 implemented yet. The earlier local metadata audit therefore did not establish
 a usable source for a real typed cycle.
 
+A custodian-side in-memory prefreeze check against the preserved archive has
+since succeeded for six provisional tasks across three generations. All six
+passed the declared-grammar uniqueness audit and the independent visible-label
+minimum-depth replay. The first task required enumeration of 4,161 candidates,
+so the prefreeze limit and independent certificate validator now share an
+8,192-candidate ceiling instead of rejecting it at 4,096. The provisional
+roster was not written or frozen, and no acquisition, qualification response,
+or held-out score was produced. This shows that the saved archive can support
+the current task generator; it does not establish lifecycle import, transfer,
+retention, cumulative benefit, or complete source cost accounting.
+
 The complete typed lifecycle and full cost accounting remain unverified.
 Historical source-acquisition labels are recorded in the prior run, but its
 saved evidence does not contain process-time or resource-cost receipts that
