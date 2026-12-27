@@ -127,6 +127,15 @@ treatment. The runner does not yet consume the binding, and a signature does
 not establish OS isolation. Runner state/search integration and the disposable
 isolation preflight remain required before a cohort can be generated.
 
+The WSL boundary contract and provisioner now define three additional
+dedicated identities for these treatments, with separate inbox, response, and
+learner-state directories. Only the retained-procedure identity receives the
+qualified procedure-archive group; the Stitch identity receives a template
+packet through its own inbox. The default disposable preflight covers these
+identities along with existing cycle and history-baseline identities. These
+accounts have not been provisioned and the expanded preflight has not been
+run; the changes are implementation only.
+
 Before generating the pilot cohort, use the existing isolated WSL
 custodian/oracle/runner boundary for a disposable access preflight. Verify
 that each runner cannot read answer material, keys, other treatment state, or

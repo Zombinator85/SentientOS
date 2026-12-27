@@ -20,12 +20,12 @@ from tools.cognition_cycle_paths import cycle_root
 
 try:
     from .cognition_cycle_os_boundary_contract import (
-        BASELINE_ARMS, SOURCE_RESPONSE_GROUP,
+        BASELINE_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS,
         valid_custodian_response_group_membership,
     )
 except ImportError:  # direct `python tools/preflight_...py` invocation
     from cognition_cycle_os_boundary_contract import (
-        BASELINE_ARMS, SOURCE_RESPONSE_GROUP,
+        BASELINE_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS,
         valid_custodian_response_group_membership,
     )
 
@@ -50,6 +50,7 @@ ARMS = {
     "library-cumulative-history": "lib-cum",
     "ordinary-exposure": "exposure",
 }
+RUNNER_ARMS = {**ARMS, **BASELINE_ARMS, **TREATMENT_ARMS}
 
 
 def _run_as(user: str, code: str, *, check: bool = True
@@ -133,12 +134,13 @@ def _check_layout(arms: dict[str, str]) -> None:
         response_group = f"sc-out-{slug}"
         runner_groups = _group_membership(runner)
         runner_uid = runner_entry.pw_uid
+        library_access = slug.startswith("lib-")
         if (runner_uid == 0 or runner_uid in runner_uids
                 or runner_uid in {custodian.pw_uid, oracle.pw_uid}
                 or runner_entry.pw_dir != "/nonexistent"
                 or runner_entry.pw_shell != "/usr/sbin/nologin"
                 or runner_groups != ({runner, input_group, response_group,
-                    LIBRARY_GROUP} if slug.startswith("lib-") else
+                    LIBRARY_GROUP} if library_access else
                     {runner, input_group, response_group})):
             raise RuntimeError(f"runner_identity_invalid:{slug}")
         runner_uids.add(runner_uid)
@@ -330,4 +332,4 @@ if __name__ == "__main__":
     parser.add_argument("--four-arm-baseline", action="store_true",
         help="preflight the isolated incremental-history baseline identities")
     arguments = parser.parse_args()
-    preflight(BASELINE_ARMS if arguments.four_arm_baseline else ARMS)
+    preflight(BASELINE_ARMS if arguments.four_arm_baseline else RUNNER_ARMS)

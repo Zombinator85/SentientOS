@@ -16,11 +16,11 @@ from pathlib import Path
 try:
     from .cognition_cycle_paths import BASE_ROOT, cycle_root, cycle_run_id
     from .cognition_cycle_os_boundary_contract import (
-        BASELINE_ARMS, SOURCE_RESPONSE_GROUP)
+        BASELINE_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS)
 except ImportError:  # direct `python tools/provision_...py` invocation
     from cognition_cycle_paths import BASE_ROOT, cycle_root, cycle_run_id
     from cognition_cycle_os_boundary_contract import (
-        BASELINE_ARMS, SOURCE_RESPONSE_GROUP)
+        BASELINE_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS)
 
 
 ROOT = cycle_root()
@@ -44,7 +44,7 @@ ARMS = {
     "library-cumulative-history": "lib-cum",
     "ordinary-exposure": "exposure",
 }
-RUNNER_ARMS = {**ARMS, **BASELINE_ARMS}
+RUNNER_ARMS = {**ARMS, **BASELINE_ARMS, **TREATMENT_ARMS}
 
 
 def _command(*args: str) -> None:
@@ -194,14 +194,14 @@ def provision() -> None:
             # The custodian builds the qualified source archive from this
             # arm's closed, answer-free runner responses.
             _ensure_member(CUSTODIAN, SOURCE_RESPONSE_GROUP)
-        if condition.startswith("library-"):
+        if slug.startswith("lib-"):
             _ensure_member(runner, LIBRARY_GROUP)
 
         runner_groups = {group.gr_name for group in grp.getgrall()
             if runner in group.gr_mem
             or group.gr_gid == pwd.getpwnam(runner).pw_gid}
         expected_groups = {runner, input_group, response_group}
-        if condition.startswith("library-"):
+        if slug.startswith("lib-"):
             expected_groups.add(LIBRARY_GROUP)
         if runner_groups != expected_groups:
             raise RuntimeError(f"runner_privilege_too_broad:{condition}")
@@ -238,9 +238,9 @@ def provision() -> None:
             or archive_stat.st_gid != grp.getgrnam(LIBRARY_GROUP).gr_gid
             or stat.S_IMODE(archive_stat.st_mode) != 0o2750):
         raise RuntimeError("source_archive_owner_or_mode_invalid")
-    print("PASS:seven-runner-identities-provisioned")
+    print(f"PASS:{len(RUNNER_ARMS)}-runner-identities-provisioned")
     print("PASS:arm-inboxes-and-responses-isolated")
-    print("PASS:procedure-library-read-access-limited-to-designated-arms")
+    print("PASS:procedure-library-read-access-limited-to-library-arms")
 
 
 if __name__ == "__main__":
