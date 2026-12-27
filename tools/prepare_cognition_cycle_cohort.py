@@ -46,6 +46,9 @@ from tools.search_boolean_procedure_cycle_candidates import (
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 TARGET_TASKS_PER_GENERATION = 2
+TEXT_COHORT_FAMILY = "text-procedure-v1"
+SEQUENCE_COHORT_FAMILY = "sequence-procedure-typed-v1"
+COHORT_FAMILIES = frozenset({TEXT_COHORT_FAMILY, SEQUENCE_COHORT_FAMILY})
 _TASK_FAMILY = "typed-text-boolean-cycle-v2"
 _SEED_TASKS_PER_DEPTH = 6
 _SEED_DEPTHS = 3
@@ -413,7 +416,7 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
 
     generations = []
     task_prefreeze_audits: list[dict[str, Any]] = []
-    family_id = "sequence-procedure-typed-v1"
+    family_id = SEQUENCE_COHORT_FAMILY
     for generation_index in range(3):
         tasks = []
         for variant in range(2):

@@ -102,7 +102,8 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
         "build_archive": {"action", "oracle_public_key_hex"},
         "prepare_confirmatory": {"action", "cycle_design_digest",
             "seed_design_digest", "protocol_digest", "signing_key_id",
-            "oracle_public_key_hex", "target_tasks_per_generation"},
+            "oracle_public_key_hex", "target_tasks_per_generation",
+            "target_family"},
         "prepare_binary_history_baseline": {"action", "protocol_digest",
             "signing_key_id"},
         "publish_library_inventory": {"action"},
@@ -139,8 +140,11 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
                 "cycle_custodian_action_public_key_invalid")
     if action == "prepare_confirmatory":
         from tools.prepare_cognition_cycle_cohort import (
+            COHORT_FAMILIES,
             MAX_TARGET_TASKS_PER_GENERATION,
             MIN_TARGET_TASKS_PER_GENERATION,
+            SEQUENCE_COHORT_FAMILY,
+            TARGET_TASKS_PER_GENERATION,
         )
         task_count = request.get("target_tasks_per_generation")
         if (type(task_count) is not int
@@ -148,6 +152,13 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
                     <= MAX_TARGET_TASKS_PER_GENERATION):
             raise CognitionCycleCustodianActionError(
                 "cycle_custodian_target_task_count_invalid")
+        target_family = request.get("target_family")
+        if (not isinstance(target_family, str)
+                or target_family not in COHORT_FAMILIES
+                or (target_family == SEQUENCE_COHORT_FAMILY
+                    and task_count != TARGET_TASKS_PER_GENERATION)):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_target_family_invalid")
     if action == "prepare_binary_history_baseline" and "bundle_name" in request:
         from tools.prepare_binary_policy_history_baseline import (
             FREEZE_NAME, VERSIONED_FREEZE_NAME,
@@ -218,7 +229,8 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
             signing_key_id=request["signing_key_id"],
             oracle_public_key_hex=request["oracle_public_key_hex"],
             target_tasks_per_generation=(
-                request["target_tasks_per_generation"]))
+                request["target_tasks_per_generation"]),
+            target_family=request["target_family"])
     if action == "prepare_binary_history_baseline":
         from tools.prepare_binary_policy_history_baseline import (
             prepare_and_freeze_binary_history_baseline,

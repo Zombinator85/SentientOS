@@ -1,15 +1,28 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from sentientos.experimental_procedural_skill import (
+    build_experimental_procedure,
+    build_target_validated_procedure_from_skill,
+    validate_experimental_procedure,
+)
+from sentientos.experimental_procedural_skill_archive import (
+    build_experimental_procedure_archive,
+)
 from tools.prepare_cognition_cycle_cohort import (
     prepare_cognition_cycle_cohort,
     prepare_cycle_seed_cohort,
+    SEQUENCE_COHORT_FAMILY,
 )
+from tools import prepare_cognition_cycle_frozen_cohorts as frozen_cohorts
 from tools.prepare_cognition_cycle_frozen_cohorts import (
     _audit_confirmatory_nonoverlap,
     build_cycle_freeze_record,
     build_source_cycle_freeze_record,
+    prepare_and_freeze_cycle_cohorts,
 )
 from tools.score_boolean_procedure_cycle_packets import (
     FREEZE_SCHEMA,
@@ -101,3 +114,94 @@ def test_source_seed_strategy_seed_and_target_rosters_are_disjoint():
         "cross_stage_context_overlap_count": 0,
         "cross_stage_input_overlap_count": 0,
     }
+
+
+def test_typed_sequence_roster_flows_through_custodian_freeze_boundary(
+        monkeypatch):
+    source_context = "ctx_" + "7" * 64
+    simple = build_experimental_procedure(
+        skill_id="freeze-sequence-source-simple",
+        task_family_id="freeze-sequence-source",
+        input_type="text", output_type="text",
+        program=[{"op": "text_replace_after_token",
+            "preceding_token": "prior", "target_token": "alpha",
+            "replacement": "xray"}],
+        source_bindings=[{"source_id": "simple-seed",
+            "source_digest": "sha256:" + "1" * 64}],
+        recurrence_context_id=source_context)
+    simple_receipt = validate_experimental_procedure(skill=simple,
+        acquisition_examples=[{"input": "prior alpha",
+            "expected_output": "prior xray",
+            "recurrence_context_id": source_context}],
+        validation_examples=[
+            {"input": "prior  alpha", "expected_output": "prior  xray",
+                "recurrence_context_id": source_context},
+            {"input": "prior tail alpha",
+                "expected_output": "prior tail alpha",
+                "recurrence_context_id": source_context},
+        ])
+    qualified_simple = build_target_validated_procedure_from_skill(
+        skill=simple, validation_receipt=simple_receipt,
+        skill_id="freeze-sequence-source-simple-qualified")
+
+    double_context = "ctx_" + "8" * 64
+    double = build_experimental_procedure(
+        skill_id="freeze-sequence-source-double",
+        task_family_id="freeze-sequence-source",
+        input_type="text", output_type="text",
+        program=[{"op": "text_replace_after_token",
+            "preceding_token": "before", "target_token": "beta",
+            "replacement": "cobalt"},
+            {"op": "text_suffix", "value": "signal"}],
+        source_bindings=[{"source_id": "double-seed",
+            "source_digest": "sha256:" + "2" * 64}],
+        recurrence_context_id=double_context)
+    double_receipt = validate_experimental_procedure(skill=double,
+        acquisition_examples=[{"input": "before beta",
+            "expected_output": "before cobaltsignal",
+            "recurrence_context_id": double_context}],
+        validation_examples=[
+            {"input": "before  beta",
+                "expected_output": "before  cobaltsignal",
+                "recurrence_context_id": double_context},
+            {"input": "before tail beta",
+                "expected_output": "before tail betasignal",
+                "recurrence_context_id": double_context},
+        ])
+    qualified_double = build_target_validated_procedure_from_skill(
+        skill=double, validation_receipt=double_receipt,
+        skill_id="freeze-sequence-source-double-qualified")
+    archive = build_experimental_procedure_archive(
+        archive_id="freeze-sequence-source-archive",
+        procedures=[qualified_simple, qualified_double],
+        source_protocol_digest="sha256:" + "3" * 64)
+    source_seed, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "4" * 64)
+    published = {}
+    monkeypatch.setattr(frozen_cohorts, "_verify_private_directory",
+        lambda: (1000, 1000))
+    monkeypatch.setattr(frozen_cohorts, "_read_source_seed_cohort",
+        lambda **kwargs: source_seed)
+    monkeypatch.setattr(frozen_cohorts, "_verify_source_archive_close",
+        lambda **kwargs: (archive, "sha256:" + "5" * 64))
+    monkeypatch.setattr(frozen_cohorts, "_publish_bundle",
+        lambda **kwargs: published.update(kwargs["payloads"]))
+
+    result = prepare_and_freeze_cycle_cohorts(
+        cycle_design_digest="sha256:" + "6" * 64,
+        seed_design_digest="sha256:" + "7" * 64,
+        protocol_digest=PROTOCOL_DIGEST,
+        signing_key_id=SIGNING_KEY_ID,
+        oracle_public_key_hex="a" * 64,
+        target_tasks_per_generation=2,
+        target_family=SEQUENCE_COHORT_FAMILY)
+
+    frozen_cohort = json.loads(published["cohort.json"][0])
+    assert result["target_family"] == SEQUENCE_COHORT_FAMILY
+    assert result["sequence_prefreeze_audit_digest"].startswith("sha256:")
+    assert frozen_cohort["target_tasks_per_generation"] == 2
+    assert all(task["input_type"] == "sequence_text"
+        for generation in frozen_cohort["generations"]
+        for task in generation["tasks_by_condition"][
+            frozen_cohort["conditions"][0]])
+    assert result["stage_separation"]["cross_stage_input_overlap_count"] == 0

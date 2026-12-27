@@ -46,17 +46,22 @@ History task profiles count recursive operation cost, including the text
 program embedded in `sequence_map_text`, so cost-3 and cost-4 generations do
 not collapse to one profile just because their outer operation lists match.
 
-Existing v1 text tasks remain unchanged. The sequence grammar audit and
-candidate search are finite and bounded; fixture tests do not establish
-general semantic minimality, successful cohort acquisition, transfer,
-retention, or cumulative learning. The cohort-preparation test uses synthetic
-qualified source procedures. A local metadata audit found a previously
-qualified source archive with both one-operation and two-operation
-conditional-rewrite procedures; it was not used to generate a real cohort. A
-real pilot still needs confirmation that the established lifecycle and
-signed packet/cost path accept this v2 roster, and a frozen disjoint cohort.
-The lifecycle reducer now reloads and audits all checkpoint-referenced child
-cost receipts, binds that answer-free report to the checkpoint digest, and
-reports its limited scope. Oracle close receipts still do not validate a
-complete lifecycle-cost inventory, so this does not enable a full-cost claim.
-No real typed cohort has been created or run.
+Existing v1 text tasks remain unchanged. The existing lifecycle can now bind
+the selected target family into its protocol digest and route the typed
+sequence family through the custodian freeze boundary. The custodian verifies
+the closed source archive, generates the sequence roster, and runs the
+cross-stage task, recurrence-context, and typed-input overlap audit before
+freezing. Focused fixture tests cover this routing and freeze-boundary
+validation; they do not create or freeze an experiment cohort.
+
+The sequence grammar audit and candidate search are finite and bounded;
+fixture tests do not establish general semantic minimality, successful cohort
+acquisition, transfer, retention, or cumulative learning. The cohort-preparation
+test uses synthetic qualified source procedures. A local metadata audit found
+a previously qualified source archive with both one-operation and
+two-operation conditional-rewrite procedures; it was not used to generate a
+real cohort. The real signed lifecycle, including typed response packets and
+full cost accounting, remains unrun. No real typed cohort has been created or
+run. The lifecycle reducer audits checkpoint-referenced child cost receipts
+and binds its answer-free report to the checkpoint; oracle close receipts do
+not yet validate a complete lifecycle-cost inventory.
