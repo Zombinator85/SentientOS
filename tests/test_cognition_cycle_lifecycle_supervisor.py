@@ -510,18 +510,61 @@ def test_cost_receipt_audit_separates_bound_receipts_from_stale_extras():
         checkpoint=checkpoint, receipt_records=[record, extra])
 
     assert report["complete"] is True
-    assert report["scope"] == "checkpoint-referenced-receipts-only"
+    assert report["scope"] == (
+        "checkpoint-referenced-receipts-with-runtime-observation-check")
     assert report["complete_process_costs_validated"] is False
+    assert report["runtime_observed_calls_all_checkpoint_bound"] is False
     assert report["audit_digest"] == supervisor._digest({
         key: value for key, value in report.items() if key != "audit_digest"})
     assert report["bound_receipt_count"] == 1
     assert report["unbound_extra_receipt_count"] == 1
     assert report["bound_totals_match_checkpoint"] is True
 
+    observed = supervisor.audit_lifecycle_process_cost_receipts(
+        checkpoint=checkpoint, receipt_records=[record, extra],
+        observed_process_cost_receipt_refs=[receipt_ref])
+    assert observed["runtime_observed_process_call_count"] == 1
+    assert observed["runtime_observed_calls_all_checkpoint_bound"] is True
+    assert observed["runtime_observed_calls_missing_checkpoint_binding_count"] == 0
+    assert observed["checkpoint_refs_not_runtime_observed_count"] == 0
+    assert observed["runtime_observed_record_digest_mismatch_count"] == 0
+
+    digest_mismatch = supervisor.audit_lifecycle_process_cost_receipts(
+        checkpoint=checkpoint, receipt_records=[record],
+        observed_process_cost_receipt_refs=[{
+            "request_digest": receipt_ref["request_digest"],
+            "record_digest": "sha256:" + "6" * 64}])
+    assert digest_mismatch["complete"] is False
+    assert digest_mismatch["runtime_observed_record_digest_mismatch_count"] == 1
+
+    omitted = supervisor.audit_lifecycle_process_cost_receipts(
+        checkpoint=checkpoint, receipt_records=[record],
+        observed_process_cost_receipt_refs=[{
+            "request_digest": "sha256:" + "5" * 64,
+            "record_digest": "sha256:" + "6" * 64}])
+    assert omitted["complete"] is False
+    assert omitted["runtime_observed_calls_all_checkpoint_bound"] is False
+    assert omitted["runtime_observed_calls_missing_checkpoint_binding_count"] == 1
+    assert omitted["checkpoint_refs_not_runtime_observed_count"] == 1
+
     missing = supervisor.audit_lifecycle_process_cost_receipts(
         checkpoint=checkpoint, receipt_records=[extra])
     assert missing["complete"] is False
     assert missing["missing_receipt_count"] == 1
+
+
+def test_runtime_tracks_each_observed_process_cost_receipt():
+    import tools.cognition_cycle_lifecycle_supervisor as supervisor
+
+    runtime = object.__new__(supervisor.CycleLifecycleRuntime)
+    receipt_ref = {"request_digest": "sha256:" + "7" * 64,
+        "record_digest": "sha256:" + "8" * 64}
+
+    runtime._record_observed_process_cost_receipt({
+        "wall_clock_ns": 10, "cpu_time_ns": 4,
+        "peak_memory_bytes": 20, "receipt_ref": receipt_ref})
+
+    assert runtime.observed_process_cost_receipt_refs() == [receipt_ref]
 
 
 def test_runtime_reloads_only_checkpoint_bound_cost_receipts(tmp_path,
@@ -691,7 +734,7 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
     assert result["process_cost_receipt_audit"]["complete"] is True
     assert result["process_cost_receipt_audit"]["bound_receipt_count"] == 0
     assert result["process_cost_receipt_audit"]["scope"] == (
-        "checkpoint-referenced-receipts-only")
+        "checkpoint-referenced-receipts-with-runtime-observation-check")
     assert result["process_cost_receipt_audit"][
         "complete_process_costs_validated"] is False
     assert close_count == {"seed": 2, "generation": 3}
