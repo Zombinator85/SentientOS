@@ -288,8 +288,21 @@ def test_sequence_cohort_preparation_builds_three_recursive_cost_generations():
 
     assert cohort["target_tasks_per_generation"] == 2
     assert audit["source_procedure_archive_digest"] == archive["archive_digest"]
+    assert audit["schema_version"] == (
+        "sentientos.sequence_cycle_prefreeze_cohort_audit:v2")
     assert len(audit["task_prefreeze_audits"]) == 6
+    assert all(item["schema_version"] == (
+        "sentientos.sequence_task_prefreeze_identifiability:v2")
+        for item in audit["task_prefreeze_audits"])
     assert all(item["target_program_is_unique_in_declared_grammar"]
+        for item in audit["task_prefreeze_audits"])
+    assert all(item["minimum_candidate_depth_verified"]
+        and item["target_program_is_minimum_depth_candidate"]
+        and item["minimum_candidate_depth"] == item["target_program_depth"]
+        and item["visible_probe_count"] == (
+            item["acquisition_answer_count_evaluated"]
+            + item["qualification_answer_count_evaluated"])
+        and item["visible_probe_count"] < item["full_roster_probe_count"]
         for item in audit["task_prefreeze_audits"])
     assert [row["minimum_program_depth"] for row in audit[
         "roster_audit"]["generation_rows"]] == [2, 3, 4]
@@ -309,6 +322,9 @@ def test_sequence_cohort_preparation_builds_three_recursive_cost_generations():
         cycle_design_digest="sha256:" + "b" * 64,
         source_archive=conditional_only_archive)
     assert all(item["target_program_is_unique_in_declared_grammar"]
+        for item in conditional_audit["task_prefreeze_audits"])
+    assert all(item["minimum_candidate_depth_verified"]
+        and item["target_program_is_minimum_depth_candidate"]
         for item in conditional_audit["task_prefreeze_audits"])
     assert all(tuple(operation["op"]
             for operation in task["program"][0]["program"])
