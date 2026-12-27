@@ -869,7 +869,7 @@ def test_runtime_acquisition_loop_retries_signed_rejection_then_retains():
             arm_condition="library-cumulative-history", payload=payload)
 
 
-def test_runtime_reuses_published_oracle_and_runner_responses(monkeypatch,
+def test_runtime_rejects_published_responses_without_cost_receipts(monkeypatch,
         tmp_path):
     import tools.cognition_cycle_lifecycle_supervisor as supervisor
     import tools.cognition_cycle_runner_process as process_adapter
@@ -910,10 +910,10 @@ def test_runtime_reuses_published_oracle_and_runner_responses(monkeypatch,
     monkeypatch.setattr(supervisor, "RESPONSES", tmp_path)
     monkeypatch.setattr(process_adapter, "run_cycle_request", unexpected_process)
     runtime = CachedRuntime()
-    cached_oracle, oracle_measurement = runtime.oracle_request(
-        request_name="cycle-score-cached.json", payload={"action": "qualification"})
-    assert cached_oracle == oracle_packet
-    assert oracle_measurement is None
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_oracle_cached_cost_receipt_missing"):
+        runtime.oracle_request(request_name="cycle-score-cached.json",
+            payload={"action": "qualification"})
 
     task_digest = "sha256:" + "e" * 64
     policy_digest = "sha256:" + "f" * 64
@@ -927,11 +927,10 @@ def test_runtime_reuses_published_oracle_and_runner_responses(monkeypatch,
         "acquisition_release_digest": "sha256:" + "c" * 64,
         "strategy_policy_digest": policy_digest,
         "task_digest": task_digest}
-    cached_runner, runner_measurement = runtime.runner_request(
-        arm_condition="library-cumulative-history",
-        request_name="cached-retained.json", payload=payload)
-    assert cached_runner == runner_packet
-    assert runner_measurement is None
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_runner_cached_cost_receipt_missing"):
+        runtime.runner_request(arm_condition="library-cumulative-history",
+            request_name="cached-retained.json", payload=payload)
 
 
 def test_runtime_process_cost_record_matches_checkpoint_measurement_schema():
