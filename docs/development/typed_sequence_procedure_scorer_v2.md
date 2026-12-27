@@ -63,17 +63,40 @@ minimum-depth claim is limited to acquisition and qualification examples under
 the declared sequence grammar; it is not global semantic minimality. Fixture
 tests do not establish successful cohort acquisition, transfer, retention, or
 cumulative learning. The cohort-preparation test uses synthetic qualified
-source procedures. A local metadata audit found
-a previously qualified source archive with both one-operation and
-two-operation conditional-rewrite procedures; it was not used to generate a
-real cohort. The real signed lifecycle, including typed response packets and
-full cost accounting, remains unrun. No real typed cohort has been created or
-run. The lifecycle reducer reloads checkpoint-referenced child cost receipts
-and compares them with the receipts observed by its custodian, oracle, and
-runner request methods. This detects a returned child receipt that was omitted
-from checkpoint accumulation. It is not yet a protocol-derived expected-call
-inventory, and it does not account for supervisor, preflight, or other setup
-overhead. Oracle close receipts do not validate complete lifecycle costs.
+source procedures.
+
+A real isolated CPU lifecycle attempt completed source acquisition, independent
+scoring, and source-archive publication, then failed before confirmatory cohort
+freeze. The 18-candidate archive projection contained no one-operation
+`text_replace_after_token` candidate and no two-operation conditional rewrite
+candidate, which the sequence-family generator requires. No typed target or
+strategy-seed cohort was frozen, and no typed response or target score exists.
+The attempt exposed a type mismatch in the current lifecycle: its source-stage
+cohort produces text-to-Boolean procedures, while `sequence_map_text` requires
+qualified text-to-text procedures.
+
+A separate, previously completed CPU acquisition archive has passed the
+current procedure-archive verifier and is bound to its prior run results. Its
+answer-free text-to-text projection contains 8 one-operation and 8
+two-operation conditional-rewrite candidates. The prior run receipt reports no
+CUDA, model inference, answer-key opening, or held-out access. The archive is
+marked `production_eligible: false`; its procedures remain candidates and
+would need fresh target acquisition and qualification. The current lifecycle
+cannot consume this archive because it requires a source archive and close
+receipt from the same protocol. No external-retained-library import mode is
+implemented yet. The earlier local metadata audit therefore did not establish
+a usable source for a real typed cycle.
+
+The complete typed lifecycle and full cost accounting remain unverified.
+Historical source-acquisition labels are recorded in the prior run, but its
+saved evidence does not contain process-time or resource-cost receipts that
+could be reconciled with a new lifecycle. The lifecycle reducer reloads
+checkpoint-referenced child cost receipts and compares them with the receipts
+observed by its custodian, oracle, and runner request methods. This detects a
+returned child receipt that was omitted from checkpoint accumulation. It is
+not yet a protocol-derived expected-call inventory, and it does not account
+for supervisor, preflight, or other setup overhead. Oracle close receipts do
+not validate complete lifecycle costs.
 
 The typed fixture now includes a second, independently implemented minimum-
 depth replay in the reference scorer. It validates the answer-free qualified
