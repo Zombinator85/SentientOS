@@ -24,11 +24,16 @@ Run from the provisioned root WSL environment with a new cycle namespace and
 the private source directory supplied at invocation time:
 
 ```text
+SENTIENT_CYCLE_RUN_ID=typed-sequence-transfer-<fresh-id> \
 python -m tools.cognition_cycle_lifecycle_supervisor --run \
   --external-source \
   --external-source-directory /private/path/to/prior-run \
   --target-family sequence-procedure-typed-v1
 ```
+
+The root supervisor creates and validates the run namespace's private root
+before staging evidence. It rejects an existing incomplete namespace instead
+of repairing or reusing it.
 
 The private source path is not written into the protocol, checkpoint, or
 result. The source evidence digest is. The external-source checkpoint has
