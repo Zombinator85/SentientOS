@@ -1,7 +1,8 @@
 """Provision isolated WSL identities and directories for cognition arms.
 
 Run as root inside WSL after installing the custodian and oracle accounts.
-This provisions the seven cycle arms and four isolated history-baseline arms.
+This provisions the seven cycle arms, four history-baseline arms, and three
+Stitch-comparison treatment arms.
 The operation is additive and refuses to replace directories or accounts.
 """
 from __future__ import annotations
