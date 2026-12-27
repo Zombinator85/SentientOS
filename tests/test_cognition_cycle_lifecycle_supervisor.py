@@ -79,8 +79,12 @@ def test_run_namespace_bootstrap_creates_and_revalidates_private_root(
 
     runtime, root = _namespace_test_runtime(tmp_path=tmp_path,
         monkeypatch=monkeypatch, run_id="namespace-test")
-    runtime.ensure_run_namespace()
-    runtime.ensure_run_namespace()
+    previous_umask = os.umask(0o077)
+    try:
+        runtime.ensure_run_namespace()
+        runtime.ensure_run_namespace()
+    finally:
+        os.umask(previous_umask)
 
     owner = pwd.getpwnam(supervisor.CUSTODIAN).pw_uid
     group = grp.getgrnam(supervisor.SEALED_GROUP).gr_gid

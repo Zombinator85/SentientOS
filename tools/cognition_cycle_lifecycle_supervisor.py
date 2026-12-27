@@ -638,6 +638,12 @@ class CycleLifecycleRuntime:
         except OSError as exc:
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_run_namespace_unavailable") from exc
+        else:
+            try:
+                os.chmod(runs_root, 0o711)
+            except OSError as exc:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_run_namespace_unavailable") from exc
         self._directory(runs_root, owner=0, group=0, mode=0o711)
 
         try:
@@ -648,6 +654,12 @@ class CycleLifecycleRuntime:
         except OSError as exc:
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_run_namespace_unavailable") from exc
+        else:
+            try:
+                os.chmod(ROOT, 0o711)
+            except OSError as exc:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_run_namespace_unavailable") from exc
         self._directory(ROOT, owner=0, group=0, mode=0o711)
         if not fresh_root and not PRIVATE.exists():
             raise CognitionCycleLifecycleError(
