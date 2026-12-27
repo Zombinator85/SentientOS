@@ -41,6 +41,8 @@ TREATMENT_ARM_CONDITION = {
 STITCH_SEARCH_MAX_CANDIDATE_EVALUATIONS = 100_000
 _TREATMENT_SEARCH_FILES = (
     "tools/boolean_procedure_cycle_treatment_runner.py",
+    "tools/boolean_procedure_cycle_treatment_lifecycle.py",
+    "tools/run_boolean_procedure_cycle_treatment_runner.py",
     "tools/search_boolean_procedure_cycle_candidates.py",
     "tools/stitch_program_candidate_search.py",
     "tools/boolean_procedure_cycle_library.py",

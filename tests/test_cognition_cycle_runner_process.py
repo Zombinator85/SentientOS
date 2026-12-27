@@ -33,6 +33,26 @@ def test_runner_command_is_fixed_to_one_arm_and_clears_parent_environment(
         "task-1.json"]
 
 
+@pytest.mark.parametrize(("treatment", "slug"), [
+    ("primitive", "treat-primitive"),
+    ("retained_procedure", "lib-treat-retained"),
+    ("stitch_abstraction", "treat-stitch"),
+])
+def test_treatment_runner_command_uses_only_its_provisioned_identity(
+        treatment: str, slug: str, tmp_path: Path):
+    identity, command = _request_command(role="treatment-runner",
+        arm_condition=treatment, request_name="treatment-task.json",
+        repository_root=tmp_path)
+
+    assert identity == "sc-runner-" + slug
+    assert command[:5] == ["unshare", "--net", "/usr/sbin/runuser", "-u",
+        "sc-runner-" + slug]
+    assert command[-3:] == ["-m",
+        "tools.run_boolean_procedure_cycle_treatment_runner",
+        "treatment-task.json"]
+    assert "CUDA_VISIBLE_DEVICES=" in command
+
+
 @pytest.mark.parametrize(("arm", "slug"), [
     ("no-history", "baseline-none"),
     ("static-relevant", "baseline-static"),
@@ -191,6 +211,14 @@ def test_runner_response_is_an_answer_free_status_packet():
             match="cycle_process_response_invalid"):
         _parse_response(role="runner", output=packet[:-1] +
             b',"answer":"hidden"}')
+
+
+def test_treatment_runner_response_accepts_pending_qualification_only():
+    packet = (b'{"response_name":"treatment.response.json",'
+        b'"response_digest":"sha256:' + b"d" * 64 +
+        b'","status":"qualification_pending"}')
+    assert _parse_response(role="treatment-runner", output=packet)[
+        "status"] == "qualification_pending"
 
 
 def test_oracle_response_rejects_authority_or_extra_result_fields():
