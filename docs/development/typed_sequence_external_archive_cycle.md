@@ -127,6 +127,28 @@ contrast shows no accuracy benefit and incurs greater search work at
 generation 1. The pilot is small and does not establish durable or general
 developmental learning.
 
+### Grammar-certified target complexity
+
+The frozen cohort's answer-free sequence-depth audit has digest
+`sha256:3b36f0711cd8ee57343a511a1f60210e42e6a89c6b210c91d2b5d093bf13b610`
+and six task certificates. Generation 0's two targets are both minimum depth
+2; generation 1's two targets are both minimum depth 3; generation 2's two
+targets are both minimum depth 4. For every target, the intended program fits
+the visible examples, has the certified minimum depth, and is the unique
+minimum-depth fitting candidate in the declared finite grammar. Each
+certificate records four acquisition and two qualification probes; the two
+held-out probes are excluded from the minimum-depth check, with
+`heldout_answers_accessed: false` and `answer_values_recorded: false`.
+
+This verifies genuine complexity under the declared grammar. It does not
+establish global semantic minimality. Depth is fully confounded with
+generation in this roster, so the observed cumulative-arm candidate counts
+(736, 5,575, and 5,377) cannot identify a depth-cost curve or separate a depth
+effect from experience and selected strategy. A cost-curve follow-up needs
+fresh matched tasks at each certified depth within each generation, with
+depth assignment/order randomized and full shared and task-attributed costs
+reported separately.
+
 The lifecycle recorded 219 process-cost receipts totaling 46.03 CPU seconds
 and 67.45 wall seconds. Per-generation totals, including one shared process
 not attributed to an arm, were 12.59 CPU / 19.23 wall seconds for generation
