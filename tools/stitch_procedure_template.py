@@ -16,6 +16,7 @@ from tools.search_boolean_procedure_cycle_candidates import (
     SEARCH_SCHEMA,
     _fits,
     _predicates,
+    _sequence_predicates,
     _validate_acquisition_release,
 )
 
@@ -265,15 +266,101 @@ def propose_text_stitch_template_candidate(*, template: Mapping[str, Any],
         example_count=len(examples))
 
 
+def propose_sequence_stitch_template_candidate(*,
+        template: Mapping[str, Any], acquisition_release: Mapping[str, Any],
+        excluded_candidate_digests: Sequence[str] = (),
+        max_candidate_evaluations: int = 100_000) -> dict[str, Any]:
+    """Search sequence tasks with the template used as a typed text mapper.
+
+    The abstraction is a text -> text subprocedure. Each candidate wraps it in
+    ``sequence_map_text_template`` with digest provenance, then applies one
+    existing Boolean sequence predicate. The resulting full task candidate is
+    still unqualified and must pass the ordinary independent scorer.
+    """
+    checked = verify_text_rewrite_template(template=template)
+    try:
+        task_digest, release_digest, examples, words, input_type = (
+            _validate_acquisition_release(acquisition_release))
+    except (TypeError, ValueError) as exc:
+        raise StitchProcedureTemplateError(
+            "stitch_template_acquisition_release_invalid") from exc
+    if input_type != "sequence_text":
+        raise StitchProcedureTemplateError(
+            "stitch_template_sequence_input_type_mismatch")
+    if (not isinstance(excluded_candidate_digests, Sequence)
+            or isinstance(excluded_candidate_digests,
+                (str, bytes, bytearray))
+            or any(not isinstance(digest, str)
+                or _DIGEST.fullmatch(digest) is None
+                for digest in excluded_candidate_digests)
+            or type(max_candidate_evaluations) is not int
+            or not 1 <= max_candidate_evaluations <= _MAX_INSTANCES * 64):
+        raise StitchProcedureTemplateError(
+            "stitch_template_search_policy_invalid")
+
+    excluded = set(excluded_candidate_digests)
+    predicates = tuple(_sequence_predicates(words))
+    enumerated = evaluated = 0
+    for preceding_token in words:
+        for replacement in words:
+            mapped_program = [{"op": checked["operation"],
+                "preceding_token": preceding_token,
+                "target_token": checked["fixed_fields"]["target_token"],
+                "replacement": replacement}]
+            for predicate in predicates:
+                program = [{"op": "sequence_map_text_template",
+                    "template_digest": checked["template_digest"],
+                    "source_archive_digest": checked[
+                        "source_archive_digest"],
+                    "abstraction_digest": checked["abstraction_digest"],
+                    "program": mapped_program}, predicate]
+                candidate_digest = _digest(program)
+                enumerated += 1
+                if candidate_digest in excluded:
+                    continue
+                if evaluated >= max_candidate_evaluations:
+                    return _template_search_result(template=checked,
+                        task_digest=task_digest,
+                        release_digest=release_digest,
+                        status="search_budget_exceeded", program=None,
+                        candidate_digest=None, enumerated=enumerated,
+                        evaluated=evaluated, example_count=len(examples),
+                        grammar_id=(
+                            "sentientos.boolean_procedure_candidate_search:"
+                            "stitch-sequence-template-v1"))
+                evaluated += 1
+                if _fits(program, examples,
+                        candidate_digest=candidate_digest):
+                    return _template_search_result(template=checked,
+                        task_digest=task_digest,
+                        release_digest=release_digest,
+                        status="candidate_found", program=program,
+                        candidate_digest=candidate_digest,
+                        enumerated=enumerated, evaluated=evaluated,
+                        example_count=len(examples),
+                        grammar_id=(
+                            "sentientos.boolean_procedure_candidate_search:"
+                            "stitch-sequence-template-v1"))
+    return _template_search_result(template=checked,
+        task_digest=task_digest, release_digest=release_digest,
+        status="search_exhausted", program=None, candidate_digest=None,
+        enumerated=enumerated, evaluated=evaluated,
+        example_count=len(examples), grammar_id=(
+            "sentientos.boolean_procedure_candidate_search:"
+            "stitch-sequence-template-v1"))
+
+
 def _template_search_result(*, template: Mapping[str, Any], task_digest: str,
         release_digest: str, status: str,
         program: list[dict[str, Any]] | None, candidate_digest: str | None,
-        enumerated: int, evaluated: int, example_count: int
+        enumerated: int, evaluated: int, example_count: int,
+        grammar_id: str = (
+            "sentientos.boolean_procedure_candidate_search:"
+            "stitch-text-template-v1")
         ) -> dict[str, Any]:
     semantic = {
         "schema_version": SEARCH_SCHEMA,
-        "grammar_id": "sentientos.boolean_procedure_candidate_search:"
-            "stitch-text-template-v1",
+        "grammar_id": grammar_id,
         "strategy_id": "stitch_parameter_template",
         "template_digest": template["template_digest"],
         "source_archive_digest": template["source_archive_digest"],
