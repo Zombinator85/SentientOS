@@ -1345,10 +1345,11 @@ def close_boolean_procedure_cycle_generation(*, cohort: Mapping[str, Any],
 
     ``accepted_responses`` is keyed by condition and nonce-bound task digest.
     The function requires the exact frozen condition/task roster. It scores
-    every candidate using the qualification-only scorer first; if any
-    candidate fails, no held-out scoring call is made. Only after all arms and
-    tasks qualify does it compute final program scores and return an
-    answer-free, digest-bound generation receipt.
+    every response using the qualification-only scorer first. Qualified
+    candidates and explicit abstentions resolve an attempt; malformed or
+    unqualified candidate responses still abort the batch. Only after every
+    arm and task has resolved does it compute final scores, where an
+    abstention earns zero, and return an answer-free generation receipt.
 
     This is an oracle-side batch operation. The caller must keep the cohort
     and responses in the private scoring domain and must separately attest the
@@ -1382,7 +1383,8 @@ def close_boolean_procedure_cycle_generation(*, cohort: Mapping[str, Any],
             response = response_map[task_digest]
             qualification = score_boolean_procedure_cycle_qualification(
                 task=task, response=response)
-            if qualification["candidate_qualified"] is not True:
+            if (qualification["candidate_qualified"] is not True
+                    and response.get("status") != "abstained"):
                 raise BooleanProcedureScoreError(
                     "boolean_cycle_generation_qualification_incomplete")
             checked.append((condition, task, response, qualification))
@@ -1394,7 +1396,8 @@ def close_boolean_procedure_cycle_generation(*, cohort: Mapping[str, Any],
     for condition, task, response, qualification in checked:
         final_score = score_boolean_procedure_cycle_program(
             task=task, response=response)
-        if (final_score["candidate_qualified"] is not True
+        if (final_score["candidate_qualified"]
+                != qualification["candidate_qualified"]
                 or final_score["task_digest"] != qualification["task_digest"]
                 or final_score["response_digest"] != qualification[
                     "response_digest"]):
@@ -1423,7 +1426,8 @@ def close_boolean_procedure_cycle_generation(*, cohort: Mapping[str, Any],
             condition: len(condition_scores[condition])
             for condition in conditions},
         "condition_scores": condition_scores,
-        "all_candidates_qualified_before_heldout_scoring": True,
+        "all_candidates_qualified_before_heldout_scoring": all(
+            row[3]["candidate_qualified"] for row in checked),
         "heldout_scoring_complete": True,
         "answer_values_recorded": False,
         "answer_values_revealed": False,
@@ -1663,9 +1667,10 @@ def verify_boolean_procedure_cycle_seed_close_attestation(*,
                 or receipt.get("scorer_software_digest")
                     != scorer_software_digest
                 or receipt.get("signing_key_id") != signing_key_id
-                or receipt.get("task_count") != 18
+                or type(receipt.get("task_count")) is not int
+                or receipt["task_count"] not in {12, 18}
                 or not isinstance(receipt.get("scores"), list)
-                or len(receipt["scores"]) != 18
+                or len(receipt["scores"]) != receipt["task_count"]
                 or receipt.get(
                     "all_seed_candidates_qualified_before_heldout_scoring")
                     is not True

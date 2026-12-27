@@ -13,6 +13,7 @@ from sentientos.experimental_procedural_skill_archive import (
     build_experimental_procedure_archive,
 )
 from tools.prepare_cognition_cycle_cohort import (
+    cycle_task_profile_digest,
     prepare_cognition_cycle_cohort,
     prepare_cycle_seed_cohort,
     SEQUENCE_COHORT_FAMILY,
@@ -24,12 +25,20 @@ from tools.prepare_cognition_cycle_frozen_cohorts import (
     build_source_cycle_freeze_record,
     prepare_and_freeze_cycle_cohorts,
 )
+from tools.score_boolean_procedure_cycle_independent import (
+    release_boolean_procedure_acquisition_examples,
+)
+from tools.search_boolean_procedure_cycle_candidates import (
+    DEFAULT_STRATEGY_ORDER, propose_next_cycle_candidate,
+)
 from tools.score_boolean_procedure_cycle_packets import (
     CycleOraclePacketError,
     FREEZE_SCHEMA,
     SEQUENCE_FREEZE_SCHEMA,
+    EXTERNAL_SEQUENCE_FREEZE_SCHEMA,
     _check_freeze,
     _check_source_freeze,
+    _cycle_history_profile_scope,
     _digest,
 )
 
@@ -234,3 +243,86 @@ def test_typed_sequence_roster_flows_through_custodian_freeze_boundary(
         for task in generation["tasks_by_condition"][
             frozen_cohort["conditions"][0]])
     assert result["stage_separation"]["cross_stage_input_overlap_count"] == 0
+
+    external_evidence_digest = "sha256:" + "9" * 64
+    evidence_summary = {"evidence_digest": external_evidence_digest,
+        "archive_digest": archive["archive_digest"],
+        "production_eligible": False,
+        "fresh_target_qualification_required": True,
+        "historical_process_cost_complete": False}
+    monkeypatch.setattr(frozen_cohorts, "_verify_external_source_archive",
+        lambda **kwargs: (archive, evidence_summary))
+    published.clear()
+    external_result = prepare_and_freeze_cycle_cohorts(
+        cycle_design_digest="sha256:" + "a" * 64,
+        seed_design_digest="sha256:" + "b" * 64,
+        protocol_digest=PROTOCOL_DIGEST,
+        signing_key_id=SIGNING_KEY_ID,
+        oracle_public_key_hex="a" * 64,
+        target_tasks_per_generation=2,
+        target_family=SEQUENCE_COHORT_FAMILY,
+        external_source_evidence_digest=external_evidence_digest)
+    external_cohort = json.loads(published["cohort.json"][0])
+    external_seed = json.loads(published["seed-cohort.json"][0])
+    external_freeze = json.loads(published["cycle-freeze.json"][0])
+    assert external_result["source_close_digest"] is None
+    assert external_result["external_source_evidence_digest"] == (
+        external_evidence_digest)
+    assert external_freeze["schema_version"] == EXTERNAL_SEQUENCE_FREEZE_SCHEMA
+    assert external_freeze["source_mode"] == "external_retained_archive"
+    assert external_freeze["source_close_digest"] is None
+    assert external_freeze["external_source_evidence_digest"] == (
+        external_evidence_digest)
+    assert external_result["seed_task_count"] == 12
+    target_profiles = {cycle_task_profile_digest(task=task)
+        for task in external_cohort["generations"][0]["tasks_by_condition"][
+            external_cohort["conditions"][0]]}
+    seed_counts = {}
+    for entry in external_seed["tasks"]:
+        profile = cycle_task_profile_digest(task=entry["task"])
+        strategy = entry["strategy_priority_id"]
+        seed_counts.setdefault(profile, {}).setdefault(strategy, 0)
+        seed_counts[profile][strategy] += 1
+    assert set(seed_counts) == target_profiles
+    assert all(count == 2 for counts in seed_counts.values()
+        for count in counts.values())
+    for entry in external_seed["tasks"]:
+        strategy = entry["strategy_priority_id"]
+        strategy_order = [strategy, *(item for item in DEFAULT_STRATEGY_ORDER
+            if item != strategy)]
+        proposal = propose_next_cycle_candidate(
+            acquisition_release=release_boolean_procedure_acquisition_examples(
+                task=entry["task"]), strategy_order=strategy_order,
+            max_candidate_evaluations=8192)
+        assert proposal["status"] == "candidate_found"
+    profiles_by_seed_generation = {
+        index: {cycle_task_profile_digest(task=entry["task"])
+            for entry in external_seed["tasks"]
+            if entry["generation_index"] == index}
+        for index in (0,)}
+    assert len(profiles_by_seed_generation[0]) == 2
+    for generation_index in (1, 2):
+        prior_profiles = set().union(*(
+            {cycle_task_profile_digest(task=task)
+                for task in external_cohort["generations"][index][
+                    "tasks_by_condition"][external_cohort["conditions"][0]]}
+            for index in range(generation_index)))
+        prior_profiles.update(profiles_by_seed_generation[0])
+        target_generation_profiles = {
+            cycle_task_profile_digest(task=task)
+            for task in external_cohort["generations"][generation_index][
+                "tasks_by_condition"][external_cohort["conditions"][0]]}
+        assert all(_cycle_history_profile_scope(
+            seed_cohort=external_seed,
+            target_generation_index=generation_index,
+            task_profile_digest=profile, cohort=external_cohort,
+            arm_condition="no-library-cumulative-history")
+            == sorted(prior_profiles)
+            for profile in target_generation_profiles)
+    external_request = {"protocol_digest": PROTOCOL_DIGEST,
+        "seed_cohort_digest": _digest(external_seed),
+        "scorer_software_digest": external_freeze["scorer_software_digest"],
+        "signing_key_id": SIGNING_KEY_ID}
+    _check_freeze(freeze=external_freeze, cohort=external_cohort,
+        seed_cohort=external_seed, request=external_request,
+        source_archive=archive)

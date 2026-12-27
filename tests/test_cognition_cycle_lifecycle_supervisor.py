@@ -17,6 +17,7 @@ from tools.prepare_cognition_cycle_cohort import (
 from tools.cognition_cycle_lifecycle_supervisor import (
     CognitionCycleLifecycleError,
     LIFECYCLE_STAGES,
+    EXTERNAL_SOURCE_LIFECYCLE_STAGES,
     advance_lifecycle_checkpoint,
     acquire_target_generation,
     build_lifecycle_protocol_plan,
@@ -92,6 +93,57 @@ def test_protocol_plan_binds_typed_sequence_target_family():
         build_lifecycle_protocol_plan(repository_root=root,
             target_family="sequence-procedure-typed-v1",
             target_tasks_per_generation=3)
+
+
+def test_protocol_plan_binds_verified_external_sequence_evidence():
+    root = Path(__file__).resolve().parents[1]
+    evidence_digest = "sha256:" + "a" * 64
+    internal = build_lifecycle_protocol_plan(repository_root=root,
+        target_family="sequence-procedure-typed-v1")
+    external = build_lifecycle_protocol_plan(repository_root=root,
+        target_family="sequence-procedure-typed-v1",
+        external_source_evidence_digest=evidence_digest)
+
+    assert external["manifest"]["source_mode"] == "external_retained_archive"
+    assert external["manifest"]["source_acquisition_task_count"] == 0
+    assert external["lifecycle_stage_plan"] == list(
+        EXTERNAL_SOURCE_LIFECYCLE_STAGES)
+    assert external["manifest"]["external_source_evidence_digest"] == (
+        evidence_digest)
+    assert external["manifest"]["historical_source_process_cost_complete"] is False
+    assert external["protocol_digest"] != internal["protocol_digest"]
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_external_source_evidence_invalid"):
+        build_lifecycle_protocol_plan(repository_root=root,
+            external_source_evidence_digest=evidence_digest)
+
+
+def test_external_checkpoint_uses_its_protocol_bound_stage_plan():
+    checkpoint = new_lifecycle_checkpoint(
+        protocol_digest="sha256:" + "a" * 64,
+        stage_plan=EXTERNAL_SOURCE_LIFECYCLE_STAGES)
+
+    assert checkpoint["schema_version"] == (
+        "sentientos.boolean_cycle_lifecycle_checkpoint:v3")
+    assert checkpoint["stage_plan"] == list(EXTERNAL_SOURCE_LIFECYCLE_STAGES)
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_stage_order_invalid"):
+        advance_lifecycle_checkpoint(checkpoint=checkpoint,
+            stage=LIFECYCLE_STAGES[0], evidence_digest="sha256:" + "b" * 64)
+
+    first = advance_lifecycle_checkpoint(checkpoint=checkpoint,
+        stage=EXTERNAL_SOURCE_LIFECYCLE_STAGES[0],
+        evidence_digest="sha256:" + "b" * 64)
+    second = advance_lifecycle_checkpoint(checkpoint=first,
+        stage=EXTERNAL_SOURCE_LIFECYCLE_STAGES[1],
+        evidence_digest="sha256:" + "c" * 64)
+    assert second["completed_stages"] == list(
+        EXTERNAL_SOURCE_LIFECYCLE_STAGES[:2])
+    assert second["stage_plan"] == checkpoint["stage_plan"]
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_stage_plan_invalid"):
+        new_lifecycle_checkpoint(protocol_digest="sha256:" + "a" * 64,
+            stage_plan=("source_cohort_prepared", "lifecycle_reduced"))
 
 
 def test_protocol_plan_binds_cycle_run_namespace(monkeypatch):
@@ -668,11 +720,14 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
 
         def run_os_boundary_preflight(self, *,
                 target_tasks_per_generation=2,
-                target_family="text-procedure-v1"):
+                target_family="text-procedure-v1",
+                external_source_evidence_digest=None):
             preflight_plan = build_lifecycle_protocol_plan(
                 repository_root=root,
                 target_tasks_per_generation=target_tasks_per_generation,
-                target_family=target_family)
+                target_family=target_family,
+                external_source_evidence_digest=(
+                    external_source_evidence_digest))
             return {"status": "passed", "authority": False,
                 "protocol_digest": preflight_plan["protocol_digest"]}
 
@@ -733,7 +788,8 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
                 "heldout_accuracy_denominator": 2}
                 for _ in range(target_count)]
                 for condition in CYCLE_CONDITIONS}}
-        tasks = {condition: [{"search_work": {"candidate_evaluations": 4},
+        tasks = {condition: [{"acquisition_status": "qualified",
+            "search_work": {"candidate_evaluations": 4},
             "process_cost": {"wall_clock_ns": 1, "cpu_time_ns": 1,
                 "peak_memory_bytes": 1}} for _ in range(target_count)]
             for condition in CYCLE_CONDITIONS}
@@ -759,6 +815,138 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
         "publish_library_inventory", "prepare_confirmatory"]
     assert all(row["answer_values_revealed"] is False
         for row in result["generations"])
+
+
+def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
+        monkeypatch):
+    import tools.cognition_cycle_lifecycle_supervisor as supervisor
+    import tools.cognition_cycle_custodian_action as custodian_action
+
+    root = Path(__file__).resolve().parents[1]
+    evidence_digest = "sha256:" + "e" * 64
+    plan = build_lifecycle_protocol_plan(repository_root=root,
+        target_family="sequence-procedure-typed-v1",
+        external_source_evidence_digest=evidence_digest)
+    seed, _ = prepare_cycle_seed_cohort(
+        seed_design_digest=plan["seed_design_digest"])
+    cohort = {"generations": [{"tasks_by_condition": {
+        condition: [{"input_type": "sequence_text",
+            "fixture_task_digest": f"g{generation}-t{task_index}"}
+            for task_index in range(2)] for condition in CYCLE_CONDITIONS}}
+        for generation in range(3)], "target_tasks_per_generation": 2}
+    monkeypatch.setattr(supervisor, "boolean_procedure_task_digest",
+        lambda *, task: "sha256:" + supervisor.hashlib.sha256(
+            task["fixture_task_digest"].encode()).hexdigest())
+    staged = {"bundle_digest": "sha256:" + "f" * 64, "file_count": 4,
+        "authority": False}
+    monkeypatch.setattr(custodian_action, "stage_external_source_evidence",
+        lambda *, source_directory: staged)
+    state = {"checkpoint": None, "actions": []}
+    monkeypatch.setattr(supervisor, "load_lifecycle_checkpoint",
+        lambda: state["checkpoint"])
+
+    def save(checkpoint):
+        state["checkpoint"] = checkpoint
+        return checkpoint["state_digest"]
+
+    monkeypatch.setattr(supervisor, "save_lifecycle_checkpoint", save)
+
+    class FakeRuntime:
+        repository_root = root
+
+        def run_os_boundary_preflight(self, *,
+                target_tasks_per_generation=2,
+                target_family="sequence-procedure-typed-v1",
+                external_source_evidence_digest=None):
+            bound = build_lifecycle_protocol_plan(repository_root=root,
+                target_tasks_per_generation=target_tasks_per_generation,
+                target_family=target_family,
+                external_source_evidence_digest=(
+                    external_source_evidence_digest))
+            return {"status": "passed", "authority": False,
+                "protocol_digest": bound["protocol_digest"]}
+
+        def oracle_public_identity(self):
+            return ({"signing_key_id": "cycle-oracle-0123456789abcdef",
+                "oracle_public_key_hex": "a" * 64, "authority": False}, None)
+
+        def load_private_roster(self, *, roster_kind):
+            return {"seed": seed, "target": cohort}[roster_kind]
+
+        def load_checkpoint_process_cost_receipts(self, *, checkpoint):
+            return []
+
+        def custodian_action(self, *, request_name, payload):
+            action = payload["action"]
+            state["actions"].append(action)
+            if action == "verify_external_source":
+                summary = {"schema_version":
+                    "sentientos.typed_sequence_external_source_evidence:v1",
+                    "evidence_digest": evidence_digest,
+                    "archive_digest": "sha256:" + "b" * 64,
+                    "candidate_count": 16, "production_eligible": False,
+                    "source_task_count": 8,
+                    "authority": False}
+            elif action == "import_external_source":
+                summary = {"status":
+                    "verified_external_source_archive_published",
+                    "archive_digest": "sha256:" + "b" * 64,
+                    "evidence_digest": evidence_digest,
+                    "candidate_count": 16,
+                    "fresh_target_qualification_required": True,
+                    "historical_process_cost_complete": False,
+                    "authority": False}
+            elif action == "publish_library_inventory":
+                summary = {"status": "answer_free_library_inventory_published",
+                    "procedure_archive_digest": "sha256:" + "b" * 64,
+                    "output_type": payload.get("output_type", "boolean"),
+                    "answer_values_recorded": False}
+            else:
+                summary = {"cohort_digest": _digest(cohort),
+                    "seed_cohort_digest": _digest(seed),
+                    "protocol_digest": plan["protocol_digest"],
+                    "cycle_task_count": 6, "seed_task_count": 12,
+                    "target_tasks_per_generation": 2,
+                    "target_family": "sequence-procedure-typed-v1",
+                    "source_close_digest": None,
+                    "external_source_evidence_digest": evidence_digest,
+                    "answer_values_recorded": False}
+            semantic = {"action": action, "result_summary": summary,
+                "authority": False}
+            return {**semantic, "result_digest": _digest(semantic)}, None
+
+    monkeypatch.setattr(supervisor, "acquire_seed_roster",
+        lambda **kwargs: ({"close_digest": "sha256:" + "d" * 64}, [], []))
+
+    def fake_generation(**kwargs):
+        index = kwargs["generation_index"]
+        receipt = {"generation_index": index,
+            "close_digest": "sha256:" + str(index + 1) * 64,
+            "condition_scores": {condition: [{
+                "heldout_accuracy_numerator": 1,
+                "heldout_accuracy_denominator": 2}
+                for _ in range(2)] for condition in CYCLE_CONDITIONS}}
+        tasks = {condition: [{"acquisition_status": "qualified",
+            "search_work": {"candidate_evaluations": 4},
+            "process_cost": {"wall_clock_ns": 1, "cpu_time_ns": 1,
+                "peak_memory_bytes": 1}} for _ in range(2)]
+            for condition in CYCLE_CONDITIONS}
+        return {"close_receipt": receipt}, tasks, []
+
+    monkeypatch.setattr(supervisor, "acquire_target_generation",
+        fake_generation)
+    result = run_cumulative_acquisition_lifecycle(runtime=FakeRuntime(),
+        target_family="sequence-procedure-typed-v1", external_source=True,
+        external_source_directory="<private test directory>")
+
+    assert result["completed_stages"] == list(EXTERNAL_SOURCE_LIFECYCLE_STAGES)
+    assert result["source_close_digest"] is None
+    assert result["source_mode"] == "external_retained_archive"
+    assert result["external_source_evidence_digest"] == evidence_digest
+    assert result["historical_source_process_cost_complete"] is False
+    assert state["actions"] == ["verify_external_source",
+        "import_external_source", "publish_library_inventory",
+        "prepare_confirmatory"]
 
 
 def test_persistent_lifecycle_checkpoint_requires_root_wsl():
@@ -1348,10 +1536,14 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
 
         def acquire_one(self, **kwargs):
             self.acquisitions.append(kwargs)
-            return ({"status": "qualified",
+            status = ("search_exhausted" if len(self.acquisitions) == 1
+                else "qualified")
+            return ({"status": status,
                 "runner_response_name":
                     f"{kwargs['request_prefix']}.response.json",
-                "runner_packet": {}, "search_work": {}}, [])
+                "runner_packet": {"action": "propose" if status !=
+                    "qualified" else "retained_candidate"},
+                "search_work": {}}, [])
 
         def close_cohort(self, **kwargs):
             self.close = kwargs
@@ -1396,6 +1588,10 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
         for condition in CYCLE_CONDITIONS)
     assert all(len(task_results[condition]) == 2
         for condition in CYCLE_CONDITIONS)
+    assert sum(result["acquisition_status"] == "search_exhausted"
+        for rows in task_results.values() for result in rows) == 1
+    assert sum(result["acquisition_status"] == "qualified"
+        for rows in task_results.values() for result in rows) == expected_count - 1
     assert close_packet["action"] == "generation_close"
     non_batched_conditions = len(CYCLE_CONDITIONS) - history_conditions
     assert len(costs) == history_conditions + non_batched_conditions * 2

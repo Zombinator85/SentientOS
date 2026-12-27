@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import secrets
 import stat
 import sys
 from collections.abc import Mapping
@@ -21,6 +22,11 @@ ROOT = cycle_root()
 PRIVATE = ROOT / "private"
 CUSTODIAN = "sentient-custodian"
 SEALED_GROUP = "sentient-cycle-sealed"
+EXTERNAL_SOURCE_DIRECTORY = PRIVATE / "external-source-evidence"
+EXTERNAL_SOURCE_FILES = (
+    "warm-source-archive.json", "protocol.json", "run-results.json",
+    "run-receipt.json")
+_MAX_EXTERNAL_SOURCE_FILE_BYTES = 32 * 1024 * 1024
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.json\Z")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _KEY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
@@ -109,11 +115,21 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
         "prepare_binary_history_baseline": {"action", "protocol_digest",
             "signing_key_id"},
         "publish_library_inventory": {"action"},
+        "import_external_source": {"action", "expected_evidence_digest",
+            "target_family"},
+        "verify_external_source": {"action"},
     }
     valid_fields = (isinstance(action, str) and action in fields
         and set(request) == fields[action])
     if (action == "prepare_binary_history_baseline"
             and set(request) == fields[action] | {"bundle_name"}):
+        valid_fields = True
+    if (action == "prepare_confirmatory"
+            and set(request) == fields[action]
+                | {"external_source_evidence_digest"}):
+        valid_fields = True
+    if (action == "publish_library_inventory"
+            and set(request) == fields[action] | {"output_type"}):
         valid_fields = True
     if not valid_fields:
         raise CognitionCycleCustodianActionError(
@@ -176,15 +192,272 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
                 fields[action] | {"bundle_name"})):
         raise CognitionCycleCustodianActionError(
             "cycle_custodian_action_fields_invalid")
+    if action == "import_external_source":
+        from tools.prepare_cognition_cycle_cohort import SEQUENCE_COHORT_FAMILY
+
+        if (not isinstance(request.get("expected_evidence_digest"), str)
+                or _DIGEST.fullmatch(request["expected_evidence_digest"])
+                    is None):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_action_digest_invalid")
+        if request.get("target_family") != SEQUENCE_COHORT_FAMILY:
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_external_source_target_family_invalid")
+    if (action == "prepare_confirmatory"
+            and "external_source_evidence_digest" in request):
+        from tools.prepare_cognition_cycle_cohort import SEQUENCE_COHORT_FAMILY
+
+        if (not isinstance(request.get("external_source_evidence_digest"), str)
+                or _DIGEST.fullmatch(
+                    request["external_source_evidence_digest"]) is None):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_action_digest_invalid")
+        if request.get("target_family") != SEQUENCE_COHORT_FAMILY:
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_external_source_target_family_invalid")
+    if (action == "publish_library_inventory"
+            and request.get("output_type", "boolean") not in {
+                "boolean", "text"}):
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_library_inventory_output_type_invalid")
     return action
 
 
-def _prepare_library_inventory() -> dict[str, Any]:
+def _read_external_source_bundle() -> dict[str, bytes]:
+    """Read the fixed prior-run bundle only from the sealed private area."""
+    import grp
+    import pwd
+
+    owner = pwd.getpwnam(CUSTODIAN).pw_uid
+    group = grp.getgrnam(SEALED_GROUP).gr_gid
+    directory = EXTERNAL_SOURCE_DIRECTORY
+    try:
+        info = directory.lstat()
+    except OSError as exc:
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_directory_invalid") from exc
+    if (stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != owner or info.st_gid != group
+            or stat.S_IMODE(info.st_mode) != 0o750
+            or directory.resolve(strict=True) != directory.absolute()):
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_directory_invalid")
+    try:
+        names = {entry.name for entry in directory.iterdir()}
+    except OSError as exc:
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_directory_invalid") from exc
+    if names != set(EXTERNAL_SOURCE_FILES):
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_directory_invalid")
+
+    result: dict[str, bytes] = {}
+    for name in EXTERNAL_SOURCE_FILES:
+        path = directory / name
+        descriptor = None
+        try:
+            descriptor = os.open(path, os.O_RDONLY
+                | getattr(os, "O_CLOEXEC", 0)
+                | getattr(os, "O_NOFOLLOW", 0))
+            file_info = os.fstat(descriptor)
+            if (not stat.S_ISREG(file_info.st_mode)
+                    or file_info.st_uid != owner or file_info.st_gid != group
+                    or stat.S_IMODE(file_info.st_mode) != 0o440
+                    or file_info.st_size < 1
+                    or file_info.st_size > _MAX_EXTERNAL_SOURCE_FILE_BYTES
+                    or path.resolve(strict=True) != path.absolute()):
+                raise CognitionCycleCustodianActionError(
+                    "cycle_custodian_external_source_file_invalid")
+            with os.fdopen(descriptor, "rb") as handle:
+                descriptor = None
+                value = handle.read(_MAX_EXTERNAL_SOURCE_FILE_BYTES + 1)
+            if len(value) != file_info.st_size:
+                raise CognitionCycleCustodianActionError(
+                    "cycle_custodian_external_source_file_invalid")
+            result[name] = value
+        except CognitionCycleCustodianActionError:
+            raise
+        except OSError as exc:
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_external_source_file_invalid") from exc
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+    return result
+
+
+def _publish_external_source_blob(*, path: Path, payload: bytes,
+        owner: int, group: int) -> None:
+    """Publish one immutable, sealed evidence blob without replacing files."""
+    if path.exists() or path.is_symlink():
+        descriptor = None
+        try:
+            descriptor = os.open(path, os.O_RDONLY
+                | getattr(os, "O_CLOEXEC", 0)
+                | getattr(os, "O_NOFOLLOW", 0))
+            info = os.fstat(descriptor)
+            with os.fdopen(descriptor, "rb") as handle:
+                descriptor = None
+                existing = handle.read(_MAX_EXTERNAL_SOURCE_FILE_BYTES + 1)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != owner
+                    or info.st_gid != group
+                    or stat.S_IMODE(info.st_mode) != 0o440
+                    or existing != payload):
+                raise CognitionCycleCustodianActionError(
+                    "cycle_custodian_external_source_collision")
+            return
+        except CognitionCycleCustodianActionError:
+            raise
+        except OSError as exc:
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_external_source_collision") from exc
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+
+    temporary = path.parent / (".external-source-" + secrets.token_hex(12))
+    descriptor = None
+    try:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0),
+            0o600)
+        os.fchown(descriptor, owner, group)
+        os.fchmod(descriptor, 0o440)
+        with os.fdopen(descriptor, "wb") as handle:
+            descriptor = None
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.link(temporary, path)
+        directory_fd = os.open(path.parent,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except FileExistsError as exc:
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_collision") from exc
+    except OSError as exc:
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_publish_failed") from exc
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def stage_external_source_evidence(*, source_directory: str | os.PathLike[str]
+        ) -> dict[str, Any]:
+    """Copy four fixed prior-run files into this run's sealed private area.
+
+    Root stages exact bytes only. The custodian later validates the contents;
+    this method never parses or returns procedures, answers, or receipts.
+    """
+    import grp
+    import pwd
+
+    if os.name != "posix" or os.geteuid() != 0:
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_staging_requires_root")
+    source = Path(source_directory)
+    try:
+        source = source.absolute()
+        info = source.lstat()
+        if (stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode)
+                or source.resolve(strict=True) != source):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_external_source_input_invalid")
+        blobs: dict[str, bytes] = {}
+        for name in EXTERNAL_SOURCE_FILES:
+            path = source / name
+            descriptor = os.open(path, os.O_RDONLY
+                | getattr(os, "O_CLOEXEC", 0)
+                | getattr(os, "O_NOFOLLOW", 0))
+            try:
+                file_info = os.fstat(descriptor)
+                if (not stat.S_ISREG(file_info.st_mode)
+                        or file_info.st_size < 1
+                        or file_info.st_size > _MAX_EXTERNAL_SOURCE_FILE_BYTES
+                        or path.resolve(strict=True) != path.absolute()):
+                    raise CognitionCycleCustodianActionError(
+                        "cycle_custodian_external_source_input_invalid")
+                with os.fdopen(descriptor, "rb") as handle:
+                    descriptor = -1
+                    blob = handle.read(_MAX_EXTERNAL_SOURCE_FILE_BYTES + 1)
+                if len(blob) != file_info.st_size:
+                    raise CognitionCycleCustodianActionError(
+                        "cycle_custodian_external_source_input_invalid")
+                blobs[name] = blob
+            finally:
+                if descriptor not in (None, -1):
+                    os.close(descriptor)
+    except CognitionCycleCustodianActionError:
+        raise
+    except OSError as exc:
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_input_invalid") from exc
+
+    owner = pwd.getpwnam(CUSTODIAN).pw_uid
+    group = grp.getgrnam(SEALED_GROUP).gr_gid
+    private_info = PRIVATE.lstat()
+    if (stat.S_ISLNK(private_info.st_mode)
+            or not stat.S_ISDIR(private_info.st_mode)
+            or private_info.st_uid != owner or private_info.st_gid != group
+            or stat.S_IMODE(private_info.st_mode) != 0o750
+            or PRIVATE.resolve(strict=True) != PRIVATE.absolute()):
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_private_directory_invalid")
+    try:
+        EXTERNAL_SOURCE_DIRECTORY.mkdir(mode=0o750)
+        os.chown(EXTERNAL_SOURCE_DIRECTORY, owner, group)
+        os.chmod(EXTERNAL_SOURCE_DIRECTORY, 0o750)
+    except FileExistsError:
+        pass
+    except OSError as exc:
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_publish_failed") from exc
+    directory_info = EXTERNAL_SOURCE_DIRECTORY.lstat()
+    if (stat.S_ISLNK(directory_info.st_mode)
+            or not stat.S_ISDIR(directory_info.st_mode)
+            or directory_info.st_uid != owner or directory_info.st_gid != group
+            or stat.S_IMODE(directory_info.st_mode) != 0o750
+            or EXTERNAL_SOURCE_DIRECTORY.resolve(strict=True)
+                != EXTERNAL_SOURCE_DIRECTORY.absolute()):
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_publish_failed")
+    for name, payload in blobs.items():
+        _publish_external_source_blob(path=EXTERNAL_SOURCE_DIRECTORY / name,
+            payload=payload, owner=owner, group=group)
+    return {"bundle_digest": _digest({name:
+        "sha256:" + hashlib.sha256(blobs[name]).hexdigest()
+        for name in sorted(blobs)}), "file_count": len(blobs),
+        "authority": False}
+
+
+def _verify_external_source() -> dict[str, Any]:
+    from tools.verify_typed_sequence_external_source import (
+        verify_typed_sequence_external_source,
+    )
+
+    files = _read_external_source_bundle()
+    return verify_typed_sequence_external_source(
+        archive_bytes=files["warm-source-archive.json"],
+        protocol_bytes=files["protocol.json"],
+        run_results_bytes=files["run-results.json"],
+        run_receipt_bytes=files["run-receipt.json"])
+
+
+def _prepare_library_inventory(*, output_type: str = "boolean") -> dict[str, Any]:
     from tools import prepare_boolean_procedure_cycle_library_inventory
 
     captured = io.StringIO()
     with contextlib.redirect_stdout(captured):
-        status = prepare_boolean_procedure_cycle_library_inventory.main([])
+        status = prepare_boolean_procedure_cycle_library_inventory.main(
+            ["--output-type", output_type])
     if status != 0:
         raise CognitionCycleCustodianActionError(
             "cycle_custodian_library_inventory_failed")
@@ -199,7 +472,59 @@ def _prepare_library_inventory() -> dict[str, Any]:
             or result.get("authority") is not False):
         raise CognitionCycleCustodianActionError(
             "cycle_custodian_library_inventory_result_invalid")
-    return dict(result)
+    return {**dict(result), "input_type": "text",
+        "output_type": output_type}
+
+
+def _import_external_source(*, request: Mapping[str, Any]) -> dict[str, Any]:
+    """Reverify and install one external text-to-text source archive."""
+    from sentientos.experimental_procedural_skill_archive import (
+        persist_experimental_procedure_archive,
+    )
+    from tools.prepare_cognition_cycle_cohort import SEQUENCE_COHORT_FAMILY
+
+    if request.get("target_family") != SEQUENCE_COHORT_FAMILY:
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_target_family_invalid")
+    files = _read_external_source_bundle()
+    evidence = _verify_external_source()
+    if evidence["evidence_digest"] != request.get(
+            "expected_evidence_digest"):
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_evidence_changed")
+    try:
+        archive = json.loads(files["warm-source-archive.json"].decode("utf-8"))
+    except (UnicodeError, ValueError, json.JSONDecodeError) as exc:
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_archive_invalid") from exc
+    if (not isinstance(archive, Mapping)
+            or archive.get("archive_digest") != evidence["archive_digest"]):
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_archive_invalid")
+    target = PRIVATE / "qualified-source-archive.json"
+    try:
+        persist_experimental_procedure_archive(path=target, archive=archive)
+        import grp
+        import pwd
+
+        owner = pwd.getpwnam(CUSTODIAN).pw_uid
+        group = grp.getgrnam(SEALED_GROUP).gr_gid
+        os.chown(target, owner, group)
+        os.chmod(target, 0o440)
+        _publish_external_source_blob(
+            path=PRIVATE / "external-source-evidence-summary.json",
+            payload=_canonical(evidence) + b"\n", owner=owner, group=group)
+    except (OSError, ValueError) as exc:
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_external_source_archive_publish_failed") from exc
+    return {"status": "verified_external_source_archive_published",
+        "archive_digest": evidence["archive_digest"],
+        "evidence_digest": evidence["evidence_digest"],
+        "candidate_count": evidence["candidate_count"],
+        "fresh_target_qualification_required": True,
+        "historical_process_cost_complete": False,
+        "model_inference": False, "cuda_used": False,
+        "resident_writeback_performed": False, "authority": False}
 
 
 def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
@@ -232,7 +557,9 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
             oracle_public_key_hex=request["oracle_public_key_hex"],
             target_tasks_per_generation=(
                 request["target_tasks_per_generation"]),
-            target_family=request["target_family"])
+            target_family=request["target_family"],
+            external_source_evidence_digest=request.get(
+                "external_source_evidence_digest"))
     if action == "prepare_binary_history_baseline":
         from tools.prepare_binary_policy_history_baseline import (
             prepare_and_freeze_binary_history_baseline,
@@ -244,7 +571,12 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
             bundle_name=request.get("bundle_name",
                 "binary-history-baseline-bundle.json"))
     if action == "publish_library_inventory":
-        return _prepare_library_inventory()
+        return _prepare_library_inventory(
+            output_type=request.get("output_type", "boolean"))
+    if action == "verify_external_source":
+        return _verify_external_source()
+    if action == "import_external_source":
+        return _import_external_source(request=request)
     raise CognitionCycleCustodianActionError(
         "cycle_custodian_action_invalid")
 

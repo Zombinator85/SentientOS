@@ -85,8 +85,12 @@ GENERATION_CLOSE_SCHEMA_V1 = (
     "sentientos.boolean_procedure_cycle_generation_close:v1")
 GENERATION_CLOSE_SCHEMA_V2 = (
     "sentientos.boolean_procedure_cycle_generation_close:v2")
+GENERATION_CLOSE_SCHEMA_V3 = (
+    "sentientos.boolean_procedure_cycle_generation_close:v3")
 FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v4"
 SEQUENCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v5"
+EXTERNAL_SEQUENCE_FREEZE_SCHEMA = (
+    "sentientos.boolean_procedure_cycle_external_sequence_freeze:v1")
 SOURCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_source_freeze:v1"
 RUNNER_OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v4"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -270,16 +274,17 @@ def _runner_program_response(*, packet: Mapping[str, Any], action: str,
         expected = common | {"history_policy", "history_source_ids",
             "selection_digest", "strategy_order", "search_work",
             "search_call_work"}
-        expected_status = "proposal_pending"
+        expected_statuses = {"proposal_pending", "search_exhausted",
+            "search_budget_exceeded"}
     else:
         expected = common | {"search_work"}
-        expected_status = "qualified"
+        expected_statuses = {"qualified"}
     if (not isinstance(packet, Mapping) or set(packet) != expected
             or packet.get("schema_version") != RUNNER_OUTPUT_SCHEMA
             or packet.get("action") != action
             or packet.get("arm_condition") != arm_condition
             or packet.get("task_digest") != task_digest
-            or packet.get("status") != expected_status
+            or packet.get("status") not in expected_statuses
             or not _valid_digest(packet.get("strategy_policy_digest"))
             or not _valid_digest(packet.get("state_digest"))
             or (packet.get("source_skill_digest") is not None
@@ -298,14 +303,6 @@ def _runner_program_response(*, packet: Mapping[str, Any], action: str,
                     for value in work.values())):
             raise CycleOraclePacketError("cycle_oracle_runner_packet_invalid")
     response = packet.get("program_response")
-    if (not isinstance(response, Mapping)
-            or set(response) != {"schema_version", "task_digest", "status",
-                "candidate_program"}
-            or response.get("schema_version") != PROGRAM_RESPONSE_SCHEMA
-            or response.get("task_digest") != task_digest
-            or response.get("status") != "candidate"
-            or not isinstance(response.get("candidate_program"), list)):
-        raise CycleOraclePacketError("cycle_oracle_program_response_invalid")
     if action == "propose":
         acquisition_release = release_boolean_procedure_acquisition_examples(
             task=task)
@@ -334,13 +331,53 @@ def _runner_program_response(*, packet: Mapping[str, Any], action: str,
                     != work["candidate_example_evaluations"]):
             raise CycleOraclePacketError(
                 "cycle_oracle_runner_event_capture_mismatch")
+        if packet["status"] in {"search_exhausted", "search_budget_exceeded"}:
+            failure_fields = {"status", "task_digest", "proposal_digest",
+                "search_work"}
+            failure_work = (response.get("search_work")
+                if isinstance(response, Mapping) else None)
+            if (not isinstance(response, Mapping)
+                    or set(response) != failure_fields
+                    or response.get("status") != packet["status"]
+                    or response.get("task_digest") != task_digest
+                    or not _valid_digest(response.get("proposal_digest"))
+                    or not isinstance(failure_work, Mapping)
+                    or failure_work.get("candidate_evaluations")
+                        != work["candidate_evaluations"]
+                    or failure_work.get("candidate_example_evaluations")
+                        != work["candidate_example_evaluations"]):
+                raise CycleOraclePacketError(
+                    "cycle_oracle_runner_terminal_search_invalid")
+            return {"schema_version": PROGRAM_RESPONSE_SCHEMA,
+                "task_digest": task_digest, "status": "abstained",
+                "candidate_program": None}
+        if (not isinstance(response, Mapping)
+                or set(response) != {"schema_version", "task_digest", "status",
+                    "candidate_program"}
+                or response.get("schema_version") != PROGRAM_RESPONSE_SCHEMA
+                or response.get("task_digest") != task_digest
+                or response.get("status") != "candidate"
+                or not isinstance(response.get("candidate_program"), list)):
+            raise CycleOraclePacketError(
+                "cycle_oracle_program_response_invalid")
         if (work["candidate_evaluations"] > 0
                 and event_payload["last_candidate_digest"] != _digest(
                     response["candidate_program"])):
             raise CycleOraclePacketError(
                 "cycle_oracle_runner_event_capture_mismatch")
-    elif packet["search_event_payload"] is not None:
-        raise CycleOraclePacketError("cycle_oracle_runner_event_capture_mismatch")
+    else:
+        if packet["search_event_payload"] is not None:
+            raise CycleOraclePacketError(
+                "cycle_oracle_runner_event_capture_mismatch")
+        if (not isinstance(response, Mapping)
+                or set(response) != {"schema_version", "task_digest", "status",
+                    "candidate_program"}
+                or response.get("schema_version") != PROGRAM_RESPONSE_SCHEMA
+                or response.get("task_digest") != task_digest
+                or response.get("status") != "candidate"
+                or not isinstance(response.get("candidate_program"), list)):
+            raise CycleOraclePacketError(
+                "cycle_oracle_program_response_invalid")
     return dict(response)
 
 
@@ -454,7 +491,8 @@ def _close_attestation(*, close_receipt: Mapping[str, Any],
         "cohort_digest": cohort_digest,
         "generation_index": close_receipt["generation_index"],
         "close_digest": close_receipt["close_digest"],
-        "all_candidates_qualified_before_heldout_scoring": True,
+        "all_candidates_qualified_before_heldout_scoring": close_receipt[
+            "all_candidates_qualified_before_heldout_scoring"],
         "authority": False,
     }
     try:
@@ -476,8 +514,9 @@ def close_generation_packet(*, cohort: Mapping[str, Any],
     """Close a complete matched generation and emit signed final scores.
 
     No final score packet is constructed until the scorer's batch close
-    function has qualified every arm/task response. A single abstention,
-    malformed response, or unqualified candidate aborts the operation.
+    function has resolved every arm/task response. Explicit search terminal
+    states count as abstentions and score zero; malformed responses and
+    unqualified candidate programs abort the operation.
     """
     if not _valid_digest(protocol_digest) or not _valid_digest(
             scorer_software_digest):
@@ -528,8 +567,10 @@ def close_generation_packet(*, cohort: Mapping[str, Any],
                 protocol_digest=protocol_digest,
                 scorer_software_digest=scorer_software_digest,
                 signing_key_id=signing_key_id, public_key=public_key)
+            packet_action = ("propose" if runner_packet.get("action")
+                == "propose" else "retained_candidate")
             accepted[condition][task_digest] = _runner_program_response(
-                packet=runner_packet, action="retained_candidate",
+                packet=runner_packet, action=packet_action,
                 arm_condition=condition, task_digest=task_digest,
                 task=_find_task(cohort=cohort,
                     generation_index=generation_index,
@@ -573,7 +614,8 @@ def close_generation_packet(*, cohort: Mapping[str, Any],
             })
     close_semantic = {key: value for key, value in close.items()
         if key != "close_digest"}
-    close_semantic["schema_version"] = GENERATION_CLOSE_SCHEMA_V2
+    close_semantic["schema_version"] = GENERATION_CLOSE_SCHEMA_V3
+    close_semantic["all_acquisition_attempts_resolved_before_heldout_scoring"] = True
     close_semantic["condition_strategy_outcomes"] = (
         condition_strategy_outcomes)
     close = {**close_semantic, "close_digest": _digest(close_semantic)}
@@ -616,20 +658,31 @@ def verify_generation_close_attestation(*, attestation: Mapping[str, Any],
             "answer_values_revealed", "authority", "close_digest"}
         close_schema = (close_receipt.get("schema_version")
             if isinstance(close_receipt, Mapping) else None)
-        if close_schema == GENERATION_CLOSE_SCHEMA_V2:
+        if close_schema in {GENERATION_CLOSE_SCHEMA_V2,
+                GENERATION_CLOSE_SCHEMA_V3}:
             close_fields.add("condition_strategy_outcomes")
+        if close_schema == GENERATION_CLOSE_SCHEMA_V3:
+            close_fields.add(
+                "all_acquisition_attempts_resolved_before_heldout_scoring")
         if (not isinstance(close_receipt, Mapping)
                 or set(close_receipt) != close_fields
                 or close_schema not in {GENERATION_CLOSE_SCHEMA_V1,
-                    GENERATION_CLOSE_SCHEMA_V2}
+                    GENERATION_CLOSE_SCHEMA_V2, GENERATION_CLOSE_SCHEMA_V3}
                 or not isinstance(close_receipt.get("cohort_id"), str)
                 or not _valid_digest(close_receipt.get("cycle_design_digest"))
                 or not _valid_digest(close_receipt.get("roster_digest"))
                 or type(close_receipt.get("generation_index")) is not int
                 or not 0 <= close_receipt["generation_index"] < 3
                 or not isinstance(close_receipt.get("generation_id"), str)
-                or close_receipt.get(
-                    "all_candidates_qualified_before_heldout_scoring") is not True
+                or type(close_receipt.get(
+                    "all_candidates_qualified_before_heldout_scoring")) is not bool
+                or (close_schema != GENERATION_CLOSE_SCHEMA_V3
+                    and close_receipt.get(
+                        "all_candidates_qualified_before_heldout_scoring") is not True)
+                or (close_schema == GENERATION_CLOSE_SCHEMA_V3
+                    and close_receipt.get(
+                        "all_acquisition_attempts_resolved_before_heldout_scoring")
+                            is not True)
                 or close_receipt.get("heldout_scoring_complete") is not True
                 or close_receipt.get("answer_values_recorded") is not False
                 or close_receipt.get("answer_values_revealed") is not False
@@ -644,14 +697,16 @@ def verify_generation_close_attestation(*, attestation: Mapping[str, Any],
         condition_scores = close_receipt.get("condition_scores")
         condition_outcomes = (close_receipt.get(
             "condition_strategy_outcomes")
-            if close_schema == GENERATION_CLOSE_SCHEMA_V2 else None)
+            if close_schema in {GENERATION_CLOSE_SCHEMA_V2,
+                GENERATION_CLOSE_SCHEMA_V3} else None)
         if (not isinstance(counts, Mapping)
                 or set(counts) != set(CYCLE_CONDITIONS)
                 or any(type(counts[item]) is not int or counts[item] < 1
                     for item in CYCLE_CONDITIONS)
                 or not isinstance(condition_scores, Mapping)
                 or set(condition_scores) != set(CYCLE_CONDITIONS)
-                or (close_schema == GENERATION_CLOSE_SCHEMA_V2
+                or (close_schema in {GENERATION_CLOSE_SCHEMA_V2,
+                        GENERATION_CLOSE_SCHEMA_V3}
                     and (not isinstance(condition_outcomes, Mapping)
                         or set(condition_outcomes) != set(CYCLE_CONDITIONS)))):
             return False
@@ -662,10 +717,12 @@ def verify_generation_close_attestation(*, attestation: Mapping[str, Any],
         for condition in CYCLE_CONDITIONS:
             rows = condition_scores[condition]
             outcome_rows = (condition_outcomes[condition]
-                if close_schema == GENERATION_CLOSE_SCHEMA_V2 else None)
+                if close_schema in {GENERATION_CLOSE_SCHEMA_V2,
+                    GENERATION_CLOSE_SCHEMA_V3} else None)
             if (not isinstance(rows, list)
                     or len(rows) != counts[condition]
-                    or (close_schema == GENERATION_CLOSE_SCHEMA_V2
+                    or (close_schema in {GENERATION_CLOSE_SCHEMA_V2,
+                            GENERATION_CLOSE_SCHEMA_V3}
                         and (not isinstance(outcome_rows, list)
                             or len(outcome_rows) != counts[condition]))):
                 return False
@@ -736,7 +793,12 @@ def verify_generation_close_attestation(*, attestation: Mapping[str, Any],
                         or work["candidate_example_evaluations"]
                             != work["candidate_evaluations"] * acquisition_count
                         or not isinstance(score, Mapping)
-                        or score.get("candidate_qualified") is not True
+                        or type(score.get("candidate_qualified")) is not bool
+                        or (score.get("candidate_qualified") is not True
+                            and (close_schema != GENERATION_CLOSE_SCHEMA_V3
+                                or score.get("candidate_qualified") is not False
+                                or score.get("candidate_program_digest") is not None
+                                or score.get("heldout_accuracy_numerator") != 0))
                         or score.get("task_digest") != task_digest
                         or score.get("response_digest")
                             != score_row["response_digest"]
@@ -768,7 +830,9 @@ def verify_generation_close_attestation(*, attestation: Mapping[str, Any],
             "cohort_digest": cohort_digest,
             "generation_index": close_receipt["generation_index"],
             "close_digest": close_receipt["close_digest"],
-            "all_candidates_qualified_before_heldout_scoring": True,
+            "all_candidates_qualified_before_heldout_scoring": (
+                close_receipt[
+                    "all_candidates_qualified_before_heldout_scoring"]),
             "authority": False,
         }
         if (not isinstance(attestation, Mapping)
@@ -1153,7 +1217,8 @@ def _build_generation_history_records(*, close_result: Mapping[str, Any],
     receipt = close_result.get("close_receipt")
     attestation = close_result.get("close_attestation")
     if (not isinstance(receipt, Mapping)
-            or receipt.get("schema_version") != GENERATION_CLOSE_SCHEMA_V2
+            or receipt.get("schema_version") not in {
+                GENERATION_CLOSE_SCHEMA_V2, GENERATION_CLOSE_SCHEMA_V3}
             or receipt.get("cohort_id") != cohort.get("cohort_id")
             or receipt.get("cycle_design_digest")
                 != cohort.get("cycle_design_digest")
@@ -1230,8 +1295,15 @@ def _build_generation_history_records(*, close_result: Mapping[str, Any],
                 or selection_records_by_profile[profile_digest][
                     "selection_work_units"] < 0
                 or strategy_id not in strategy_revision_digests
-                or score.get("candidate_qualified") is not True
-                or not _valid_digest(score.get("candidate_program_digest"))):
+                or type(score.get("candidate_qualified")) is not bool
+                or (score.get("candidate_qualified") is True
+                    and not _valid_digest(
+                        score.get("candidate_program_digest")))
+                or (score.get("candidate_qualified") is False
+                    and (receipt.get("schema_version")
+                            != GENERATION_CLOSE_SCHEMA_V3
+                        or score.get("candidate_program_digest") is not None
+                        or score.get("heldout_accuracy_numerator") != 0))):
             raise CycleOraclePacketError(
                 "cycle_oracle_generation_history_policy_binding_invalid")
         support_count = sum(item.get("role") == "acquisition"
@@ -1250,7 +1322,8 @@ def _build_generation_history_records(*, close_result: Mapping[str, Any],
             "source_task_digest": task_digest,
             "task_profile_digest": profile_digest,
             "procedure_archive_digest": procedure_archive_digest,
-            "termination_status": "qualified",
+            "termination_status": ("qualified"
+                if score["candidate_qualified"] else "abstained"),
             "pair_evaluations": 0,
             "candidate_example_evaluations": work[
                 "candidate_example_evaluations"],
@@ -1260,8 +1333,9 @@ def _build_generation_history_records(*, close_result: Mapping[str, Any],
             "elapsed_ns": None,
             "peak_memory_bytes": None,
             "candidate_selection_digest": policy["selection_digest"],
-            "qualified_procedure_digest": score[
-                "candidate_program_digest"]}
+            "qualified_procedure_digest": (score[
+                "candidate_program_digest"]
+                if score["candidate_qualified"] else None)}
         proof_bindings[(record_id, receipt["close_digest"])] = bindings
 
         def verify_row(*, evidence_ref: Mapping[str, Any],
@@ -1296,14 +1370,17 @@ def _build_generation_history_records(*, close_result: Mapping[str, Any],
 
 
 def _cycle_history_profile_scope(*, seed_cohort: Mapping[str, Any],
-        target_generation_index: int, task_profile_digest: str
+        target_generation_index: int, task_profile_digest: str,
+        cohort: Mapping[str, Any] | None = None,
+        arm_condition: str | None = None
         ) -> list[str] | None:
-    """Select only frozen seed profiles from earlier composition depths.
+    """Select only frozen profiles from earlier composition depths.
 
     Generation zero uses its exact-profile seed. Later generations use the
-    seed profiles at lower generation indexes, so the static and cumulative
-    arms share an explicit source scope and neither can see a future-depth
-    seed profile. The signed selection binds this exact list.
+    seed profiles at lower generation indexes. Cumulative history may also
+    include profiles from its own completed target-arm prefix; static history
+    calls this without a target cohort and remains seed-only. The signed
+    selection binds this exact list.
     """
     if (type(target_generation_index) is not int
             or not 0 <= target_generation_index <= 2):
@@ -1323,6 +1400,23 @@ def _cycle_history_profile_scope(*, seed_cohort: Mapping[str, Any],
                 "cycle_oracle_seed_history_roster_invalid")
         if entry["generation_index"] < target_generation_index:
             profiles.add(cycle_task_profile_digest(task=entry["task"]))
+    if cohort is not None:
+        if (arm_condition not in CYCLE_CONDITIONS
+                or not isinstance(cohort.get("generations"), list)
+                or len(cohort["generations"]) != 3):
+            raise CycleOraclePacketError(
+                "cycle_oracle_generation_history_profile_scope_invalid")
+        for generation_index in range(target_generation_index):
+            generation = cohort["generations"][generation_index]
+            if (not isinstance(generation, Mapping)
+                    or generation.get("generation_index") != generation_index
+                    or not isinstance(generation.get("tasks_by_condition"), Mapping)
+                    or not isinstance(generation["tasks_by_condition"].get(
+                        arm_condition), list)):
+                raise CycleOraclePacketError(
+                    "cycle_oracle_generation_history_profile_scope_invalid")
+            profiles.update(cycle_task_profile_digest(task=task)
+                for task in generation["tasks_by_condition"][arm_condition])
     if (not profiles or task_profile_digest in profiles):
         raise CycleOraclePacketError(
             "cycle_oracle_history_profile_scope_invalid")
@@ -1465,7 +1559,8 @@ def _select_cumulative_history(*, seed_receipt: Mapping[str, Any],
     history_profile_scope = _cycle_history_profile_scope(
         seed_cohort=seed_cohort,
         target_generation_index=target_generation_index,
-        task_profile_digest=task_profile_digest)
+        task_profile_digest=task_profile_digest,
+        cohort=cohort, arm_condition=arm_condition)
     records = _filter_cycle_history_records(records=records,
         task_profile_digest=task_profile_digest,
         history_profile_scope=history_profile_scope)
@@ -3515,15 +3610,26 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
         "scorer_software_digest", "signing_key_id",
         "implementation_file_digests", "authority"}
     schema_version = freeze.get("schema_version")
-    fields = (common_fields | {"sequence_depth_audit"}
-        if schema_version == SEQUENCE_FREEZE_SCHEMA else common_fields)
+    external_sequence = schema_version == EXTERNAL_SEQUENCE_FREEZE_SCHEMA
+    fields = (common_fields | {"sequence_depth_audit", "source_mode",
+        "external_source_evidence_digest"} if external_sequence else
+        common_fields | {"sequence_depth_audit"}
+            if schema_version == SEQUENCE_FREEZE_SCHEMA else common_fields)
     files = freeze.get("implementation_file_digests")
     if (set(freeze) != fields
-            or schema_version not in {FREEZE_SCHEMA, SEQUENCE_FREEZE_SCHEMA}
+            or schema_version not in {FREEZE_SCHEMA, SEQUENCE_FREEZE_SCHEMA,
+                EXTERNAL_SEQUENCE_FREEZE_SCHEMA}
             or freeze.get("cohort_digest") != _digest(cohort)
             or freeze.get("seed_cohort_digest") != _digest(seed_cohort)
             or not _valid_digest(freeze.get("source_archive_digest"))
-            or not _valid_digest(freeze.get("source_close_digest"))
+            or (not external_sequence
+                and not _valid_digest(freeze.get("source_close_digest")))
+            or (external_sequence
+                and (freeze.get("source_close_digest") is not None
+                    or freeze.get("source_mode")
+                        != "external_retained_archive"
+                    or not _valid_digest(
+                        freeze.get("external_source_evidence_digest"))))
             or request.get("seed_cohort_digest") != _digest(seed_cohort)
             or freeze.get("protocol_digest") != request.get("protocol_digest")
             or freeze.get("scorer_software_digest")
@@ -3553,7 +3659,8 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
                     if isinstance(task, Mapping)
                     and task.get("input_type") == "sequence_text")
     if sequence_tasks:
-        if schema_version != SEQUENCE_FREEZE_SCHEMA:
+        if schema_version not in {SEQUENCE_FREEZE_SCHEMA,
+                EXTERNAL_SEQUENCE_FREEZE_SCHEMA}:
             raise CycleOraclePacketError(
                 "cycle_oracle_sequence_depth_certificate_unfrozen")
         if (not isinstance(source_archive, Mapping)
@@ -3570,7 +3677,8 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
         if freeze.get("sequence_depth_audit") != sequence_depth_audit:
             raise CycleOraclePacketError(
                 "cycle_oracle_sequence_depth_audit_binding_invalid")
-    elif (schema_version == SEQUENCE_FREEZE_SCHEMA
+    elif (schema_version in {SEQUENCE_FREEZE_SCHEMA,
+                EXTERNAL_SEQUENCE_FREEZE_SCHEMA}
             and freeze.get("sequence_depth_audit") is not None):
         raise CycleOraclePacketError(
             "cycle_oracle_sequence_depth_audit_unexpected")

@@ -2,7 +2,8 @@
 
 Run this once as the provisioned SentientOS custodian after the full archive
 is frozen. The library runners receive the answer-free inventory, never the
-archive containing qualification rows.
+archive containing qualification rows. The output type is selected by the
+task family: Boolean for text tasks and text for typed-sequence tasks.
 """
 from __future__ import annotations
 
@@ -78,7 +79,9 @@ def _check_destination(*, destination: Path) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args(argv)
+    parser.add_argument("--output-type", choices=("boolean", "text"),
+        default="boolean")
+    args = parser.parse_args(argv)
     try:
         if os.geteuid() != pwd.getpwnam(CUSTODIAN).pw_uid:
             raise CycleLibraryCandidateError("cycle_library_custodian_required")
@@ -89,7 +92,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         inventory = build_cycle_library_candidate_inventory(
             archive=archive,
             expected_archive_digest=archive["archive_digest"],
-            input_type="text", output_type="boolean")
+            input_type="text", output_type=args.output_type)
         if not inventory["candidates"]:
             raise CycleLibraryCandidateError(
                 "cycle_library_candidate_inventory_empty")
@@ -100,6 +103,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "procedure_archive_digest": inventory["procedure_archive_digest"],
             "inventory_digest": inventory["inventory_digest"],
             "candidate_count": inventory["candidate_count"],
+            "input_type": "text", "output_type": args.output_type,
             "source_receipts_included": False,
             "answer_values_recorded": False,
             "authority": False,

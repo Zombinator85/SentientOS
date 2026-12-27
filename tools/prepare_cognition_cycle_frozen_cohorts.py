@@ -42,6 +42,8 @@ SOURCE_FREEZE_NAME = "source-cycle-freeze.json"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _KEY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 SOURCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_source_freeze:v1"
+EXTERNAL_SEQUENCE_FREEZE_SCHEMA = (
+    "sentientos.boolean_procedure_cycle_external_sequence_freeze:v1")
 
 
 def _canonical(value: Any) -> bytes:
@@ -86,7 +88,8 @@ def build_source_cycle_freeze_record(*, source_seed_cohort: Mapping[str, Any],
 def build_cycle_freeze_record(*, cohort: Mapping[str, Any],
         seed_cohort: Mapping[str, Any], protocol_digest: str,
         signing_key_id: str, source_archive_digest: str,
-        source_close_digest: str,
+        source_close_digest: str | None,
+        external_source_evidence_digest: str | None = None,
         source_archive: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Bind confirmatory rosters to the immutable, independently sourced archive."""
     from tools.prepare_cognition_cycle_cohort import (
@@ -95,6 +98,7 @@ def build_cycle_freeze_record(*, cohort: Mapping[str, Any],
         audit_sequence_cycle_minimum_depth,
     )
     from tools.score_boolean_procedure_cycle_packets import (
+        EXTERNAL_SEQUENCE_FREEZE_SCHEMA,
         FREEZE_SCHEMA,
         SEQUENCE_FREEZE_SCHEMA,
         current_implementation_file_digests,
@@ -107,8 +111,14 @@ def build_cycle_freeze_record(*, cohort: Mapping[str, Any],
             or _KEY_ID.fullmatch(signing_key_id) is None
             or not isinstance(source_archive_digest, str)
             or not _DIGEST.fullmatch(source_archive_digest)
-            or not isinstance(source_close_digest, str)
-            or not _DIGEST.fullmatch(source_close_digest)):
+            or (external_source_evidence_digest is None
+                and (not isinstance(source_close_digest, str)
+                    or not _DIGEST.fullmatch(source_close_digest)))
+            or (external_source_evidence_digest is not None
+                and (source_close_digest is not None
+                    or not isinstance(external_source_evidence_digest, str)
+                    or not _DIGEST.fullmatch(
+                        external_source_evidence_digest)))):
         raise ValueError("cycle_freeze_input_invalid")
     roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
     sequence_tasks = [task for generation in cohort["generations"]
@@ -132,11 +142,15 @@ def build_cycle_freeze_record(*, cohort: Mapping[str, Any],
             raise ValueError("cycle_sequence_depth_roster_incomplete")
     else:
         sequence_depth_audit = None
+    if external_source_evidence_digest is not None and not sequence_tasks:
+        raise ValueError("cycle_external_source_requires_sequence_tasks")
     audit_cycle_seed_cohort(cohort=seed_cohort)
     files = current_implementation_file_digests()
     semantic = {
-        "schema_version": (SEQUENCE_FREEZE_SCHEMA
-            if sequence_depth_audit is not None else FREEZE_SCHEMA),
+        "schema_version": (EXTERNAL_SEQUENCE_FREEZE_SCHEMA
+            if external_source_evidence_digest is not None else
+            SEQUENCE_FREEZE_SCHEMA if sequence_depth_audit is not None
+            else FREEZE_SCHEMA),
         "cohort_digest": _digest(cohort),
         "seed_cohort_digest": _digest(seed_cohort),
         "source_archive_digest": source_archive_digest,
@@ -147,6 +161,10 @@ def build_cycle_freeze_record(*, cohort: Mapping[str, Any],
         "implementation_file_digests": files,
         "authority": False,
     }
+    if external_source_evidence_digest is not None:
+        semantic["source_mode"] = "external_retained_archive"
+        semantic["external_source_evidence_digest"] = (
+            external_source_evidence_digest)
     if sequence_depth_audit is not None:
         semantic["sequence_depth_audit"] = sequence_depth_audit
     return semantic
@@ -227,14 +245,54 @@ def _verify_source_archive_close(*, oracle_public_key_hex: str,
     return archive, close_receipt["close_digest"]
 
 
-def _audit_confirmatory_nonoverlap(*, source_seed_cohort: Mapping[str, Any],
+def _verify_external_source_archive(*, expected_evidence_digest: str,
+        owner: int, group: int) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
+    """Recheck the saved proof and imported archive inside custodian custody."""
+    from sentientos.experimental_procedural_skill_archive import (
+        load_experimental_procedure_archive,
+    )
+    from tools.cognition_cycle_custodian_action import _verify_external_source
+
+    if (not isinstance(expected_evidence_digest, str)
+            or not _DIGEST.fullmatch(expected_evidence_digest)):
+        raise ValueError("cycle_external_source_evidence_digest_invalid")
+    summary_path = PRIVATE / "external-source-evidence-summary.json"
+    archive_path = PRIVATE / "qualified-source-archive.json"
+    for path in (summary_path, archive_path):
+        try:
+            descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
+                | getattr(os, "O_NOFOLLOW", 0))
+            info = os.fstat(descriptor)
+            os.close(descriptor)
+        except OSError as exc:
+            raise ValueError("cycle_external_source_private_archive_invalid") from exc
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != owner
+                or info.st_gid != group or stat.S_IMODE(info.st_mode) != 0o440
+                or path.resolve(strict=True) != path.absolute()):
+            raise ValueError("cycle_external_source_private_archive_invalid")
+
+    evidence = _verify_external_source()
+    if (evidence.get("evidence_digest") != expected_evidence_digest
+            or evidence.get("production_eligible") is not False
+            or evidence.get("fresh_target_qualification_required") is not True
+            or evidence.get("historical_process_cost_complete") is not False
+            or (summary_path.read_bytes() != _canonical(evidence) + b"\n")):
+        raise ValueError("cycle_external_source_evidence_changed")
+    archive, _ = load_experimental_procedure_archive(archive_path)
+    if archive.get("archive_digest") != evidence.get("archive_digest"):
+        raise ValueError("cycle_external_source_archive_binding_invalid")
+    return archive, evidence
+
+
+def _audit_confirmatory_nonoverlap(*, source_seed_cohort: Mapping[str, Any] | None,
         seed_cohort: Mapping[str, Any], cohort: Mapping[str, Any]) -> dict[str, int]:
     """Reject reused tasks, contexts, or input strings across experiment stages."""
     from tools.prepare_cognition_cycle_cohort import (
         audit_boolean_procedure_cycle_roster,
     )
 
-    audit_cycle_seed_cohort(cohort=source_seed_cohort)
+    if source_seed_cohort is not None:
+        audit_cycle_seed_cohort(cohort=source_seed_cohort)
     audit_cycle_seed_cohort(cohort=seed_cohort)
     audit_boolean_procedure_cycle_roster(cohort=cohort)
 
@@ -257,8 +315,10 @@ def _audit_confirmatory_nonoverlap(*, source_seed_cohort: Mapping[str, Any],
     source = collect(source_seed_cohort)
     strategy_seed = collect(seed_cohort)
     target = collect(cycle=cohort)
-    for left, right in ((source, strategy_seed), (source, target),
-            (strategy_seed, target)):
+    compared = (((source, strategy_seed), (source, target),
+        (strategy_seed, target)) if source_seed_cohort is not None else
+        ((strategy_seed, target),))
+    for left, right in compared:
         if any(left[index] & right[index] for index in range(3)):
             raise ValueError("cycle_confirmatory_stage_overlap")
     return {"source_seed_task_count": len(source[0]),
@@ -329,7 +389,8 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         seed_design_digest: str, protocol_digest: str,
         signing_key_id: str, oracle_public_key_hex: str,
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
-        target_family: str = TEXT_COHORT_FAMILY
+        target_family: str = TEXT_COHORT_FAMILY,
+        external_source_evidence_digest: str | None = None
         ) -> dict[str, Any]:
     """Generate disjoint confirmatory rosters bound to the source archive."""
     if (not isinstance(target_family, str)
@@ -337,11 +398,22 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
             or (target_family == SEQUENCE_COHORT_FAMILY
                 and target_tasks_per_generation != TARGET_TASKS_PER_GENERATION)):
         raise ValueError("cycle_target_family_invalid")
+    if (external_source_evidence_digest is not None
+            and target_family != SEQUENCE_COHORT_FAMILY):
+        raise ValueError("cycle_external_source_requires_sequence_family")
     owner, group = _verify_private_directory()
-    source_seed_cohort = _read_source_seed_cohort(owner=owner, group=group)
-    source_archive, source_close_digest = _verify_source_archive_close(
-        oracle_public_key_hex=oracle_public_key_hex,
-        protocol_digest=protocol_digest, signing_key_id=signing_key_id)
+    if external_source_evidence_digest is None:
+        source_seed_cohort = _read_source_seed_cohort(owner=owner, group=group)
+        source_archive, source_close_digest = _verify_source_archive_close(
+            oracle_public_key_hex=oracle_public_key_hex,
+            protocol_digest=protocol_digest, signing_key_id=signing_key_id)
+        external_source_evidence = None
+    else:
+        source_seed_cohort = None
+        source_archive, external_source_evidence = _verify_external_source_archive(
+            expected_evidence_digest=external_source_evidence_digest,
+            owner=owner, group=group)
+        source_close_digest = None
     source_archive_digest = source_archive["archive_digest"]
     if target_family == TEXT_COHORT_FAMILY:
         cohort, cohort_audit = prepare_cognition_cycle_cohort(
@@ -358,7 +430,9 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
     else:
         raise ValueError("cycle_target_family_invalid")
     seed_cohort, seed_audit = prepare_cycle_seed_cohort(
-        seed_design_digest=seed_design_digest)
+        seed_design_digest=seed_design_digest,
+        target_cohort=(cohort if target_family == SEQUENCE_COHORT_FAMILY
+            else None))
     separation = _audit_confirmatory_nonoverlap(
         source_seed_cohort=source_seed_cohort, seed_cohort=seed_cohort,
         cohort=cohort)
@@ -367,6 +441,9 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         signing_key_id=signing_key_id,
         source_archive_digest=source_archive_digest,
         source_close_digest=source_close_digest,
+        external_source_evidence_digest=(
+            external_source_evidence["evidence_digest"]
+            if external_source_evidence is not None else None),
         source_archive=(source_archive if sequence_audit is not None else None))
     payloads = {
         "cohort.json": (_canonical(cohort), 0o640),
@@ -374,7 +451,7 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         "cycle-freeze.json": (_canonical(freeze), 0o440),
     }
     _publish_bundle(payloads=payloads, owner=owner, group=group)
-    return {
+    result = {
         "cohort_digest": freeze["cohort_digest"],
         "seed_cohort_digest": freeze["seed_cohort_digest"],
         "protocol_digest": protocol_digest,
@@ -398,6 +475,10 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         "answer_values_recorded": False,
         "authority": False,
     }
+    if external_source_evidence is not None:
+        result["external_source_evidence_digest"] = (
+            external_source_evidence["evidence_digest"])
+    return result
 
 
 def prepare_and_freeze_source_cycle_cohort(*, source_design_digest: str,
