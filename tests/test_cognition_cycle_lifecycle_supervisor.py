@@ -1388,11 +1388,12 @@ def test_runtime_records_payload_bound_failure_without_child_output(
         return_code=2, wall_clock_ns=23, cpu_time_ns=17,
         peak_memory_bytes=1024, stdout_digest="sha256:" + "b" * 64,
         stderr_digest="sha256:" + "c" * 64, response={},
-        failure_code="binary_history_freeze_private_directory_invalid")
+        failure_code=("binary_history_overlap_audit_failed:sha256:"
+            + "d" * 64))
 
     with pytest.raises(CognitionCycleLifecycleError,
             match="cycle_supervisor_child_process_failed:"
-                "binary_history_freeze_private_directory_invalid"):
+                "binary_history_overlap_audit_failed:sha256:" + "d" * 64):
         runtime._complete_child_process(role="oracle", arm_condition=None,
             request_name="cycle-score-feedback.json", payload=payload,
             measurement=measurement)
@@ -1401,7 +1402,7 @@ def test_runtime_records_payload_bound_failure_without_child_output(
     assert len(records) == 1
     record = json.loads(records[0].read_text(encoding="utf-8"))
     assert record["failure_code"] == (
-        "binary_history_freeze_private_directory_invalid")
+        "binary_history_overlap_audit_failed:sha256:" + "d" * 64)
     assert record["stdout_digest"] == "sha256:" + "b" * 64
     assert record["stderr_digest"] == "sha256:" + "c" * 64
     assert "stdout" not in record and "stderr" not in record
@@ -1409,7 +1410,8 @@ def test_runtime_records_payload_bound_failure_without_child_output(
 
     with pytest.raises(CognitionCycleLifecycleError,
             match="cycle_supervisor_child_process_failure_receipt_present:"
-                "binary_history_freeze_private_directory_invalid:sha256:"):
+                "binary_history_overlap_audit_failed:sha256:"
+                + "d" * 64 + ":sha256:"):
         runtime._raise_for_prior_process_failure(role="oracle",
             arm_condition=None, request_name="cycle-score-feedback.json",
             payload=payload)
