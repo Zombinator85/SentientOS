@@ -757,6 +757,12 @@ class CycleLifecycleRuntime:
             owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
             mode=0o640)
 
+    def load_private_freeze(self) -> dict[str, Any]:
+        """Load the custodian freeze inside the trusted supervisor process."""
+        return self._read_json(path=PRIVATE / "cycle-freeze.json",
+            owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
+            mode=0o440)
+
     def load_binary_history_bundle(self, *, bundle_name: str =
             "binary-history-baseline-bundle.json") -> dict[str, Any]:
         """Load the sealed binary baseline only inside the trusted supervisor."""
@@ -2346,7 +2352,9 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
         strategy_revisions: Mapping[str, str], protocol_digest: str,
         scorer_software_digest: str, signing_key_id: str,
         oracle_public_key: bytes, oracle_public_key_hex: str,
-        request_prefix: str) -> tuple[Mapping[str, Any],
+        request_prefix: str,
+        sequence_minimum_depth_certificates: Mapping[str, Mapping[str, Any]]
+            | None = None) -> tuple[Mapping[str, Any],
             dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
     """Acquire all matched arms/tasks and close one target generation."""
     from tools.prepare_cognition_cycle_cohort import (
@@ -2358,7 +2366,9 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
     )
 
     try:
-        audit_boolean_procedure_cycle_roster(cohort=cohort)
+        audit_boolean_procedure_cycle_roster(cohort=cohort,
+            sequence_minimum_depth_certificates=(
+                sequence_minimum_depth_certificates))
         audit_cycle_seed_cohort(cohort=seed_cohort)
     except ValueError as exc:
         raise CognitionCycleLifecycleError(
@@ -2933,6 +2943,28 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         process_measurements=[confirmatory_cost] if confirmatory_cost is not None
             else [])
 
+    sequence_depth_certificates = None
+    if target_family == SEQUENCE_COHORT_FAMILY:
+        try:
+            freeze = runtime.load_private_freeze()
+            depth_audit = freeze["sequence_depth_audit"]
+            if (freeze.get("cohort_digest") != cohort_digest
+                    or freeze.get("seed_cohort_digest") != seed_digest
+                    or freeze.get("protocol_digest") != protocol
+                    or depth_audit.get("audit_digest")
+                        != confirmatory_summary.get(
+                            "sequence_depth_audit_digest")
+                    or depth_audit.get("cohort_digest") != cohort_digest
+                    or depth_audit.get("generation_depth_verified") is not True
+                    or depth_audit.get("answer_values_recorded") is not False):
+                raise ValueError("cycle_supervisor_sequence_freeze_invalid")
+            sequence_depth_certificates = {
+                row["task_digest"]: row["certificate"]
+                for row in depth_audit["task_certificates"]}
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_sequence_freeze_invalid") from exc
+
     seed_close, seed_task_results, seed_costs = acquire_seed_roster(
         runtime=runtime, roster=seed_cohort, cohort_digest=cohort_digest,
         seed_cohort_digest=seed_digest, protocol_digest=protocol,
@@ -2950,6 +2982,8 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     for generation_index in range(3):
         close_packet, task_results, generation_costs = acquire_target_generation(
             runtime=runtime, cohort=cohort, seed_cohort=seed_cohort,
+            sequence_minimum_depth_certificates=(
+                sequence_depth_certificates),
             generation_index=generation_index, seed_close_receipt=seed_close,
             generation_close_results=close_results,
             procedure_archive_digest=archive_summary["archive_digest"],

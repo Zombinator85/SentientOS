@@ -663,7 +663,6 @@ def audit_sequence_cycle_minimum_depth(*, cohort: Mapping[str, Any],
     qualification outcomes only; held-out labels are never evaluated.
     """
     try:
-        audit_boolean_procedure_cycle_roster(cohort=cohort)
         first_task = cohort["generations"][0]["tasks_by_condition"][
             cohort["conditions"][0]][0]
         if first_task.get("task_family_id") != SEQUENCE_COHORT_FAMILY:
@@ -967,12 +966,16 @@ def _prepare_sequence_cycle_seed_cohort(*, seed_design_digest: str,
                 "boolean_cycle_sequence_seed_target_profiles_invalid")
         profile = cycle_task_profile_digest(task=target)
         operations = target["program"]
-        if (len(operations) != 2
+        if (cycle_scorer._recursive_program_cost(operations) != 2
+                or len(operations) != 2
                 or operations[0].get("op") != "sequence_join_whitespace"
                 or operations[1].get("op") not in {
                     "text_contains_literal", "text_starts_with_literal"}):
-            raise BooleanProcedureScoreError(
-                "boolean_cycle_sequence_seed_target_profile_unsupported")
+            # Bootstrap strategy evidence is intentionally bound to the two
+            # depth-two query profiles. A balanced target generation also
+            # contains deeper tasks, which are acquired and scored normally
+            # but do not define the initial seed profiles.
+            continue
         variant = (0 if operations[1]["op"] == "text_contains_literal" else 1)
         if profile in target_profiles:
             raise BooleanProcedureScoreError(

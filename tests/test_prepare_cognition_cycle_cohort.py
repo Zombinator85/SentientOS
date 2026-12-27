@@ -21,12 +21,18 @@ from tools.boolean_procedure_cycle_library import (
     build_cycle_library_candidate_inventory,
 )
 from tools.prepare_cognition_cycle_cohort import (
+    audit_sequence_cycle_minimum_depth,
     audit_sequence_task_prefreeze_identifiability,
     bind_sequence_task_to_verified_procedure_archive,
     cycle_task_profile_digest,
+    prepare_cycle_seed_cohort,
     prepare_sequence_cycle_cohort,
     prepare_cognition_cycle_cohort,
     verify_cohort_matches_design,
+)
+from tools.prepare_cognition_cycle_frozen_cohorts import (
+    _audit_confirmatory_nonoverlap,
+    build_cycle_freeze_record,
 )
 from tools.score_boolean_procedure_cycle_independent import (
     BooleanProcedureScoreError,
@@ -345,6 +351,32 @@ def test_sequence_cohort_preparation_builds_three_recursive_cost_generations(
         target_tasks_per_generation=6)
     assert balanced_cohort["target_tasks_per_generation"] == 6
     assert balanced_audit["roster_audit"]["unique_task_count"] == 18
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_roster_difficulty_not_increasing"):
+        cycle_scorer.audit_boolean_procedure_cycle_roster(
+            cohort=balanced_cohort)
+    frozen_depth_audit = audit_sequence_cycle_minimum_depth(
+        cohort=balanced_cohort, source_archive=balanced_archive)
+    assert frozen_depth_audit["generation_depth_verified"] is True
+    assert len(frozen_depth_audit["task_certificates"]) == 18
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "f" * 64,
+        target_cohort=balanced_cohort)
+    certificate_map = {row["task_digest"]: row["certificate"]
+        for row in frozen_depth_audit["task_certificates"]}
+    separation = _audit_confirmatory_nonoverlap(source_seed_cohort=None,
+        seed_cohort=seed_cohort, cohort=balanced_cohort,
+        sequence_minimum_depth_certificates=certificate_map)
+    assert separation["cross_stage_task_overlap_count"] == 0
+    freeze = build_cycle_freeze_record(cohort=balanced_cohort,
+        seed_cohort=seed_cohort,
+        protocol_digest="sha256:" + "1" * 64,
+        signing_key_id="cycle-oracle-test",
+        source_archive_digest=balanced_archive["archive_digest"],
+        source_close_digest=None,
+        external_source_evidence_digest="sha256:" + "2" * 64,
+        source_archive=balanced_archive)
+    assert freeze["sequence_depth_audit"]["generation_depth_verified"] is True
     for generation in balanced_cohort["generations"]:
         tasks = generation["tasks_by_condition"][CYCLE_CONDITIONS[0]]
         assert len(tasks) == 6
