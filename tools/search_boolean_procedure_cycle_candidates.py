@@ -17,7 +17,7 @@ ACQUISITION_SCHEMA = "sentientos.boolean_procedure_acquisition_examples:v1"
 PROGRAM_RESPONSE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_program_response:v1")
 SEARCH_SCHEMA = "sentientos.boolean_procedure_candidate_search:v1"
-SEARCH_GRAMMAR = "sentientos.boolean_procedure_candidate_search:after-token-parity-v1"
+SEARCH_GRAMMAR = "sentientos.boolean_procedure_candidate_search:after-token-modulo-v2"
 SEQUENCE_SEARCH_GRAMMAR = (
     "sentientos.boolean_procedure_candidate_search:typed-sequence-v1")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -224,6 +224,10 @@ def _predicates(words: Sequence[str]) -> Iterable[dict[str, Any]]:
         yield {"op": "text_contains_literal", "value": word}
         yield {"op": "text_starts_with_literal", "value": word}
         yield {"op": "text_ends_with_literal", "value": word}
+    for modulus in range(2, 17):
+        for residue in range(modulus):
+            yield {"op": "text_length_modulo", "modulus": modulus,
+                "residue": residue}
 
 
 def _conditional_rewrites(words: Sequence[str]
@@ -244,7 +248,7 @@ def _conditional_rewrites(words: Sequence[str]
 def _candidate_programs(words: Sequence[str],
         strategy_order: Sequence[str]) -> Iterable[tuple[str, list[dict[str, Any]]]]:
     predicates = tuple(_predicates(words))
-    parity_predicates = tuple(predicate for predicate in predicates
+    length_predicates = tuple(predicate for predicate in predicates
         if predicate["op"] == "text_length_parity")
     rewrites = tuple(_conditional_rewrites(words))
     for strategy_id in strategy_order:
@@ -253,12 +257,12 @@ def _candidate_programs(words: Sequence[str],
                 yield strategy_id, [predicate]
         elif strategy_id == "single_conditional_rewrite":
             for rewrite in rewrites:
-                for predicate in parity_predicates:
+                for predicate in length_predicates:
                     yield strategy_id, [rewrite, predicate]
         elif strategy_id == "double_conditional_rewrite":
             for first in rewrites:
                 for second in rewrites:
-                    for predicate in parity_predicates:
+                    for predicate in length_predicates:
                         yield strategy_id, [first, second, predicate]
 
 
@@ -391,6 +395,8 @@ def _apply(value: Any, operation: Mapping[str, Any]) -> Any:
         return "".join(parts)
     if name == "text_length_parity":
         return len(value) % 2 == operation["parity"]
+    if name == "text_length_modulo":
+        return len(value) % operation["modulus"] == operation["residue"]
     if name == "text_contains_literal":
         return operation["value"] in value
     if name == "text_starts_with_literal":

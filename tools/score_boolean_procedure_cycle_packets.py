@@ -117,6 +117,7 @@ _IMPLEMENTATION_FILES = tuple(dict.fromkeys((*_SCORER_FILES,
     "tools/run_boolean_procedure_cycle_acquisition.py",
     "tools/run_binary_policy_history_acquisition.py",
     "tools/binary_policy_history_lifecycle.py",
+    "tools/audit_binary_policy_history_roster_overlap.py",
     "tools/prepare_binary_policy_history_baseline.py",
     "tools/search_boolean_procedure_cycle_candidates.py",
     "tools/boolean_procedure_cycle_library.py",
@@ -183,6 +184,51 @@ def current_scorer_software_digest() -> str:
 
 def _valid_digest(value: Any) -> bool:
     return isinstance(value, str) and _DIGEST.fullmatch(value) is not None
+
+
+def _valid_binary_history_overlap_audit(value: Any) -> bool:
+    required_strata = {"target_vs_preserved", "source_vs_preserved",
+        "target_vs_source", "target_program_pairs",
+        "related_source_families"}
+    if (not isinstance(value, Mapping)
+            or value.get("schema_version") !=
+                "sentientos.binary_policy_history_roster_overlap_audit:v1"
+            or value.get("answer_values_accessed") is not False
+            or value.get("probe_rows_accessed") is not False
+            or value.get("authority") is not False
+            or value.get("fresh_target_program_count") != 18
+            or value.get("fresh_source_program_count") != 14
+            or type(value.get("preserved_bundle_count")) is not int
+            or value["preserved_bundle_count"] < 4
+            or not isinstance(value.get("preserved_bundle_digests"), list)
+            or len(value["preserved_bundle_digests"])
+                != value["preserved_bundle_count"]
+            or len(set(value["preserved_bundle_digests"]))
+                != value["preserved_bundle_count"]
+            or any(not _valid_digest(digest)
+                for digest in value["preserved_bundle_digests"])
+            or type(value.get("same_input_type_pair_count")) is not int
+            or value["same_input_type_pair_count"] <= 0
+            or value.get("exact_program_match_count") != 0
+            or value.get("not_semantically_distinguished_count") != 0
+            or not isinstance(value.get("comparisons_by_stratum"), Mapping)
+            or set(value["comparisons_by_stratum"]) != required_strata
+            or value.get("audit_digest") != _digest({key: item
+                for key, item in value.items() if key != "audit_digest"})):
+        return False
+    strata = value["comparisons_by_stratum"]
+    if (any(not isinstance(row, Mapping)
+            or type(row.get("same_input_type_pair_count")) is not int
+            or row["same_input_type_pair_count"] < 0
+            or row.get("exact_program_match_count") != 0
+            or row.get("not_semantically_distinguished_count") != 0
+            or not _valid_digest(row.get("comparison_digest"))
+            for row in strata.values())
+            or sum(row["same_input_type_pair_count"]
+                for row in strata.values())
+                != value["same_input_type_pair_count"]):
+        return False
+    return True
 
 
 def _find_task(*, cohort: Mapping[str, Any], generation_index: int,
@@ -2002,17 +2048,22 @@ def _process_binary_history_policy_selection(*, request: Mapping[str, Any],
         bundle["candidate_archive"])
     freeze_fields = {"schema_version", "protocol_digest", "signing_key_id",
         "target_cohort_digest", "target_audit_digest", "source_roster_digest",
-        "source_audit_digest", "candidate_archive_digest",
+        "source_audit_digest", "preserved_bundle_overlap_audit_digest",
+        "preserved_bundle_overlap_audit", "candidate_archive_digest",
         "candidate_archive_file_digest", "implementation_file_digests",
         "scorer_software_digest", "target_task_count", "source_task_count",
         "answer_values_recorded", "authority", "freeze_digest"}
     if (not isinstance(freeze, Mapping)
             or set(freeze) != freeze_fields
             or freeze.get("schema_version") !=
-                "sentientos.binary_policy_history_baseline_freeze:v1"
+                "sentientos.binary_policy_history_baseline_freeze:v2"
             or freeze.get("freeze_digest") != request["freeze_digest"]
             or freeze.get("answer_values_recorded") is not False
             or freeze.get("authority") is not False
+            or not _valid_binary_history_overlap_audit(
+                freeze.get("preserved_bundle_overlap_audit"))
+            or freeze.get("preserved_bundle_overlap_audit_digest")
+                != freeze["preserved_bundle_overlap_audit"]["audit_digest"]
             or freeze.get("signing_key_id") != signing_key_id
             or freeze.get("implementation_file_digests")
                 != current_implementation_file_digests()
@@ -2170,7 +2221,8 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
     freeze = bundle["freeze"]
     freeze_fields = {"schema_version", "protocol_digest", "signing_key_id",
         "target_cohort_digest", "target_audit_digest", "source_roster_digest",
-        "source_audit_digest", "candidate_archive_digest",
+        "source_audit_digest", "preserved_bundle_overlap_audit_digest",
+        "preserved_bundle_overlap_audit", "candidate_archive_digest",
         "candidate_archive_file_digest", "implementation_file_digests",
         "scorer_software_digest", "target_task_count", "source_task_count",
         "answer_values_recorded", "authority", "freeze_digest"}
@@ -2179,10 +2231,14 @@ def _process_binary_history_feedback(*, request: Mapping[str, Any],
     archive = bundle["candidate_archive"]
     if (not isinstance(freeze, Mapping) or set(freeze) != freeze_fields
             or freeze.get("schema_version")
-                != "sentientos.binary_policy_history_baseline_freeze:v1"
+                != "sentientos.binary_policy_history_baseline_freeze:v2"
             or freeze.get("freeze_digest") != request["freeze_digest"]
             or freeze.get("answer_values_recorded") is not False
             or freeze.get("authority") is not False
+            or not _valid_binary_history_overlap_audit(
+                freeze.get("preserved_bundle_overlap_audit"))
+            or freeze.get("preserved_bundle_overlap_audit_digest")
+                != freeze["preserved_bundle_overlap_audit"]["audit_digest"]
             or freeze.get("signing_key_id") != signing_key_id
             or not isinstance(target, Mapping) or not isinstance(source, Mapping)
             or not isinstance(archive, Mapping)
@@ -2394,17 +2450,22 @@ def _process_binary_source_close(*, request: Mapping[str, Any],
         bundle["candidate_archive"])
     freeze_fields = {"schema_version", "protocol_digest", "signing_key_id",
         "target_cohort_digest", "target_audit_digest", "source_roster_digest",
-        "source_audit_digest", "candidate_archive_digest",
+        "source_audit_digest", "preserved_bundle_overlap_audit_digest",
+        "preserved_bundle_overlap_audit", "candidate_archive_digest",
         "candidate_archive_file_digest", "implementation_file_digests",
         "scorer_software_digest", "target_task_count", "source_task_count",
         "answer_values_recorded", "authority", "freeze_digest"}
     if (not isinstance(freeze, Mapping) or set(freeze) != freeze_fields
             or freeze.get("schema_version") !=
-                "sentientos.binary_policy_history_baseline_freeze:v1"
+                "sentientos.binary_policy_history_baseline_freeze:v2"
             or freeze.get("freeze_digest") != request["freeze_digest"]
             or freeze.get("signing_key_id") != signing_key_id
             or freeze.get("answer_values_recorded") is not False
             or freeze.get("authority") is not False
+            or not _valid_binary_history_overlap_audit(
+                freeze.get("preserved_bundle_overlap_audit"))
+            or freeze.get("preserved_bundle_overlap_audit_digest")
+                != freeze["preserved_bundle_overlap_audit"]["audit_digest"]
             or not isinstance(target, Mapping)
             or not isinstance(source, Mapping)
             or not isinstance(archive, Mapping)
@@ -2835,16 +2896,21 @@ def _process_binary_generation_close(*, request: Mapping[str, Any],
         bundle["candidate_archive"])
     freeze_fields = {"schema_version", "protocol_digest", "signing_key_id",
         "target_cohort_digest", "target_audit_digest", "source_roster_digest",
-        "source_audit_digest", "candidate_archive_digest",
+        "source_audit_digest", "preserved_bundle_overlap_audit_digest",
+        "preserved_bundle_overlap_audit", "candidate_archive_digest",
         "candidate_archive_file_digest", "implementation_file_digests",
         "scorer_software_digest", "target_task_count", "source_task_count",
         "answer_values_recorded", "authority", "freeze_digest"}
     if (not isinstance(freeze, Mapping) or set(freeze) != freeze_fields
             or freeze.get("schema_version") !=
-                "sentientos.binary_policy_history_baseline_freeze:v1"
+                "sentientos.binary_policy_history_baseline_freeze:v2"
             or freeze.get("freeze_digest") != request["freeze_digest"]
             or freeze.get("answer_values_recorded") is not False
             or freeze.get("authority") is not False
+            or not _valid_binary_history_overlap_audit(
+                freeze.get("preserved_bundle_overlap_audit"))
+            or freeze.get("preserved_bundle_overlap_audit_digest")
+                != freeze["preserved_bundle_overlap_audit"]["audit_digest"]
             or freeze.get("signing_key_id") != signing_key_id
             or not isinstance(target, Mapping) or not isinstance(source, Mapping)
             or not isinstance(archive, Mapping)

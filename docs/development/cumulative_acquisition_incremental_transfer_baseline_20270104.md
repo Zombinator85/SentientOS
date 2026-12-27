@@ -1,9 +1,10 @@
 # Cumulative acquisition: incremental transfer baseline
 
-**Status:** CPU-only protocol draft, not frozen or run. It supersedes the
-earlier four-arm binary-policy proposal only for the first confirmatory
-baseline. It does not replace the broader cognition goal or establish
-developmental improvement.
+**Status:** The first fresh-family, four-arm CPU cohort is frozen and its
+three generations have independent close scores. Child-process cost receipts
+have been reloaded and audited; coordinator-inclusive lifecycle costs remain
+incomplete. This small pilot does not establish persistent developmental
+improvement or complete the broader cognition goal.
 
 ## Why the next comparison changes
 
@@ -24,35 +25,122 @@ consolidation until the baseline is reliable. This keeps the first experiment
 focused on cumulative learning, the most direct unresolved result.
 
 Prior evidence remains distinct: #4023 is one three-generation strategy
-history pilot; the saved binary-policy v2 pilot is exploratory, showed lower
-target-stage label and candidate-evaluation counts for relevant history, but
-did not establish lower lifecycle cost or isolate the contribution of later
-target outcomes. Neither cohort or roster may be reused.
+history pilot. The saved binary-policy v2 CPU pilot is also exploratory, not a
+fresh-family confirmatory result. Its independent closes qualified all six
+tasks in every arm and generation. Each arm had the same target feedback-label
+and candidate-example-evaluation totals within a generation (18 and 924 in
+generation 0, 18 and 1,140 in generation 1, and 17 and 1,342 in generation
+2). Cumulative history selected `first_discriminating_split:v1` in generation
+1 while static history stayed with `maximum_entropy:v1`; cumulative returned
+to maximum entropy in generation 2. Thus earlier outcomes changed one
+selection, but this pilot showed no target feedback or candidate-evaluation
+advantage over static history and no persistent change. A post-hoc audit
+reloaded and verified all 640 child process-cost receipts and bound the three
+close packets. Coordinator-inclusive lifecycle cost was not preserved because
+the original orchestration stopped at the cost-reducer binding error. Neither
+this cohort nor its roster may be reused.
 
-## Fresh-family overlap blocker
+## Fresh-family and custody gates
 
-The currently implemented v2 generator cannot satisfy the strict semantic
-overlap gate below. A root-only, answer-free metadata audit found four
-preserved v1 bundles. All four declare the same target families
-(`baseline-target-contains-v1`, `baseline-target-starts-v1`, and
-`baseline-target-ends-v1`) and the same source families
-(`baseline-source-character-parity-v1`,
-`baseline-source-first-token-literal-v1`, and
-`baseline-source-last-token-literal-v1`) as the current generator. Two prior
-freezes have only partial source and generation-0 no-history process receipts;
-one has the completed pilot documented in the private evidence journal; one
-has no child process-cost receipts. None is a fresh confirmatory roster.
+The preserved inventory now contains five bundles. The first v3 in-memory
+proposal used target moduli 3, 4, and 5, relevant-source moduli 6 and 7, and a
+sequence-length-parity negative control. Its answer-free overlap audit found
+six exact target-program matches and 54 exact source-program matches against
+preserved bundles. It found no semantically indistinguishable nonidentical
+pairs. The exact-match gate correctly rejected that proposal; none of those
+throwaway task values was frozen or executed.
 
-Changing task nonces, literal values, recurrence contexts, or probe inputs can
-remove exact overlap, but cannot make these repeated predicate families
-semantically new. Do not freeze or execute another cohort from this generator
-while the protocol requires zero semantic overlap with prior binary-policy
-families. The next baseline revision must define target and source families
-outside the preserved family set, bind a minimum-depth certificate for the
-new exact grammar, and perform the answer-free exact and semantic overlap
-audit before freeze. Preserve the old bundles and their evidence. This block
-does not claim that prior costs or outcomes should be discarded, and it does
-not establish cumulative learning.
+The current v3 proposal uses target moduli 8, 9, and 10, relevant-source
+moduli 11 and 12, and a sequence-contains-literal negative control with a
+distinct marker per task. Its in-memory sample audit compared 18 target and 14
+source programs against all five preserved bundles and across the fresh
+roster: 3,439 same-input-type comparisons, zero exact matches, and zero
+undistinguished pairs. The custodian then froze a separately generated exact
+roster with that same audit bound into its freeze. The independent scorer
+closed all three generations. The sample audit did not substitute for the
+frozen-roster audit.
+
+A root-only, answer-free metadata inventory confirmed four preserved v1
+bundles, each with 18 target tasks and 14 source tasks; the later v2 bundle
+brings the preserved inventory to five. The four v1 bundles bind the same
+three target family IDs and terminal operations (`text_contains_literal`,
+`text_starts_with_literal`, and `text_ends_with_literal`), and the same three
+source family IDs and terminal operations (`text_length_parity`,
+`sequence_first_contains_literal`, and `sequence_last_contains_literal`).
+Primitive-family witness checks alone did not catch the exact modulo-program
+reuse; only the pairwise program audit did. The exact audit is now part of the
+frozen v3 receipt.
+
+A prior throwaway pairwise screen is superseded by the overlap failure and
+corrected sample above. The custodian freeze path audits the exact generated
+target and source rosters against every sealed prior bundle before writing a
+freeze, and binds a digest-only audit receipt into the freeze. The independent
+scorer checks that receipt and the pinned audit implementation. The current
+sample result does not stand in for the audit bound to an eventual freeze.
+
+### Candidate family and generator status
+
+CPU implementation now includes `text_length_modulo` in the typed procedure
+runtime, independent scorer, and model-free proposal search. The v3 cohort
+generator makes 18 target tasks balanced over depths 1, 2, and 3. Its pinned
+grammar has all residues for each generation modulus and two ordered cohort
+rewrites: symbol 0 to symbol 2, then symbol 1 to symbol 3. The independent
+minimum-depth certificate exhaustively checks the matching finite grammar
+against acquisition and qualification labels only, and fails closed at its
+candidate bound. The fixed archive contains the corresponding target
+programs, two related source families at moduli 11 and 12, and a
+sequence-contains-literal negative control. Its in-memory builder produced 14 disjoint source tasks in
+three repeat checks. These are generator and fixture checks, not a frozen
+cohort, independent score, acquisition-cost result, or learning result.
+
+The v3 generator certified two target tasks at each minimum depth 1, 2, and 3
+per generation. The frozen cohort passed its exact-roster overlap audit and
+all three independently scored generation closes. Child-process costs were
+reconciled after the orchestration's outer reducer stopped on close-result
+binding. Coordinator-inclusive lifecycle cost remains unavailable, so the
+complete cost gate is not yet satisfied.
+
+### First v3 pilot result
+
+All four arms qualified 6/6 tasks and scored 18/18 held-out examples in every
+generation. The cumulative and static relevant-history arms tied in
+generation 0. In generation 1, cumulative history selected
+`first_discriminating_split:v1` while static history kept
+`maximum_entropy:v1`; cumulative used 12 feedback labels and 2,136
+candidate-example evaluations versus static's 17 labels and 2,206
+evaluations. Generation 2 returned to maximum entropy in the cumulative arm
+and tied static at 18 labels and 2,436 candidate-example evaluations.
+
+Receipt-bound target child-process cost, including selection and acquisition
+calls, was:
+
+| Generation | No history wall / CPU s | Static relevant wall / CPU s | Cumulative relevant wall / CPU s | Irrelevant wall / CPU s |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 11.53 / 5.01 | 15.67 / 7.89 | 15.63 / 7.91 | 15.82 / 8.14 |
+| 1 | 11.37 / 4.98 | 15.94 / 8.34 | 12.26 / 6.36 | 15.47 / 7.83 |
+| 2 | 11.10 / 4.96 | 16.51 / 8.32 | 16.78 / 8.87 | 16.67 / 8.65 |
+
+Across the three generations, cumulative history used 47 feedback labels and
+6,562 candidate-example evaluations versus static history's 52 labels and
+6,632 evaluations. Its summed target child-process wall time was 44.66 s
+versus 48.12 s; summed child CPU time was 23.14 s versus 24.55 s. These are
+pilot observations, with six paired tasks per generation. The generation-1
+cost reduction is matched by qualification and held-out accuracy, but did not
+persist into generation 2. It is an initial cumulative-acquisition signal,
+not evidence of durable learning or a general efficiency gain.
+
+Shared child-process costs were setup 17.97 s wall / 17.88 s CPU; maximum-
+entropy source acquisition 11.35 / 4.96; first-discriminating-split source
+acquisition 10.95 / 4.80; source close 0.47 / 0.26; and generation closes
+2.17 / 2.00, 2.07 / 1.86, and 2.22 / 2.05 for generations 0, 1, and 2.
+Across all scopes, the post-hoc reducer verified 622 unique child receipts,
+complete task coverage, and all signed close-result bindings. Coordinator
+measurements were not returned by the original orchestration, so these sums
+are not end-to-end lifecycle times.
+
+The next experiment should replicate the generation-1 contrast on fresh
+families under the corrected cost reducer pinned before freeze, with
+coordinator-inclusive costs preserved. Do not reuse this cohort.
 
 ## Question and estimands
 
@@ -80,9 +168,13 @@ passes the selector's verified policy ID unchanged to the existing binary
 query executor. It derives the history archive binding from the candidate
 digest set and checks it against the executor receipt, then binds selection
 and query digests and work counters. It does not run feedback, qualify
-candidates, persist procedures, or score held-out inputs; an end-to-end runner
-and OS-isolated custody preflight are still required before a cohort can be
-frozen.
+candidates, persist procedures, or score held-out inputs. The separate trusted
+driver and lifecycle supervisor compose those operations with the isolated
+runner and oracle. That orchestration has CPU fixture coverage. The
+disposable OS preflight passed, the exact frozen roster passed the answer-free
+preserved-bundle overlap screen, and all three generations were independently
+closed and scored. The post-hoc child-cost audit passed; the coordinator cost
+gate remains incomplete.
 
 | Arm | History visible at each target attempt |
 | --- | --- |
@@ -209,53 +301,53 @@ add only the narrow adapter and focused tests required to close that concrete
 gap. Preserve the frozen prior cohorts; do not adapt their protocol or rerun
 them.
 
-The public four-arm scorer now has an oracle-side, signed per-generation
-close operation. It records qualification for every arm and task before
-held-out scoring, retains abstentions and failed qualifications in the signed
-result, and scores held-out inputs only for qualified candidates. The close
-emits no answer values. It does not yet validate selector, feedback-ledger, or
-complete-cost receipts. It is a scoring barrier primitive, not an executable
-acquisition runner; those bindings remain required before freezing or running
-the confirmatory cohort. The semantic family contract and in-memory cohort
-generator also do not freeze or execute a cohort.
+The public four-arm scorer has an oracle-side, signed per-generation close
+operation. It records qualification for every arm and task before held-out
+scoring, retains abstentions and failed qualifications in the signed result,
+and scores held-out inputs only for qualified candidates. The close emits no
+answer values. The lifecycle supervisor separately verifies selector replay,
+feedback receipts, and the runner packets before invoking this close. Its
+process-cost reducer reloads and verifies child receipts. It extracts the
+terminal acquisition-receipt digest and feedback-label count from the
+runner-owned response packet after checking its owner, mode, name, and digest,
+then checks the task cost rows
+and requires exactly that many paired runner and oracle feedback receipts.
+The reducer also reloads each oracle result packet by its exact saved name,
+verifies the outer response-file digest and the packet's internal digest, and
+binds that packet to the corresponding signed source/generation close result.
+Focused regressions reject missing feedback pairs, caller-supplied count
+changes, and close-result digest mismatches. The oracle close operation's local
+complete-process-cost flag remains false; the outer lifecycle now combines
+verified child receipts with separately measured supervisor CPU and elapsed
+time for setup/acquisition and receipt reduction. It marks the full gate true
+only when both child-receipt coverage and coordinator measurements are
+present, including a coordinator resident-memory high-water measurement in
+WSL/Linux. A platform without that measurement leaves the gate false and
+reports memory as unknown, not zero. The first real v3 lifecycle's child costs
+were independently reloaded and verified after the orchestration stopped at a
+close-binding mismatch. Its coordinator measurements were not returned, so
+the full cost flag remains false. Both response-pointer corrections must be
+included in the implementation pin for the next fresh cohort.
 
 The four-arm baseline has dedicated `baseline-*` WSL runner identities and
 state directories. The existing seven-arm cycle identities are not reused,
-so prior or concurrent cycle state cannot leak into this protocol. After
-provisioning, run
-`python3 tools/preflight_cognition_cycle_os_boundary.py --four-arm-baseline`
-inside WSL as root. This uses disposable sentinels; it does not preflight a
-real cohort or prove that a cohort has been generated or frozen. The baseline
-remains blocked until this OS preflight, overlap audit, and the remaining
-scorer and generation-close gates pass.
+so prior or concurrent cycle state cannot leak into this protocol. The
+disposable four-arm OS boundary preflight has now passed against the current
+WSL identities. It verified each runner's own-input access, denial of private
+and other-arm data, oracle-only score access, runner memory/environment
+isolation, network isolation, restart continuity, and sentinel removal. The
+preflight ran before the current freeze; repeat it after identity or
+permission changes and before any new freeze.
 
-The in-memory cohort generator now samples one four-literal symbol table for
-the whole cohort and uses task-specific neutral input salts to preserve
-cross-task input disjointness without changing predicate behavior. The
-custodian-side candidate-library builder enumerates the declared one-, two-,
-and three-operation target templates over that table for all three terminal
-predicate families. It also includes candidate templates for proposed source
-families: first-token and last-token literal search over `sequence_text`
-inputs, plus text-length parity over `text` inputs as the unrelated control.
-The sequence operations are represented directly in the supported typed
-grammar; they do not depend on the scorer accepting a text-splitting opcode.
-The source relationship is a
-design hypothesis, not a transfer result. The 982-candidate archive binds its
-digest into the target cohort audit and verifies that every target program is
-represented. A custodian-side in-memory builder now produces the proposed
-four related (two first-token and two last-token) plus ten parity-control
-source tasks, with acquisition, qualification, and held-out inputs. It checks
-input disjointness from the generated target cohort, verifies every source
-program against the same 982-candidate set, and returns an answer-free audit
-binding both the full private source-roster digest and its source
-program-manifest digest. The audit binds the planned paired task counts per
-query policy: four relevant and ten negative-control tasks each. CPU tests
-execute each proposed source procedure on its inputs and confirm both Boolean
-outcomes are represented. This is generator validation, not an overlap audit
-against prior cohorts or a frozen source roster. No acquisition attempts or
-transfer results exist from this roster. The archive omits task rosters, probe
-inputs, expected outputs, and custody nonces. The acquisition runner and
-signed generation-close archive binding are also still missing.
+The v3 in-memory candidate archive binds all target and source task programs
+to a fixed digest. The source builder uses two relevant text-length-modulo
+families and a sequence-contains-literal negative control, with acquisition,
+qualification, and held-out probes. It checks cross-source and target input
+disjointness and verifies that every source program appears in the archive.
+The archive omits task rosters, probe inputs, expected outputs, and custody
+nonces. The frozen v3 roster passed the exact overlap gate and its independent
+generation closes passed. The next fresh-family run must pin the corrected
+cost reducer before freeze and preserve coordinator measurements.
 
 ## Cost accounting and analysis
 
@@ -290,7 +382,7 @@ Interpretation rules:
   not establish model-weight learning, autonomous objective discovery,
   broad cognition, or goal completion.
 
-No GPU, CUDA, or model inference is part of this protocol. The protocol is
-not frozen or executable until the implementation pins, custody preflight,
-answer-free overlap audit, scorer proof, and independent generation-close
-path all pass.
+No GPU, CUDA, or model inference was used. The exact v3 roster and generation
+closes passed their gates. Coordinator-inclusive lifecycle-cost attestation
+remains incomplete, and the pilot's one-generation cost signal needs
+replication on new families before it can support a broader learning claim.

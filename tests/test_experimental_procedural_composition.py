@@ -73,6 +73,19 @@ def test_direct_program_candidate_is_digest_bound_and_executable() -> None:
         execute_experimental_candidate(tampered, "az")
 
 
+def test_text_length_modulo_candidate_is_typed_and_executable() -> None:
+    candidate = build_experimental_program_candidate(
+        candidate_id="length-modulo-three-residue-one",
+        task_family_id="length-modulo-fixture",
+        input_type="text", output_type="boolean",
+        program=[{"op": "text_length_modulo", "modulus": 3,
+            "residue": 1}],
+        recurrence_context_id="ctx_" + "b" * 64)
+
+    assert execute_experimental_candidate(candidate, "four") is True
+    assert execute_experimental_candidate(candidate, "abc") is False
+
+
 def test_direct_program_candidate_rejects_untyped_or_unbounded_program() -> None:
     with pytest.raises(ExperimentalProcedureError):
         build_experimental_program_candidate(
@@ -1254,8 +1267,8 @@ def test_learner_archive_correction_replaces_one_candidate_and_preserves_others(
     assert receipt["invalidated_dependent_projection_digests"] == sorted([
         dependent_projection["skill_digest"], next_projection["skill_digest"]])
     assert receipt["preserved_unrelated_projection_digests"] == [unrelated["skill_digest"]]
-    assert receipt["correction_projection_scans"] == 6
-    assert receipt["correction_dependency_edges_checked"] == 0
+    assert receipt["correction_projection_scans"] == 16
+    assert receipt["correction_dependency_edges_checked"] == 3
     assert receipt["correction_projections_rebuilt"] == 2
     verify_learner_procedure_archive_correction(
         receipt=receipt, prior_archive=archive, updated_archive=updated,

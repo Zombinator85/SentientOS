@@ -18,8 +18,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from tools.score_boolean_procedure_cycle_independent import (
     PROGRAM_RESPONSE_SCHEMA,
-    TEXT_CANDIDATE_GRAMMAR,
-    audit_text_candidate_minimum_depth,
+    TEXT_MODULO_CANDIDATE_GRAMMAR,
+    audit_text_length_modulo_minimum_depth,
     boolean_procedure_task_digest,
     create_boolean_procedure_score_attestation,
     _reference_answer,
@@ -41,7 +41,7 @@ from work.binary_policy_history_selection import (
 )
 
 
-SCHEMA = "sentientos.binary_policy_history_baseline_score:v2"
+SCHEMA = "sentientos.binary_policy_history_baseline_score:v3"
 ARMS = ("no-history", "static-relevant", "cumulative-relevant",
     "irrelevant-history")
 GENERATIONS = 3
@@ -77,18 +77,32 @@ FEEDBACK_BINDING_FIELDS = frozenset({
 })
 
 TARGET_FAMILY_BY_GENERATION = (
-    ("baseline-target-contains-v1", "text_contains_literal"),
-    ("baseline-target-starts-v1", "text_starts_with_literal"),
-    ("baseline-target-ends-v1", "text_ends_with_literal"),
+    ("baseline-target-length-modulo-8-v1", "text_length_modulo", 8),
+    ("baseline-target-length-modulo-9-v1", "text_length_modulo", 9),
+    ("baseline-target-length-modulo-10-v1", "text_length_modulo", 10),
 )
+SOURCE_FAMILY_BY_KIND = (
+    ("baseline-source-text-length-modulo-11-v1",
+        "text_length_modulo", "related_source"),
+    ("baseline-source-text-length-modulo-12-v1",
+        "text_length_modulo", "related_source"),
+    ("baseline-source-sequence-contains-literal-v1",
+        "sequence_contains_literal", "negative_control"),
+)
+SOURCE_MODULUS_BY_FAMILY = {
+    SOURCE_FAMILY_BY_KIND[0][0]: 11,
+    SOURCE_FAMILY_BY_KIND[1][0]: 12,
+}
+_PRESERVED_TARGET_FAMILY_IDS = {
+    "baseline-target-contains-v1", "baseline-target-starts-v1",
+    "baseline-target-ends-v1"}
+_PRESERVED_SOURCE_FAMILY_IDS = {
+    "baseline-source-character-parity-v1",
+    "baseline-source-first-token-literal-v1",
+    "baseline-source-last-token-literal-v1"}
 _FAMILY_WITNESS_LITERAL = "sentientos-family-witness"
-_FAMILY_WITNESS_INPUTS = (
-    _FAMILY_WITNESS_LITERAL,
-    "prefix " + _FAMILY_WITNESS_LITERAL,
-    _FAMILY_WITNESS_LITERAL + " suffix",
-    "prefix " + _FAMILY_WITNESS_LITERAL + " suffix",
-    "prefix suffix",
-)
+_FAMILY_WITNESS_INPUTS = tuple(value for length in range(25)
+    for value in ("x" * length, _FAMILY_WITNESS_LITERAL + "x" * length))
 
 
 class BaselineScoreError(ValueError):
@@ -115,7 +129,7 @@ def baseline_query_task_profile_digest(*, task: Mapping[str, Any]) -> str:
     return _digest({"schema_version":
             "sentientos.binary_policy_history_query_task_profile:v1",
         "input_domain_class": "text_or_sequence_text",
-        "grammar_id": TEXT_CANDIDATE_GRAMMAR,
+        "grammar_id": "sentientos.binary_policy_history_query_policy_profile:v2",
         "acquisition_probe_count": acquisition_count})
 
 
@@ -502,7 +516,7 @@ def create_binary_policy_history_feedback_response(*, task: Mapping[str, Any],
         "authority": False}
 
 
-def baseline_target_family_definitions() -> list[dict[str, str]]:
+def baseline_target_family_definitions() -> list[dict[str, Any]]:
     """Return pinned semantic witnesses for the three target-family templates.
 
     Families are parameterized text predicates, not arbitrary cohort labels.
@@ -512,24 +526,106 @@ def baseline_target_family_definitions() -> list[dict[str, str]]:
     """
     definitions = []
     signatures = []
-    for family_id, terminal_op in TARGET_FAMILY_BY_GENERATION:
-        program = [{"op": terminal_op, "value": _FAMILY_WITNESS_LITERAL}]
+    prior_programs = [
+        [{"op": "text_contains_literal", "value": _FAMILY_WITNESS_LITERAL}],
+        [{"op": "text_starts_with_literal", "value": _FAMILY_WITNESS_LITERAL}],
+        [{"op": "text_ends_with_literal", "value": _FAMILY_WITNESS_LITERAL}],
+        [{"op": "text_length_parity", "parity": 0}],
+        [{"op": "text_length_parity", "parity": 1}],
+    ]
+    prior_signatures = {tuple(_reference_answer({"program": program}, value)
+        for value in _FAMILY_WITNESS_INPUTS) for program in prior_programs}
+    for family_id, terminal_op, modulus in TARGET_FAMILY_BY_GENERATION:
+        program = [{"op": terminal_op, "modulus": modulus, "residue": 0}]
         signature = tuple(_reference_answer({"program": program}, value)
             for value in _FAMILY_WITNESS_INPUTS)
         signatures.append(signature)
         definitions.append({
             "task_family_id": family_id,
             "terminal_operation": terminal_op,
+            "modulus": modulus,
             "witness_digest": _digest({
                 "family_id": family_id,
                 "terminal_operation": terminal_op,
+                "modulus": modulus,
                 "witness_inputs": list(_FAMILY_WITNESS_INPUTS),
                 "witness_outputs": list(signature),
             }),
         })
-    if len(set(signatures)) != len(TARGET_FAMILY_BY_GENERATION):
+    if (len(set(signatures)) != len(TARGET_FAMILY_BY_GENERATION)
+            or set(signatures) & prior_signatures):
         raise BaselineScoreError(
             "baseline_score_target_family_witnesses_not_distinct")
+    return definitions
+
+
+def baseline_source_family_definitions() -> list[dict[str, Any]]:
+    """Return finite, answer-free witnesses for v3 source families."""
+    text_inputs = _FAMILY_WITNESS_INPUTS
+    sequence_inputs = ([], ["m"], ["x"], ["x", "x"],
+        ["m", "x"], ["x", "m"], ["x", "x", "m"],
+        ["m", "x", "x"], ["x", "m", "x"], ["x", "x", "x"])
+    specs = []
+    definitions = []
+    for family_id, operation, role in SOURCE_FAMILY_BY_KIND:
+        if operation == "text_length_modulo":
+            modulus = SOURCE_MODULUS_BY_FAMILY[family_id]
+            program = [{"op": operation, "modulus": modulus, "residue": 0}]
+            inputs = text_inputs
+            parameters = {"modulus": modulus, "residue": 0}
+        elif operation == "sequence_contains_literal":
+            program = [{"op": operation, "value": _FAMILY_WITNESS_LITERAL}]
+            inputs = sequence_inputs
+            parameters = {"value": _FAMILY_WITNESS_LITERAL}
+        else:
+            program = [{"op": operation, "parity": 0}]
+            inputs = sequence_inputs
+            parameters = {"parity": 0}
+        signature = tuple(_reference_answer({"program": program}, value)
+            for value in inputs)
+        specs.append((family_id, operation, role, parameters, inputs, signature))
+        definitions.append({"task_family_id": family_id,
+            "terminal_operation": operation, "role": role,
+            **parameters, "witness_digest": _digest({
+                "family_id": family_id, "operation": operation,
+                "role": role, "parameters": parameters,
+                "witness_inputs": list(inputs),
+                "witness_outputs": list(signature)})})
+
+    old_text_programs = [
+        [{"op": "text_contains_literal", "value": _FAMILY_WITNESS_LITERAL}],
+        [{"op": "text_starts_with_literal", "value": _FAMILY_WITNESS_LITERAL}],
+        [{"op": "text_ends_with_literal", "value": _FAMILY_WITNESS_LITERAL}],
+        [{"op": "text_length_parity", "parity": 0}],
+        [{"op": "text_length_parity", "parity": 1}],
+        *[[{"op": "text_length_modulo", "modulus": modulus,
+            "residue": residue}]
+            for _, _, modulus in TARGET_FAMILY_BY_GENERATION
+            for residue in range(modulus)],
+    ]
+    old_text_signatures = {tuple(_reference_answer({"program": program}, value)
+        for value in text_inputs) for program in old_text_programs}
+    old_sequence_programs = [
+        [{"op": "sequence_first_contains_literal", "value": "m"}],
+        [{"op": "sequence_last_contains_literal", "value": "m"}],
+        [{"op": "sequence_length_parity", "parity": 0}],
+        [{"op": "sequence_length_parity", "parity": 1}],
+    ]
+    old_sequence_signatures = {tuple(_reference_answer({"program": program},
+        value) for value in sequence_inputs) for program in old_sequence_programs}
+    signatures = [row[-1] for row in specs]
+    old_overlap = any(signature in (old_text_signatures
+            if row[1] == "text_length_modulo" else old_sequence_signatures)
+        for row, signature in zip(specs, signatures))
+    if (len(set(signatures)) != len(signatures) or old_overlap
+            or any(row[0] in _PRESERVED_SOURCE_FAMILY_IDS
+                for row in specs)):
+        raise BaselineScoreError(
+            "baseline_score_source_family_witnesses_not_distinct")
+    if any(family_id in _PRESERVED_TARGET_FAMILY_IDS
+            for family_id, _, _, _, _, _ in specs):
+        raise BaselineScoreError(
+            "baseline_score_source_family_id_overlaps_preserved_target")
     return definitions
 
 
@@ -545,11 +641,12 @@ def _digest(value: Any) -> str:
 def _validated_baseline_tasks(*, cohort: Mapping[str, Any]
         ) -> list[dict[str, Any]]:
     expected_cohort = {"schema_version", "cohort_id", "protocol_digest",
+        "literal_vocabulary",
         "target_family_definitions", "tasks"}
     expected_family_definitions = baseline_target_family_definitions()
     if (not isinstance(cohort, Mapping) or set(cohort) != expected_cohort
             or cohort.get("schema_version")
-                != "sentientos.binary_policy_history_baseline_cohort:v2"
+                != "sentientos.binary_policy_history_baseline_cohort:v3"
             or not isinstance(cohort.get("cohort_id"), str)
             or not cohort["cohort_id"]
             or not isinstance(cohort.get("protocol_digest"), str)
@@ -557,6 +654,9 @@ def _validated_baseline_tasks(*, cohort: Mapping[str, Any]
             or cohort.get("target_family_definitions")
                 != expected_family_definitions
             or not isinstance(cohort.get("tasks"), list)
+            or not isinstance(cohort.get("literal_vocabulary"), list)
+            or not cohort["literal_vocabulary"]
+            or len(cohort["literal_vocabulary"]) > 16
             or len(cohort["tasks"]) != GENERATIONS * TASKS_PER_GENERATION):
         raise BaselineScoreError("baseline_score_input_invalid")
 
@@ -578,24 +678,31 @@ def _validated_baseline_tasks(*, cohort: Mapping[str, Any]
         family_id = task.get("task_family_id")
         try:
             boolean_procedure_task_digest(task=task)
-            depth = audit_text_candidate_minimum_depth(task=task)
         except (TypeError, ValueError) as exc:
             raise BaselineScoreError("baseline_score_task_invalid") from exc
+        try:
+            depth = audit_text_length_modulo_minimum_depth(task=task,
+                literal_vocabulary=cohort.get("literal_vocabulary", []))
+        except (TypeError, ValueError) as exc:
+            raise BaselineScoreError(
+                "baseline_score_task_depth_or_identity_invalid") from exc
         if (not isinstance(task_id, str) or task_id in seen_ids
                 or not isinstance(context_id, str)
                 or context_id in seen_contexts
                 or not isinstance(family_id, str)
                 or _ID.fullmatch(family_id) is None
                 or depth.get("minimum_depth_verified") is not True
-                or depth.get("grammar_id") != TEXT_CANDIDATE_GRAMMAR
+                or depth.get("candidate_grammar_id")
+                    != TEXT_MODULO_CANDIDATE_GRAMMAR
                 or task.get("input_type") != "text"
                 or len(task.get("program", [])) not in REQUIRED_DEPTHS):
             raise BaselineScoreError("baseline_score_task_depth_or_identity_invalid")
-        expected_family_id, expected_terminal_op = (
+        expected_family_id, expected_terminal_op, expected_modulus = (
             TARGET_FAMILY_BY_GENERATION[generation])
         terminal_op = task["program"][-1].get("op")
         if (family_id != expected_family_id
-                or terminal_op != expected_terminal_op):
+                or terminal_op != expected_terminal_op
+                or task["program"][-1].get("modulus") != expected_modulus):
             raise BaselineScoreError(
                 "baseline_score_target_family_semantics_invalid")
         family_ids_by_generation[generation].add(family_id)

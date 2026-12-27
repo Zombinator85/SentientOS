@@ -15,6 +15,8 @@ from sentientos.experimental_procedural_skill import (
     build_experimental_program_candidate,
 )
 from work.binary_policy_history_baseline_scorer import (
+    SOURCE_FAMILY_BY_KIND,
+    SOURCE_MODULUS_BY_FAMILY,
     TARGET_FAMILY_BY_GENERATION,
 )
 from work.binary_policy_history_selection import (
@@ -22,19 +24,9 @@ from work.binary_policy_history_selection import (
 )
 
 
-ARCHIVE_SCHEMA = "sentientos.binary_policy_history_candidate_archive:v2"
-_COHORT_SCHEMA = "sentientos.binary_policy_history_baseline_cohort:v2"
+ARCHIVE_SCHEMA = "sentientos.binary_policy_history_candidate_archive:v3"
+_COHORT_SCHEMA = "sentientos.binary_policy_history_baseline_cohort:v3"
 MAX_CANDIDATES = 4096
-SOURCE_FAMILY_BY_KIND = (
-    ("baseline-source-first-token-literal-v1",
-        "sequence_first_contains_literal", "related_source"),
-    ("baseline-source-last-token-literal-v1",
-        "sequence_last_contains_literal", "related_source"),
-    ("baseline-source-character-parity-v1",
-        "text_length_parity", "negative_control"),
-)
-
-
 def _canonical(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True,
         separators=(",", ":"), allow_nan=False).encode("utf-8")
@@ -75,6 +67,8 @@ def _symbols_from_cohort(cohort: Mapping[str, Any]) -> tuple[str, ...]:
             or any(left in right or right in left
                 for index, left in enumerate(symbols)
                 for right in symbols[index + 1:])):
+        raise ValueError("baseline_candidate_archive_symbol_table_invalid")
+    if tuple(cohort.get("literal_vocabulary", ())) != symbols:
         raise ValueError("baseline_candidate_archive_symbol_table_invalid")
     return symbols
 
@@ -118,56 +112,50 @@ def build_binary_policy_history_candidate_library(*,
                 recurrence_context_id=library_context,
             )
 
-    for family_id, terminal_op in TARGET_FAMILY_BY_GENERATION:
-        for literal in symbols:
+    for family_id, terminal_op, modulus in TARGET_FAMILY_BY_GENERATION:
+        a, b, x, y = symbols
+        for residue in range(modulus):
             add(family_id, terminal_op, [{"op": terminal_op,
-                "value": literal}])
-        for target in symbols:
-            for replacement in symbols:
-                if target >= replacement:
-                    continue
-                for tail in symbols:
-                    if target in replacement + tail:
-                        continue
-                    add(family_id, terminal_op, [
-                        {"op": "text_replace_literal", "target": target,
-                            "replacement": replacement},
-                        {"op": terminal_op, "value": replacement + tail},
-                    ])
-        for first_target in symbols:
-            for second_target in symbols:
-                if first_target >= second_target:
-                    continue
-                for first_replacement in symbols:
-                    for second_replacement in symbols:
-                        literals = (first_target, second_target,
-                            first_replacement, second_replacement)
-                        if (len(set(literals)) != 4
-                                or first_target >= first_replacement
-                                or second_target >= second_replacement):
-                            continue
-                        add(family_id, terminal_op, [
-                            {"op": "text_replace_literal",
-                                "target": first_target,
-                                "replacement": first_replacement},
-                            {"op": "text_replace_literal",
-                                "target": second_target,
-                                "replacement": second_replacement},
-                            {"op": terminal_op,
-                                "value": first_replacement
-                                    + second_replacement},
-                        ])
+                "modulus": modulus, "residue": residue}])
+        transforms = ((a, x), (b, y))
+        for target, replacement in transforms:
+            if (len(replacement) - len(target)) % modulus == 0:
+                raise ValueError("baseline_candidate_archive_modulo_transform_invalid")
+            for residue in range(modulus):
+                add(family_id, terminal_op, [
+                    {"op": "text_replace_literal", "target": target,
+                        "replacement": replacement},
+                    {"op": terminal_op, "modulus": modulus,
+                        "residue": residue},
+                ])
+        if any((len(replacement) - len(target)) % modulus == 0
+                for target, replacement in transforms):
+            raise ValueError("baseline_candidate_archive_modulo_transform_invalid")
+        for residue in range(modulus):
+            add(family_id, terminal_op, [
+                {"op": "text_replace_literal", "target": a,
+                    "replacement": x},
+                {"op": "text_replace_literal", "target": b,
+                    "replacement": y},
+                {"op": terminal_op, "modulus": modulus,
+                    "residue": residue},
+            ])
 
     for family_id, source_op, _ in SOURCE_FAMILY_BY_KIND:
-        if source_op == "text_length_parity":
+        if source_op == "text_length_modulo":
+            modulus = SOURCE_MODULUS_BY_FAMILY[family_id]
+            for residue in range(modulus):
+                add(family_id, source_op, [{"op": source_op,
+                    "modulus": modulus, "residue": residue}])
+        elif source_op == "sequence_contains_literal":
+            for task_number in range(10):
+                add(family_id, source_op, [{"op": source_op,
+                    "value": f"baseline-source-marker-{task_number}"}],
+                    input_type="sequence_text")
+        else:
             for parity in (0, 1):
                 add(family_id, source_op, [{"op": source_op,
-                    "parity": parity}])
-        else:
-            for literal in symbols:
-                add(family_id, source_op, [
-                    {"op": source_op, "value": literal}],
-                    input_type="sequence_text")
+                    "parity": parity}], input_type="sequence_text")
 
     candidates = sorted(candidates_by_program.values(),
         key=lambda row: row["candidate_digest"])

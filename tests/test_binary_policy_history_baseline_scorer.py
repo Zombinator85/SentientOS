@@ -48,6 +48,7 @@ from work.binary_policy_history_baseline_scorer import (
     close_baseline_generation,
     close_binary_policy_history_source_roster,
     baseline_query_task_profile_digest,
+    baseline_source_family_definitions,
     build_binary_policy_history_empty_history_selection,
     build_binary_policy_history_source_outcome_records,
     create_binary_policy_history_feedback_response,
@@ -180,7 +181,7 @@ def test_scores_four_arms_on_identical_depth_balanced_tasks() -> None:
         str(generation): {"1": 2, "2": 2, "3": 2}
         for generation in range(3)}
     assert report["target_family_ids_by_generation"] == {
-        str(generation): family_id for generation, (family_id, _)
+        str(generation): family_id for generation, (family_id, _, _)
         in enumerate(TARGET_FAMILY_BY_GENERATION)}
     assert report["target_family_semantic_distinctness_verified"] is True
     assert report["target_family_pairwise_witness_count"] == 3
@@ -201,9 +202,40 @@ def test_private_roster_generator_certifies_semantic_families_and_depths() -> No
     assert audit["cross_task_inputs_disjoint"] is True
     assert audit["task_depths_by_family"] == {
         family_id: {"1": 2, "2": 2, "3": 2}
-        for family_id, _ in TARGET_FAMILY_BY_GENERATION}
+        for family_id, _, _ in TARGET_FAMILY_BY_GENERATION}
     assert audit["answer_values_recorded"] is False
     assert audit["authority"] is False
+
+
+def test_v3_source_families_have_distinct_answer_free_witness_vectors() -> None:
+    definitions = baseline_source_family_definitions()
+    assert [row["task_family_id"] for row in definitions] == [
+        family_id for family_id, _, _ in SOURCE_FAMILY_BY_KIND]
+    text_witnesses = tuple("x" * length for length in range(42))
+    text_families = [
+        {"op": "text_length_parity", "parity": parity}
+        for parity in (0, 1)]
+    text_families.extend(
+        {"op": "text_length_modulo", "modulus": modulus,
+            "residue": 0} for modulus in (8, 9, 10, 11, 12))
+    text_vectors = [tuple(baseline_scorer._reference_answer(
+        {"program": [operation]}, value) for value in text_witnesses)
+        for operation in text_families]
+    assert len(set(text_vectors)) == len(text_vectors)
+
+    sequence_witnesses = ([], ["m"], ["x"], ["x", "x"],
+        ["m", "x"], ["x", "m"], ["x", "x", "m"],
+        ["m", "x", "x"], ["x", "m", "x"], ["x", "x", "x"])
+    sequence_families = [
+        {"op": "sequence_first_contains_literal", "value": "m"},
+        {"op": "sequence_last_contains_literal", "value": "m"},
+        {"op": "sequence_length_parity", "parity": 0},
+        {"op": "sequence_length_parity", "parity": 1},
+    ]
+    sequence_vectors = [tuple(baseline_scorer._reference_answer(
+        {"program": [operation]}, value) for value in sequence_witnesses)
+        for operation in sequence_families]
+    assert len(set(sequence_vectors)) == len(sequence_vectors)
 
 
 def test_oracle_replays_history_and_query_before_signing_one_feedback_bit() -> None:
@@ -460,15 +492,15 @@ def test_candidate_archive_is_shared_bounded_and_covers_every_task_program() -> 
     assert query["candidate_digest_set_digest"] == (
         binary_policy_procedure_archive_digest(compatible_candidates))
     assert archive["candidate_count"] <= 4096
-    assert archive["candidate_count"] == 85
+    assert archive["candidate_count"] == 141
     assert {depth: sum(len(row["program"]) == depth
         for row in archive["candidates"]) for depth in (1, 2, 3)} == {
-            1: 22, 2: 54, 3: 9,
+            1: 60, 2: 54, 3: 27,
         }
     assert archive["source_family_candidate_counts"] == {
-        "baseline-source-first-token-literal-v1": 4,
-        "baseline-source-last-token-literal-v1": 4,
-        "baseline-source-character-parity-v1": 2,
+        "baseline-source-text-length-modulo-11-v1": 11,
+        "baseline-source-text-length-modulo-12-v1": 12,
+        "baseline-source-sequence-contains-literal-v1": 10,
     }
     for family_id, source_op, role in SOURCE_FAMILY_BY_KIND:
         family_candidates = [row for row in archive["candidates"]
@@ -477,7 +509,7 @@ def test_candidate_archive_is_shared_bounded_and_covers_every_task_program() -> 
         assert all(row["program"][-1]["op"] == source_op
             for row in family_candidates)
         assert (role == "negative_control") == (
-            source_op == "text_length_parity")
+            source_op == "sequence_contains_literal")
     assert archive["target_task_count"] == 18
     assert archive["target_program_coverage_verified"] is True
     assert replay["target_program_coverage_verified"] is True
@@ -497,7 +529,7 @@ def test_generated_target_acquisition_probes_identify_exact_archive_candidate() 
 
     assert audit["candidate_target_identifiability_verified"] is True
     assert audit["candidate_target_identifiability_task_count"] == 18
-    assert audit["candidate_target_identifiability_max_archive_size"] == 25
+    assert audit["candidate_target_identifiability_max_archive_size"] == 40
     assert audit["candidate_target_identifiability_max_probe_replacements"] <= 1
     for task in cohort["tasks"]:
         candidates = [candidate for candidate in archive["candidates"]
@@ -519,7 +551,7 @@ def test_shared_candidate_archive_rejects_a_changed_task_program() -> None:
     cohort, _ = prepare_binary_policy_history_baseline_cohort(
         protocol_digest="sha256:" + "e" * 64)
     archive = build_binary_policy_history_candidate_library(cohort=cohort)
-    cohort["tasks"][0]["program"][0]["value"] = "outside-library"
+    cohort["tasks"][0]["program"][0]["residue"] = 99
 
     with pytest.raises(ValueError,
             match="baseline_candidate_archive_target_coverage_failed"):
@@ -563,9 +595,9 @@ def test_source_roster_is_paired_disjoint_and_covered_by_fixed_archive() -> None
     archive = build_binary_policy_history_candidate_library(
         cohort=cohort, source_tasks=source_roster["tasks"])
     expected_counts = {
-        "baseline-source-first-token-literal-v1": 2,
-        "baseline-source-last-token-literal-v1": 2,
-        "baseline-source-character-parity-v1": 10,
+        "baseline-source-text-length-modulo-11-v1": 2,
+        "baseline-source-text-length-modulo-12-v1": 2,
+        "baseline-source-sequence-contains-literal-v1": 10,
     }
 
     assert audit["source_tasks_by_family"] == expected_counts
@@ -783,8 +815,7 @@ def test_rejects_reusing_target_family_across_generations() -> None:
 def test_rejects_family_id_with_another_terminal_semantics() -> None:
     cohort, responses = _cohort_and_responses()
     task = cohort["tasks"][0]
-    task["program"][-1] = {"op": "text_starts_with_literal",
-        "value": task["program"][-1]["value"]}
+    task["program"][-1]["modulus"] = 4
 
     with pytest.raises(BaselineScoreError,
             match="baseline_score_target_family_semantics_invalid"):

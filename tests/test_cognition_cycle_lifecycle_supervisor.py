@@ -1050,6 +1050,97 @@ def test_runtime_saved_process_cost_is_payload_bound_and_reusable():
             "record_digest": record["record_digest"]}}
 
 
+def test_runtime_cost_audit_exposes_only_verified_runner_receipt_binding(
+        monkeypatch):
+    runtime = object.__new__(CycleLifecycleRuntime)
+    monkeypatch.setattr(runtime, "_process_cost_directory", lambda: None)
+    payload = {"schema_version":
+            "sentientos.binary_policy_history_runner_request:v1",
+        "action": "advance", "task_digest": "sha256:" + "a" * 64}
+    acquisition = {"acquisition_digest": "sha256:" + "b" * 64,
+        "feedback_label_count": 2}
+    semantic = {"schema_version":
+            "sentientos.boolean_cycle_process_cost_receipt:v1",
+        "role": "runner", "arm_condition": "no-history",
+        "request_name": "bhr-fixture-begin.json",
+        "payload_digest": supervisor._digest(payload),
+        "response": {"response_name":
+                "bhr-fixture-begin.response.json",
+            "response_digest": supervisor._digest({
+                "acquisition_receipt": acquisition, "status": "candidate"}),
+            "status": "candidate"},
+        "wall_clock_ns": 17, "cpu_time_ns": 12,
+        "peak_memory_bytes": 256}
+    semantic["request_digest"] = supervisor._digest({"role": "runner",
+        "arm_condition": "no-history",
+        "request_name": "bhr-fixture-begin.json",
+        "payload_digest": semantic["payload_digest"]})
+    record = {**semantic, "record_digest": supervisor._digest(semantic)}
+    monkeypatch.setattr(runtime, "_read_json",
+        lambda **kwargs: (record if kwargs["path"].parent ==
+            supervisor.PROCESS_COSTS else {
+                "acquisition_receipt": acquisition, "status": "candidate"}))
+    runtime._arm_slugs = {"no-history": "nohist"}
+    runtime._uid = {"no-history": 1001}
+    runtime._gid = {"sc-out-nohist": 1002}
+
+    result = runtime.audit_process_cost_receipt(role="runner",
+        arm_condition="no-history", request_name="bhr-fixture-begin.json",
+        payload_digest=supervisor._digest(payload), receipt_ref={
+            "request_digest": record["request_digest"],
+            "record_digest": record["record_digest"]})
+
+    assert result["response_acquisition_receipt_digest"] == (
+        acquisition["acquisition_digest"])
+    assert result["response_feedback_label_count"] == 2
+    assert "response" not in result
+
+
+def test_runtime_cost_audit_binds_oracle_close_result_packet_by_two_digests(
+        monkeypatch):
+    import tools.cognition_cycle_lifecycle_supervisor as supervisor
+
+    runtime = object.__new__(CycleLifecycleRuntime)
+    monkeypatch.setattr(runtime, "_process_cost_directory", lambda: None)
+    payload = {"action": "binary_generation_close",
+        "generation_index": 0}
+    result_semantic = {"schema_version":
+            "sentientos.binary_policy_history_baseline_generation_result:v3",
+        "authority": False, "generation_index": 0}
+    result_packet = {**result_semantic,
+        "packet_digest": supervisor._digest(result_semantic)}
+    request_name = "cycle-score-bhr-fixture-g0-close.json"
+    response = {"authority": False,
+        "result_name": request_name[:-5] + ".result.json",
+        "packet_digest": supervisor._digest(result_packet)}
+    semantic = {"schema_version":
+            "sentientos.boolean_cycle_process_cost_receipt:v1",
+        "role": "oracle", "arm_condition": None,
+        "request_name": request_name,
+        "payload_digest": supervisor._digest(payload),
+        "response": response,
+        "wall_clock_ns": 19, "cpu_time_ns": 14,
+        "peak_memory_bytes": 512}
+    semantic["request_digest"] = supervisor._digest({"role": "oracle",
+        "arm_condition": None, "request_name": request_name,
+        "payload_digest": semantic["payload_digest"]})
+    record = {**semantic, "record_digest": supervisor._digest(semantic)}
+    monkeypatch.setattr(runtime, "_read_json", lambda **kwargs:
+        record if kwargs["path"].parent == supervisor.PROCESS_COSTS
+        else result_packet)
+    runtime._uid = {supervisor.ORACLE: 1001}
+    runtime._gid = {supervisor.SEALED_GROUP: 1002}
+
+    result = runtime.audit_process_cost_receipt(role="oracle",
+        arm_condition=None, request_name=request_name,
+        payload_digest=supervisor._digest(payload), receipt_ref={
+            "request_digest": record["request_digest"],
+            "record_digest": record["record_digest"]})
+
+    assert result["response_packet_digest"] == result_packet["packet_digest"]
+    assert "response" not in result
+
+
 def test_runtime_records_payload_bound_failure_without_child_output(
         tmp_path, monkeypatch):
     import json
@@ -1058,7 +1149,23 @@ def test_runtime_records_payload_bound_failure_without_child_output(
     failure_dir = tmp_path / "runtime-process-failures"
     failure_dir.mkdir(mode=0o700)
     monkeypatch.setattr(supervisor, "PROCESS_FAILURES", failure_dir)
-    monkeypatch.setattr(supervisor.os, "fchown", lambda *_: None)
+    monkeypatch.setattr(supervisor.os, "fchown", lambda *_: None,
+        raising=False)
+    original_open = supervisor.os.open
+    original_fsync = supervisor.os.fsync
+    original_close = supervisor.os.close
+    directory_fd = 987654321
+
+    def open_path(path, flags, *args, **kwargs):
+        if str(path) == str(failure_dir):
+            return directory_fd
+        return original_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(supervisor.os, "open", open_path)
+    monkeypatch.setattr(supervisor.os, "fsync", lambda descriptor:
+        None if descriptor == directory_fd else original_fsync(descriptor))
+    monkeypatch.setattr(supervisor.os, "close", lambda descriptor:
+        None if descriptor == directory_fd else original_close(descriptor))
     runtime = object.__new__(CycleLifecycleRuntime)
     monkeypatch.setattr(runtime, "_process_failure_directory", lambda: None)
     monkeypatch.setattr(runtime, "_directory", lambda *_args, **_kwargs: None)

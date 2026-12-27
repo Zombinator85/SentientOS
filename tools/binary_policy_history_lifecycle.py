@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -30,6 +32,21 @@ def _digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(_canonical(value)).hexdigest()
 
 
+def _coordinator_peak_memory_bytes() -> int | None:
+    """Read this isolated coordinator process's high-water resident memory."""
+    if os.name != "posix":
+        return None
+    try:
+        import resource
+        value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    except (ImportError, OSError, AttributeError):
+        return None
+    if type(value) not in {int, float} or value <= 0:
+        return None
+    # Linux reports KiB; macOS reports bytes. The lifecycle runs in WSL/Linux.
+    return int(value * 1024)
+
+
 class BinaryHistoryLifecycleError(ValueError):
     """A sealed binary-policy lifecycle step failed a binding check."""
 
@@ -46,8 +63,14 @@ def binary_policy_history_protocol_plan() -> dict[str, Any]:
     from work.binary_policy_history_candidate_library import (
         ARCHIVE_SCHEMA, MAX_CANDIDATES,
     )
+    from work.binary_policy_history_baseline_scorer import (
+        baseline_target_family_definitions, baseline_source_family_definitions,
+    )
+    from tools.score_boolean_procedure_cycle_independent import (
+        TEXT_MODULO_CANDIDATE_GRAMMAR,
+    )
     semantic = {"schema_version":
-            "sentientos.binary_policy_history_lifecycle_protocol:v2",
+            "sentientos.binary_policy_history_lifecycle_protocol:v4",
         "source_task_count": 14,
         "source_policy_ids": [QUERY_POLICY_MAX_ENTROPY,
             QUERY_POLICY_FIRST_SPLIT],
@@ -58,12 +81,16 @@ def binary_policy_history_protocol_plan() -> dict[str, Any]:
         "matched_arms": list(ARMS),
         "candidate_count_upper_bound": MAX_CANDIDATES,
         "candidate_archive_schema": ARCHIVE_SCHEMA,
+        "target_family_definitions": baseline_target_family_definitions(),
+        "source_family_definitions": baseline_source_family_definitions(),
+        "minimum_depth_grammar_id": TEXT_MODULO_CANDIDATE_GRAMMAR,
         "target_candidate_normal_form":
-            "ordered_nonredundant_literal_replacements:v1",
+            "two_ordered_cohort_literal_replacements_before_modulo:v2",
         "target_acquisition_probe_policy":
-            "minimum_depth_preserving_archive_distinguishing_swap:v1",
+            "balanced_archive_distinguishing_cover_with_minimum_depth:v2",
         "target_acquisition_probe_count": 8,
         "target_signature_unique_among_archive_candidates": True,
+        "answer_free_preserved_bundle_overlap_audit_required": True,
         "feedback": "oracle_signed_binary_output_match:v1",
         "qualification_precedes_heldout_scoring": True,
         "static_history_scope": "source_close_only",
@@ -71,6 +98,8 @@ def binary_policy_history_protocol_plan() -> dict[str, Any]:
         "irrelevant_history_isolation": True,
         "generation_selection_replay_required": True,
         "runner_process_cost_receipts_required": True,
+        "coordinator_cost_scopes": ["setup_and_lifecycle", "cost_reduction"],
+        "coordinator_cpu_clock": "time.process_time_ns:v1",
         "gpu_or_model_inference": False,
         "authority": False}
     return {**semantic, "protocol_digest": _digest(semantic)}
@@ -92,6 +121,7 @@ def prepare_binary_policy_history_baseline(*, runtime: Any
         raise BinaryHistoryLifecycleError(
             "binary_history_lifecycle_runtime_invalid")
     from tools.score_boolean_procedure_cycle_packets import (
+        _valid_binary_history_overlap_audit,
         current_implementation_file_digests, current_scorer_software_digest,
     )
     plan = binary_policy_history_protocol_plan()
@@ -148,6 +178,11 @@ def prepare_binary_policy_history_baseline(*, runtime: Any
                 != current_implementation_file_digests()
             or freeze.get("scorer_software_digest")
                 != current_scorer_software_digest()
+            or not _valid_binary_history_overlap_audit(
+                freeze.get("preserved_bundle_overlap_audit"))
+            or freeze.get("preserved_bundle_overlap_audit_digest")
+                != freeze["preserved_bundle_overlap_audit"].get(
+                    "audit_digest")
             or freeze_response.get("freeze_digest")
                 != freeze.get("freeze_digest")):
         raise BinaryHistoryLifecycleError(
@@ -396,6 +431,10 @@ def run_binary_policy_history_task(*, runtime: Any, request_prefix: str,
             or receipt.get("selected_query_policy_id") != selected_query_policy_id
             or receipt.get("policy_selection_receipt_digest")
                 != policy_selection_receipt_digest
+            or type(receipt.get("feedback_label_count")) is not int
+            or receipt.get("feedback_label_count") != sequence_index
+            or not isinstance(receipt.get("feedback_records"), list)
+            or len(receipt["feedback_records"]) != sequence_index
             or receipt.get("acquisition_digest") != _digest({
                 key: value for key, value in receipt.items()
                 if key != "acquisition_digest"})):
@@ -407,6 +446,83 @@ def run_binary_policy_history_task(*, runtime: Any, request_prefix: str,
         "policy_selection_receipt_digest": policy_selection_receipt_digest,
         "feedback_label_count": sequence_index,
         "process_costs": costs}
+
+
+def _generation_public_score_summary(*, close_packet: Mapping[str, Any]
+        ) -> dict[str, Any]:
+    """Reduce a verified close packet to counts without probe-level outcomes."""
+    from work.binary_policy_history_baseline_scorer import ARMS
+
+    close = close_packet.get("close_receipt")
+    scores = close_packet.get("score_packets_by_arm")
+    qualified = (close.get("qualified_task_count_by_arm")
+        if isinstance(close, Mapping) else None)
+    task_digests = (close.get("task_digests_by_arm")
+        if isinstance(close, Mapping) else None)
+    if (not isinstance(scores, Mapping) or set(scores) != set(ARMS)
+            or not isinstance(qualified, Mapping)
+            or set(qualified) != set(ARMS)
+            or not isinstance(task_digests, Mapping)
+            or set(task_digests) != set(ARMS)):
+        raise BinaryHistoryLifecycleError(
+            "binary_history_lifecycle_generation_summary_invalid")
+    by_arm = {}
+    for arm in ARMS:
+        arm_scores = scores[arm]
+        arm_tasks = task_digests[arm]
+        if (not isinstance(arm_scores, Mapping)
+                or not isinstance(arm_tasks, list)
+                or set(arm_scores) != set(arm_tasks)
+                or type(qualified[arm]) is not int
+                or not 0 <= qualified[arm] <= len(arm_tasks)):
+            raise BinaryHistoryLifecycleError(
+                "binary_history_lifecycle_generation_summary_invalid")
+        correct = wrong = abstained = invalid = scored = qualified_tasks = 0
+        for task_digest in arm_tasks:
+            packet = arm_scores[task_digest]
+            if not isinstance(packet, Mapping):
+                raise BinaryHistoryLifecycleError(
+                    "binary_history_lifecycle_generation_summary_invalid")
+            if packet.get("candidate_qualified") is not True:
+                if packet.get("score") is not None:
+                    raise BinaryHistoryLifecycleError(
+                        "binary_history_lifecycle_generation_summary_invalid")
+                continue
+            score = packet.get("score")
+            outcomes = (score.get("outcomes_by_role", {}).get("heldout")
+                if isinstance(score, Mapping) else None)
+            if (not isinstance(outcomes, Mapping)
+                    or set(outcomes) != {
+                        "correct", "wrong", "abstained", "invalid"}
+                    or any(type(value) is not int or value < 0
+                        for value in outcomes.values())):
+                raise BinaryHistoryLifecycleError(
+                    "binary_history_lifecycle_generation_summary_invalid")
+            correct += outcomes["correct"]
+            wrong += outcomes["wrong"]
+            abstained += outcomes["abstained"]
+            invalid += outcomes["invalid"]
+            scored += sum(outcomes.values())
+            qualified_tasks += 1
+        if qualified_tasks != qualified[arm]:
+            raise BinaryHistoryLifecycleError(
+                "binary_history_lifecycle_generation_summary_invalid")
+        by_arm[arm] = {"task_count": len(arm_tasks),
+            "qualified_task_count": qualified_tasks,
+            "unqualified_task_count": len(arm_tasks) - qualified_tasks,
+            "heldout_correct_probe_count": correct,
+            "heldout_wrong_probe_count": wrong,
+            "heldout_abstained_probe_count": abstained,
+            "heldout_invalid_probe_count": invalid,
+            "heldout_scored_probe_count": scored,
+            "heldout_accuracy_numerator": correct,
+            "heldout_accuracy_denominator": scored,
+            "heldout_accuracy": (correct / scored if scored else None)}
+    return {"schema_version":
+            "sentientos.binary_policy_history_generation_public_summary:v1",
+        "generation_index": close.get("generation_index"),
+        "by_arm": by_arm, "answer_values_revealed": False,
+        "authority": False}
 
 
 def run_binary_policy_history_lifecycle(*, runtime: Any,
@@ -519,8 +635,13 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
                 signing_key_id=signing_key_id,
                 oracle_public_key_hex=oracle_public_key_hex)
             source_response_names[policy_id][task_digest] = result["response_name"]
+            task_cost_binding = {
+                "task_feedback_label_count": result["feedback_label_count"],
+                "task_acquisition_receipt_digest": result["response_packet"][
+                    "acquisition_receipt"]["acquisition_digest"]}
             all_costs.extend({**cost, "lifecycle_scope": "source",
-                "source_policy_id": policy_id, "task_index": index}
+                "source_policy_id": policy_id, "task_index": index,
+                **task_cost_binding}
                 for cost in result["process_costs"])
 
     source_close_name = (
@@ -547,8 +668,15 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
     except (KeyError, TypeError, ValueError) as exc:
         raise BinaryHistoryLifecycleError(
             "binary_history_lifecycle_source_close_invalid") from exc
+    source_result_packet_digest = source_close.get("packet_digest")
+    if (not isinstance(source_result_packet_digest, str)
+            or _DIGEST.fullmatch(source_result_packet_digest) is None):
+        raise BinaryHistoryLifecycleError(
+            "binary_history_lifecycle_source_close_invalid")
 
     generation_result_names: list[str] = []
+    generation_result_packet_digests: list[str] = []
+    generation_score_summaries: list[dict[str, Any]] = []
     selected_policies_by_generation: list[dict[str, dict[str, str]]] = []
     for generation_index in range(GENERATIONS):
         tasks = target["tasks"][generation_index * TASKS_PER_GENERATION:
@@ -653,9 +781,15 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
                     signing_key_id=signing_key_id,
                     oracle_public_key_hex=oracle_public_key_hex, **kwargs)
                 response_names_by_arm[arm][task_digest] = result["response_name"]
+                task_cost_binding = {
+                    "task_feedback_label_count": result[
+                        "feedback_label_count"],
+                    "task_acquisition_receipt_digest": result[
+                        "response_packet"]["acquisition_receipt"][
+                            "acquisition_digest"]}
                 all_costs.extend({**cost, "lifecycle_scope": "target-task",
                     "generation_index": generation_index,
-                    "task_index": task_index}
+                    "task_index": task_index, **task_cost_binding}
                     for cost in result["process_costs"])
         generation_name = (
             f"cycle-score-bhr-{lifecycle_run_id}-g{generation_index}-close.json")
@@ -704,7 +838,15 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
         except (KeyError, TypeError, ValueError) as exc:
             raise BinaryHistoryLifecycleError(
                 "binary_history_lifecycle_generation_attestation_invalid") from exc
+        result_packet_digest = generation_result.get("packet_digest")
+        if (not isinstance(result_packet_digest, str)
+                or _DIGEST.fullmatch(result_packet_digest) is None):
+            raise BinaryHistoryLifecycleError(
+                "binary_history_lifecycle_generation_attestation_invalid")
         generation_result_names.append(generation_result_name)
+        generation_result_packet_digests.append(result_packet_digest)
+        generation_score_summaries.append(_generation_public_score_summary(
+            close_packet=generation_result["close_packet"]))
         selected_policies_by_generation.append(selected_by_arm)
 
     return {"schema_version":
@@ -715,6 +857,10 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
         "source_task_count": len(source["tasks"]),
         "source_policy_ids": [QUERY_POLICY_MAX_ENTROPY, QUERY_POLICY_FIRST_SPLIT],
         "generation_result_names": generation_result_names,
+        "generation_score_summaries": generation_score_summaries,
+        "verified_close_result_packet_digests": {
+            "source": source_result_packet_digest,
+            "generations": generation_result_packet_digests},
         "generation_count": len(generation_result_names),
         "task_count_per_generation": TASKS_PER_GENERATION,
         "selected_policies_by_generation": selected_policies_by_generation,
@@ -728,24 +874,67 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
 def run_current_binary_policy_history_lifecycle(*, runtime: Any
         ) -> dict[str, Any]:
     """Preflight, freeze or reuse, and run one current pinned CPU lifecycle."""
+    lifecycle_wall_start = time.perf_counter_ns()
+    lifecycle_cpu_start = time.process_time_ns()
     setup = prepare_binary_policy_history_baseline(runtime=runtime)
     result = run_binary_policy_history_lifecycle(runtime=runtime,
         bundle=setup["bundle"], signing_key_id=setup["signing_key_id"],
         oracle_public_key_hex=setup["oracle_public_key_hex"],
         preflight_receipt=setup["preflight_receipt"])
+    lifecycle_coordinator_cost = {
+        "wall_clock_ns": time.perf_counter_ns() - lifecycle_wall_start,
+        "cpu_time_ns": time.process_time_ns() - lifecycle_cpu_start,
+    }
+    cost_audit_wall_start = time.perf_counter_ns()
+    cost_audit_cpu_start = time.process_time_ns()
     cost_audit = reduce_binary_policy_history_process_costs(runtime=runtime,
         lifecycle_result={**result,
             "bundle_name": setup["bundle_name"],
             "process_costs": [*setup["process_costs"],
                 *result["process_costs"]]})
+    cost_reduction_coordinator_cost = {
+        "wall_clock_ns": time.perf_counter_ns() - cost_audit_wall_start,
+        "cpu_time_ns": time.process_time_ns() - cost_audit_cpu_start,
+    }
+    coordinator_peak_memory_bytes = _coordinator_peak_memory_bytes()
+    coordinator_costs = {"schema_version":
+            "sentientos.binary_policy_history_coordinator_costs:v1",
+        "setup_and_lifecycle": lifecycle_coordinator_cost,
+        "cost_reduction": cost_reduction_coordinator_cost,
+        "coordinator_peak_resident_memory_bytes": coordinator_peak_memory_bytes,
+        "coordinator_memory_measurement_available":
+            coordinator_peak_memory_bytes is not None,
+        "authority": False}
+    coordinator_costs["cost_digest"] = _digest(coordinator_costs)
+    coordinator_costs_complete = (
+        all(type(measurement.get(field)) is int and measurement[field] >= 0
+            for measurement in (lifecycle_coordinator_cost,
+                cost_reduction_coordinator_cost)
+            for field in ("wall_clock_ns", "cpu_time_ns"))
+        and lifecycle_coordinator_cost["wall_clock_ns"] > 0
+        and cost_reduction_coordinator_cost["wall_clock_ns"] > 0
+        and type(coordinator_costs[
+            "coordinator_peak_resident_memory_bytes"]) is int
+        and coordinator_costs[
+            "coordinator_peak_resident_memory_bytes"] > 0)
+    complete_child_process_costs_validated = (
+        cost_audit.get(
+            "all_child_process_receipts_reloaded_and_verified") is True
+        and cost_audit.get("full_task_scope_coverage_verified") is True
+        and cost_audit.get("all_signed_close_results_bound_to_cost_receipts")
+            is True)
+    complete_process_costs_validated = (coordinator_costs_complete
+        and complete_child_process_costs_validated)
     return {**result,
         "process_costs": [*setup["process_costs"], *result["process_costs"]],
         "protocol_digest": setup["protocol_plan"]["protocol_digest"],
         "bundle_name": setup["bundle_name"],
         "process_cost_receipts_recorded": True,
         "child_process_cost_audit": cost_audit,
-        "complete_child_process_costs_validated": True,
-        "complete_process_costs_validated": False}
+        "coordinator_costs": coordinator_costs,
+        "complete_child_process_costs_validated":
+            complete_child_process_costs_validated,
+        "complete_process_costs_validated": complete_process_costs_validated}
 
 
 def reduce_binary_policy_history_process_costs(*, runtime: Any,
@@ -819,7 +1008,38 @@ def reduce_binary_policy_history_process_costs(*, runtime: Any,
                         "peak_memory_bytes"))):
             raise BinaryHistoryLifecycleError(
                 "binary_history_cost_reducer_receipt_mismatch")
-        verified_entries.append(dict(entry))
+        verified_entry = dict(entry)
+        if (entry.get("lifecycle_scope") in {"source", "target-task"}
+                and role == "runner"):
+            response_receipt_digest = audited.get(
+                "response_acquisition_receipt_digest")
+            response_feedback_count = audited.get(
+                "response_feedback_label_count")
+            if response_receipt_digest is None:
+                if response_feedback_count is not None:
+                    raise BinaryHistoryLifecycleError(
+                        "binary_history_cost_reducer_response_binding_invalid")
+            elif (not isinstance(response_receipt_digest, str)
+                    or _DIGEST.fullmatch(response_receipt_digest) is None
+                    or type(response_feedback_count) is not int
+                    or response_feedback_count < 0):
+                raise BinaryHistoryLifecycleError(
+                    "binary_history_cost_reducer_response_binding_invalid")
+            verified_entry["_audited_response_acquisition_receipt_digest"] = (
+                response_receipt_digest)
+            verified_entry["_audited_response_feedback_label_count"] = (
+                response_feedback_count)
+        if (entry.get("lifecycle_scope") in {
+                "source-close", "generation-close"}
+                and role == "oracle"):
+            response_packet_digest = audited.get("response_packet_digest")
+            if (not isinstance(response_packet_digest, str)
+                    or _DIGEST.fullmatch(response_packet_digest) is None):
+                raise BinaryHistoryLifecycleError(
+                    "binary_history_cost_reducer_close_response_invalid")
+            verified_entry["_audited_response_packet_digest"] = (
+                response_packet_digest)
+        verified_entries.append(verified_entry)
 
     def rows_for(scope: str) -> list[dict[str, Any]]:
         return [entry for entry in verified_entries
@@ -865,6 +1085,36 @@ def reduce_binary_policy_history_process_costs(*, runtime: Any,
                     != begins[0].get("scope_arm_condition")):
                 raise BinaryHistoryLifecycleError(
                     "binary_history_cost_reducer_begin_missing")
+            feedback_counts = [row.get("task_feedback_label_count")
+                for row in group]
+            acquisition_digests = [row.get(
+                "task_acquisition_receipt_digest") for row in group]
+            if (any(type(count) is not int or count < 0
+                    for count in feedback_counts)
+                    or len(set(feedback_counts)) != 1
+                    or any(not isinstance(digest, str)
+                        or _DIGEST.fullmatch(digest) is None
+                        for digest in acquisition_digests)
+                    or len(set(acquisition_digests)) != 1):
+                raise BinaryHistoryLifecycleError(
+                    "binary_history_cost_reducer_acquisition_binding_invalid")
+            expected_feedback_count = feedback_counts[0]
+            terminal_runner_rows = [row for row in group
+                if row.get("role") == "runner"
+                and row.get(
+                    "_audited_response_acquisition_receipt_digest") is not None]
+            if (len(terminal_runner_rows) != 1
+                    or terminal_runner_rows[0].get(
+                        "_audited_response_acquisition_receipt_digest")
+                        != acquisition_digests[0]
+                    or terminal_runner_rows[0].get(
+                        "_audited_response_feedback_label_count")
+                        != expected_feedback_count):
+                raise BinaryHistoryLifecycleError(
+                    "binary_history_cost_reducer_response_binding_invalid")
+            if expected_feedback_count > (len(group) - 1) // 2:
+                raise BinaryHistoryLifecycleError(
+                    "binary_history_cost_reducer_feedback_pair_invalid")
             oracle_indices: set[int] = set()
             runner_indices: set[int] = set()
             for row in group:
@@ -887,8 +1137,9 @@ def reduce_binary_policy_history_process_costs(*, runtime: Any,
                 else:
                     raise BinaryHistoryLifecycleError(
                         "binary_history_cost_reducer_task_call_invalid")
+            expected_indices = set(range(expected_feedback_count))
             if (oracle_indices != runner_indices
-                    or oracle_indices != set(range(len(oracle_indices)))):
+                    or oracle_indices != expected_indices):
                 raise BinaryHistoryLifecycleError(
                     "binary_history_cost_reducer_feedback_pair_invalid")
 
@@ -952,6 +1203,25 @@ def reduce_binary_policy_history_process_costs(*, runtime: Any,
             for row in generation_close):
         raise BinaryHistoryLifecycleError(
             "binary_history_cost_reducer_generation_close_scope_invalid")
+    close_result_bindings = lifecycle_result.get(
+        "verified_close_result_packet_digests")
+    if (not isinstance(close_result_bindings, Mapping)
+            or set(close_result_bindings) != {"source", "generations"}
+            or not isinstance(close_result_bindings.get("source"), str)
+            or _DIGEST.fullmatch(close_result_bindings["source"]) is None
+            or not isinstance(close_result_bindings.get("generations"), list)
+            or len(close_result_bindings["generations"]) != 3
+            or any(not isinstance(value, str) or _DIGEST.fullmatch(value) is None
+                for value in close_result_bindings["generations"])):
+        raise BinaryHistoryLifecycleError(
+            "binary_history_cost_reducer_close_binding_invalid")
+    if (source_close[0].get("_audited_response_packet_digest")
+            != close_result_bindings["source"]
+            or any(row.get("_audited_response_packet_digest")
+                != close_result_bindings["generations"][
+                    row["generation_index"]] for row in generation_close)):
+        raise BinaryHistoryLifecycleError(
+            "binary_history_cost_reducer_close_binding_invalid")
     if (any(row.get("role") != "oracle-control" for row in setup
             if row.get("request_name") == "ensure-key")
             or any(row.get("role") != "custodian" for row in setup
@@ -976,12 +1246,24 @@ def reduce_binary_policy_history_process_costs(*, runtime: Any,
             if row.get("cpu_time_ns") is not None]
         memory_rows = [row["peak_memory_bytes"] for row in rows
             if row.get("peak_memory_bytes") is not None]
+        task_feedback: dict[str, int] = {}
+        for row in rows:
+            receipt_digest = row.get("task_acquisition_receipt_digest")
+            if receipt_digest is None:
+                continue
+            count = row.get("task_feedback_label_count")
+            prior_count = task_feedback.setdefault(receipt_digest, count)
+            if prior_count != count:
+                raise BinaryHistoryLifecycleError(
+                    "binary_history_cost_reducer_acquisition_binding_invalid")
         return {"process_count": len(rows),
             "wall_clock_ns": sum(row["wall_clock_ns"] for row in rows),
             "cpu_time_ns": sum(cpu_rows),
             "cpu_measurement_count": len(cpu_rows),
             "peak_memory_bytes": max(memory_rows, default=0),
-            "peak_memory_measurement_count": len(memory_rows)}
+            "peak_memory_measurement_count": len(memory_rows),
+            "task_count": len(task_feedback),
+            "feedback_label_count": sum(task_feedback.values())}
 
     by_source_policy = {policy: summarize([row for row in source
         if row.get("source_policy_id") == policy]) for policy in source_policies}
@@ -1003,6 +1285,15 @@ def reduce_binary_policy_history_process_costs(*, runtime: Any,
         "lifecycle_scope": row["lifecycle_scope"],
         "scope_arm_condition": row["scope_arm_condition"],
         "generation_index": row.get("generation_index"),
+        "task_feedback_label_count": row.get("task_feedback_label_count"),
+        "task_acquisition_receipt_digest": row.get(
+            "task_acquisition_receipt_digest"),
+        "audited_response_feedback_label_count": row.get(
+            "_audited_response_feedback_label_count"),
+        "audited_response_acquisition_receipt_digest": row.get(
+            "_audited_response_acquisition_receipt_digest"),
+        "audited_response_packet_digest": row.get(
+            "_audited_response_packet_digest"),
     } for row in verified_entries), key=lambda row: row["request_digest"])
     semantic = {"schema_version":
             "sentientos.binary_policy_history_process_cost_audit:v1",
@@ -1014,9 +1305,13 @@ def reduce_binary_policy_history_process_costs(*, runtime: Any,
         "source_by_policy": by_source_policy,
         "generation_by_arm": by_generation_arm,
         "generation_close": by_generation_close,
+        "verified_close_result_packet_digests": dict(close_result_bindings),
         "all_receipt_references_unique": True,
         "all_child_process_receipts_reloaded_and_verified": True,
         "full_task_scope_coverage_verified": True,
+        "runner_terminal_acquisition_receipts_reloaded_and_verified": True,
+        "feedback_label_receipt_coverage_verified": True,
+        "all_signed_close_results_bound_to_cost_receipts": True,
         "oracle_close_cost_validation_flag_unchanged": False,
         "authority": False}
     return {**semantic, "audit_digest": _digest(semantic)}

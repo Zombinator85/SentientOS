@@ -17,22 +17,24 @@ from sentientos.experimental_procedural_skill import (
     execute_experimental_candidate,
 )
 from tools.score_boolean_procedure_cycle_independent import (
-    TEXT_CANDIDATE_GRAMMAR,
-    audit_text_candidate_minimum_depth,
+    TEXT_MODULO_CANDIDATE_GRAMMAR,
+    audit_text_length_modulo_minimum_depth,
 )
 from work.binary_policy_history_baseline_scorer import (
     TARGET_FAMILY_BY_GENERATION,
     baseline_target_family_definitions,
+    baseline_source_family_definitions,
 )
 from work.binary_policy_history_candidate_library import (
     SOURCE_FAMILY_BY_KIND,
+    SOURCE_MODULUS_BY_FAMILY,
     build_binary_policy_history_candidate_library,
 )
 
 
-COHORT_SCHEMA = "sentientos.binary_policy_history_baseline_cohort:v2"
+COHORT_SCHEMA = "sentientos.binary_policy_history_baseline_cohort:v3"
 COHORT_AUDIT_SCHEMA = (
-    "sentientos.binary_policy_history_baseline_cohort_audit:v3")
+    "sentientos.binary_policy_history_baseline_cohort_audit:v4")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 DEPTHS = (1, 2, 3)
 TASKS_PER_DEPTH = 2
@@ -59,26 +61,28 @@ def _nonce(prefix: str) -> str:
 
 def _symbol_table() -> tuple[str, str, str, str]:
     while True:
-        symbols = tuple("sym" + secrets.token_hex(16) for _ in range(4))
+        symbols = tuple(secrets.token_hex(length)
+            for length in (4, 5, 5, 6))
         if (len(set(symbols)) == 4
                 and not any(left in right or right in left
                     for index, left in enumerate(symbols)
                     for right in symbols[index + 1:])):
-            return tuple(sorted(symbols))
+            return symbols
 
 
-def _task(*, family_id: str, terminal_op: str, depth: int,
+def _task(*, family_id: str, terminal_op: str, modulus: int, depth: int,
         task_index: int, symbols: tuple[str, str, str, str]
         ) -> tuple[dict[str, Any], str, str]:
     a, b, x, y = symbols
-    marker = symbols[0]
+    residue = task_index % modulus
     if depth == 1:
-        program = [{"op": terminal_op, "value": marker}]
+        program = [{"op": terminal_op, "modulus": modulus,
+            "residue": residue}]
     elif depth == 2:
         program = [
             {"op": "text_replace_literal", "target": a,
                 "replacement": x},
-            {"op": terminal_op, "value": x + b},
+            {"op": terminal_op, "modulus": modulus, "residue": residue},
         ]
     elif depth == 3:
         program = [
@@ -86,13 +90,13 @@ def _task(*, family_id: str, terminal_op: str, depth: int,
                 "replacement": x},
             {"op": "text_replace_literal", "target": b,
                 "replacement": y},
-            {"op": terminal_op, "value": x + y},
+            {"op": terminal_op, "modulus": modulus, "residue": residue},
         ]
     else:
         raise ValueError("baseline_cohort_depth_invalid")
 
-    prefix = "" if terminal_op == "text_starts_with_literal" else _nonce("pre")
-    suffix = "" if terminal_op == "text_ends_with_literal" else _nonce("post")
+    prefix = _nonce("pre")
+    suffix = _nonce("post")
     nonce = secrets.token_hex(32)
     task_suffix = f"{task_index}-{secrets.token_hex(8)}"
     task = {
@@ -136,10 +140,9 @@ def _identifiable_probe_rows(*, task: dict[str, Any],
 
     depth = len(task["program"])
     a, b, x, y = symbols
-    terminal_literal = task["program"][-1].get("value")
     if depth == 1:
-        marker = symbols[0]
         noise = [_nonce("n") for _ in range(14)]
+        marker = symbols[0]
         support = [f"{marker} {noise[0]}", f"{noise[1]} {marker}",
             f"{noise[2]} {marker} {noise[3]}",
             f"{noise[4]} {noise[5]}", f"{noise[6]} {marker}",
@@ -149,33 +152,32 @@ def _identifiable_probe_rows(*, task: dict[str, Any],
             f"{noise[12]} {marker} {noise[13]}"]
         acquisition_values = support[:8]
         qualification_values = support[8:10]
-        replaceable_positions: tuple[int, ...] = ()
     elif depth == 2:
         support = [a + b, x + b, a, b, x, b + a, a + x, x + x,
             b + x, x + a]
         acquisition_values = support[:8]
         qualification_values = support[8:10]
-        replaceable_positions = (5, 6, 7)
     else:
         support = [a + b, x + y, a + y, x + b, a, b, x, y,
             b + a, y + x]
         acquisition_values = support[:8]
         qualification_values = support[8:10]
-        replaceable_positions = ()
 
-    source_pattern = (a if depth == 1 else a + b)
-    terminal_op = task["program"][-1]["op"]
+    unavailable_heldout: set[str] = set(acquisition_values +
+        qualification_values)
 
-    def positive_probe(*, nonce_prefix: str) -> str:
-        nonce = _nonce(nonce_prefix)
-        if terminal_op == "text_starts_with_literal":
-            return source_pattern + " " + nonce
-        if terminal_op == "text_ends_with_literal":
-            return nonce + " " + source_pattern
-        return nonce + " " + source_pattern + " " + _nonce(nonce_prefix)
+    def heldout_value(*, expected: bool) -> str:
+        for length in range(1, 257):
+            value = "baseline-neutral-" + ("z" * length)
+            decorated = decorate(value)
+            if (execute_experimental_candidate(target, decorated) is expected
+                    and value not in unavailable_heldout):
+                unavailable_heldout.add(value)
+                return value
+        raise ValueError("baseline_cohort_heldout_probe_generation_failed")
 
-    heldout_positive = positive_probe(nonce_prefix="held")
-    heldout_values = [heldout_positive, _nonce("held"), _nonce("held")]
+    heldout_values = [heldout_value(expected=True),
+        heldout_value(expected=False), heldout_value(expected=False)]
     if len(set(qualification_values + heldout_values)) != 5:
         raise ValueError("baseline_cohort_probe_nonce_collision")
 
@@ -189,55 +191,49 @@ def _identifiable_probe_rows(*, task: dict[str, Any],
             "role": role, "input": decorate(value)}
             for position, (role, value) in enumerate(values)]
 
-    def matching_count(acquisition: list[str]) -> int:
-        inputs = [decorate(value) for value in acquisition]
-        target_outputs = [execute_experimental_candidate(target, value)
-            for value in inputs]
-        return sum([execute_experimental_candidate(candidate, value)
-            for value in inputs] == target_outputs for candidate in candidates)
-
-    # The original support examples verify the intended minimum task depth.
-    # If the fixed candidate archive still has an alias, replace only a
-    # non-anchor acquisition input with a deterministic grammar witness.
-    acquisition_matches = matching_count(acquisition_values)
-    replacements = 0
-    if acquisition_matches != 1:
-        atoms = (*symbols, "baseline-neutral-token")
-        domain = {""}
-        for length in range(1, 5):
-            for parts in itertools.product(atoms, repeat=length):
-                domain.add("".join(parts))
-                domain.add(" ".join(parts))
-        unavailable = set(acquisition_values + qualification_values +
-            heldout_values)
-        proposed_values = sorted(domain - unavailable,
-            key=lambda value: _digest(decorate(value)))
-        replacement_found = False
-        for position in replaceable_positions:
-            original = acquisition_values[position]
-            for proposed in proposed_values:
-                trial = acquisition_values.copy()
-                trial[position] = proposed
-                if matching_count(trial) != 1:
-                    continue
-                task["probe_rows"] = rows_for(trial)
-                certificate = audit_text_candidate_minimum_depth(task=task)
-                if (certificate.get("minimum_depth_verified") is True
-                        and certificate.get("grammar_id") ==
-                            TEXT_CANDIDATE_GRAMMAR):
-                    acquisition_values = trial
-                    replacement_found = True
-                    replacements = 1
-                    break
-            if replacement_found:
-                break
-            acquisition_values[position] = original
-        if not replacement_found:
-            raise ValueError(
-                "baseline_cohort_target_not_identifiable_at_verified_depth")
-
-    if matching_count(acquisition_values) != 1:
+    # Greedily select a balanced eight-input cover against the shared archive.
+    # Cache candidate predictions so each finite-domain input is evaluated
+    # once, then choose the input that most reduces the remaining hypotheses.
+    atoms = (*symbols, "baseline-neutral-token")
+    domain = {""}
+    for length in range(1, 5):
+        for parts in itertools.product(atoms, repeat=length):
+            domain.add("".join(parts))
+            domain.add(" ".join(parts))
+    unavailable = set(qualification_values + heldout_values)
+    proposed_values = sorted(domain - unavailable,
+        key=lambda value: _digest(decorate(value)))
+    prediction_cache: dict[str, tuple[bool, tuple[bool, ...]]] = {}
+    for value in proposed_values:
+        decorated = decorate(value)
+        prediction_cache[value] = (execute_experimental_candidate(
+            target, decorated), tuple(execute_experimental_candidate(
+                candidate, decorated) for candidate in candidates))
+    selected_values: list[str] = []
+    active_indices = tuple(range(len(candidates)))
+    class_counts = {False: 0, True: 0}
+    for _ in range(TARGET_PROBES_BY_ROLE["acquisition"]):
+        options = []
+        for value in proposed_values:
+            if value in selected_values:
+                continue
+            expected, outputs = prediction_cache[value]
+            if class_counts[expected] >= 4:
+                continue
+            remaining = tuple(index for index in active_indices
+                if outputs[index] is expected)
+            options.append((len(remaining), class_counts[expected],
+                _digest(decorate(value)), value, expected, remaining))
+        if not options:
+            raise ValueError("baseline_cohort_balanced_probe_cover_failed")
+        _, _, _, selected, expected, remaining = min(options)
+        selected_values.append(selected)
+        class_counts[expected] += 1
+        active_indices = remaining
+    acquisition_values = selected_values
+    if len(active_indices) != 1:
         raise ValueError("baseline_cohort_acquisition_signature_not_unique")
+    replacements = 0
     task["probe_rows"] = rows_for(acquisition_values)
     if any(execute_experimental_candidate(target, decorate(value)) is not
             expected for value, expected in zip(heldout_values,
@@ -253,7 +249,9 @@ def _identifiable_probe_rows(*, task: dict[str, Any],
         for position, (role, value) in enumerate(ordered)]
     return {"archive_candidate_count": len(candidates),
         "target_signature_unique": True,
-        "acquisition_probe_replacements": replacements}
+        "acquisition_probe_replacements": replacements,
+        "acquisition_positive_count": class_counts[True],
+        "acquisition_negative_count": class_counts[False]}
 
 
 def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
@@ -273,14 +271,14 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
     tasks = []
     wrappers: dict[str, tuple[str, str]] = {}
     family_depth_counts: dict[str, dict[str, int]] = {}
-    for _, (family_id, terminal_op) in enumerate(
+    for _, (family_id, terminal_op, modulus) in enumerate(
             TARGET_FAMILY_BY_GENERATION):
         family_depth_counts[family_id] = {str(depth): 0 for depth in DEPTHS}
         for depth in DEPTHS:
             for _ in range(TASKS_PER_DEPTH):
                 index = len(tasks)
                 task, prefix, suffix = _task(family_id=family_id,
-                    terminal_op=terminal_op,
+                    terminal_op=terminal_op, modulus=modulus,
                     depth=depth, task_index=index, symbols=symbols)
                 tasks.append(task)
                 wrappers[task["task_id"]] = (prefix, suffix)
@@ -290,6 +288,7 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
         "schema_version": COHORT_SCHEMA,
         "cohort_id": "baseline-" + secrets.token_hex(16),
         "protocol_digest": protocol_digest,
+        "literal_vocabulary": list(symbols),
         "target_family_definitions": definitions,
         "tasks": tasks,
     }
@@ -298,19 +297,26 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
     candidates_by_family = {family_id: [candidate for candidate
         in candidate_library["candidates"]
         if candidate["task_family_id"] == family_id]
-        for family_id, _ in TARGET_FAMILY_BY_GENERATION}
+        for family_id, _, _ in TARGET_FAMILY_BY_GENERATION}
     identifiability_rows = []
     seen_inputs: set[str] = set()
-    for task in tasks:
+    for task_index, task in enumerate(tasks):
         prefix, suffix = wrappers[task["task_id"]]
         identifiability = _identifiable_probe_rows(task=task,
             candidates=candidates_by_family[task["task_family_id"]],
             symbols=symbols, prefix=prefix, suffix=suffix)
         identifiability_rows.append(identifiability)
-        certificate = audit_text_candidate_minimum_depth(task=task)
+        certificate = audit_text_length_modulo_minimum_depth(task=task,
+            literal_vocabulary=symbols)
         if (certificate.get("minimum_depth_verified") is not True
-                or certificate.get("grammar_id") != TEXT_CANDIDATE_GRAMMAR):
-            raise ValueError("baseline_cohort_minimum_depth_not_verified")
+                or certificate.get("candidate_grammar_id")
+                    != TEXT_MODULO_CANDIDATE_GRAMMAR):
+            raise ValueError("baseline_cohort_minimum_depth_not_verified:"
+                f"task_index={task_index};"
+                f"status={certificate.get('search_status')};"
+                f"target_depth={certificate.get('target_program_depth')};"
+                f"minimum_depth={certificate.get('minimum_candidate_depth')};"
+                f"target_fits={certificate.get('target_program_fits_visible_examples')}")
         for row in task["probe_rows"]:
             value_digest = _digest({"input_type": task["input_type"],
                 "input": row["input"]})
@@ -328,9 +334,9 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
         "target_task_count": len(tasks),
         "target_family_ids_by_generation": {
             str(generation): family_id for generation,
-            (family_id, _) in enumerate(TARGET_FAMILY_BY_GENERATION)},
+            (family_id, _, _) in enumerate(TARGET_FAMILY_BY_GENERATION)},
         "task_depths_by_family": family_depth_counts,
-        "minimum_depth_grammar": TEXT_CANDIDATE_GRAMMAR,
+        "minimum_depth_grammar": TEXT_MODULO_CANDIDATE_GRAMMAR,
         "minimum_depth_certificates_verified": True,
         "target_families_semantically_distinct": True,
         "pairwise_family_witnesses_verified": 3,
@@ -373,7 +379,8 @@ def prepare_binary_policy_history_source_roster(*,
     tasks: list[dict[str, Any]] = []
 
     def make_inputs(*, source_kind: str, marker: str | None,
-            parity: int | None, task_index: int) -> list[dict[str, Any]]:
+            parity: int | None, modulus: int | None, residue: int | None,
+            task_index: int) -> list[dict[str, Any]]:
         rows = []
         total = sum(SOURCE_PROBES_BY_ROLE.values())
         for probe_index in range(total):
@@ -388,13 +395,34 @@ def prepare_binary_policy_history_source_roster(*,
                 elif source_kind == "last":
                     last = (token_c + marker) if positive else token_c
                     value = [token_a, token_b, last]
+                elif source_kind == "modulo":
+                    assert modulus is not None and residue is not None
+                    desired_residue = residue if positive else (
+                        residue + 1) % modulus
+                    fixed_length = len(token_a) + len(token_b)
+                    padding = (desired_residue - fixed_length) % modulus
+                    value = token_a + ("z" * padding) + token_b
+                elif source_kind == "sequence-parity":
+                    assert parity is not None
+                    desired_parity = parity if positive else 1 - parity
+                    value = [token_a, token_b, token_c]
+                    value.append(_nonce("w"))
+                    if len(value) % 2 != desired_parity:
+                        value.append(_nonce("w"))
+                elif source_kind == "sequence-contains":
+                    assert marker is not None
+                    value = ([token_a, marker, token_b] if positive else
+                        [token_a, token_b, token_c])
                 else:
+                    raise ValueError("baseline_source_input_kind_invalid")
+                if source_kind == "parity":
                     value = token_a + token_b
+                    assert parity is not None
                     target_parity = parity if positive else 1 - parity
                     if len(value) % 2 != target_parity:
                         value += "z"
                 input_type = ("sequence_text" if source_kind in {
-                    "first", "last"} else "text")
+                    "first", "last", "sequence-parity"} else "text")
                 value_digest = _digest({"input_type": input_type,
                     "input": value})
                 if value_digest not in seen_inputs:
@@ -411,28 +439,38 @@ def prepare_binary_policy_history_source_roster(*,
         count = (NEGATIVE_SOURCE_TASKS if role == "negative_control" else
             SOURCE_TASKS_PER_RELATED_FAMILY)
         for task_number in range(count):
-            if source_op == "text_length_parity":
-                kind, marker, parity = "parity", None, task_number % 2
-                program = [{"op": source_op, "parity": parity}]
-            else:
-                kind = "first" if source_op == (
-                    "sequence_first_contains_literal") else "last"
-                marker = symbols[(source_index + task_number) % len(symbols)]
-                parity = None
+            if source_op == "text_length_modulo":
+                kind, marker, parity = "modulo", None, None
+                modulus = SOURCE_MODULUS_BY_FAMILY[family_id]
+                residue = task_number % modulus
+                program = [{"op": source_op, "modulus": modulus,
+                    "residue": residue}]
+            elif source_op == "sequence_contains_literal":
+                kind, modulus, parity, residue = (
+                    "sequence-contains", None, None, None)
+                marker = f"baseline-source-marker-{task_number}"
                 program = [{"op": source_op, "value": marker}]
+            else:
+                raise ValueError("baseline_source_family_operation_invalid")
+            if kind in {"first", "last"}:
+                marker = symbols[(source_index + task_number) % len(symbols)]
+                parity, modulus, residue = None, None, None
             task_suffix = f"{source_index}-{secrets.token_hex(8)}"
             tasks.append({
                 "schema_version": "sentientos.boolean_procedure_cycle_task:v1",
                 "task_id": "baseline-source-task-" + task_suffix,
                 "task_family_id": family_id,
-                "input_type": ("sequence_text" if kind in {"first", "last"}
+                "input_type": ("sequence_text" if kind in {
+                    "first", "last", "sequence-parity",
+                    "sequence-contains"}
                     else "text"),
                 "program": program,
                 "recurrence_context_id": "ctx_" + secrets.token_hex(32),
                 "recurrence_context_status": "stable",
                 "custody_nonce": secrets.token_hex(32),
                 "probe_rows": make_inputs(source_kind=kind, marker=marker,
-                    parity=parity, task_index=source_index),
+                    parity=parity, modulus=modulus, residue=residue,
+                    task_index=source_index),
             })
             source_index += 1
 
@@ -457,6 +495,9 @@ def prepare_binary_policy_history_source_roster(*,
         "source_tasks_by_family": {
             family_id: sum(task["task_family_id"] == family_id for task in tasks)
             for family_id, _, _ in SOURCE_FAMILY_BY_KIND},
+        "source_family_definitions": baseline_source_family_definitions(),
+        "source_families_semantically_distinct": True,
+        "source_family_witnesses_verified": len(SOURCE_FAMILY_BY_KIND),
         "planned_paired_task_counts_by_query_policy": {
             "maximum_entropy:v1": {"relevant": 4,
                 "negative_control": NEGATIVE_SOURCE_TASKS, "total": 14},

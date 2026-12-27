@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import itertools
 import json
 import re
 from collections import Counter
@@ -35,6 +36,8 @@ _MAX_STRING = 4096
 _MAX_SEQUENCE = 256
 _MAX_PROGRAM = 16
 TEXT_CANDIDATE_GRAMMAR = "sentientos.text_candidate_grammar:tokens-v1"
+TEXT_MODULO_CANDIDATE_GRAMMAR = (
+    "sentientos.text_modulo_candidate_grammar:tokens-v1")
 SEQUENCE_CANDIDATE_GRAMMAR = (
     "sentientos.boolean_procedure_candidate_search:typed-sequence-v1")
 _CERTIFIED_TEXT_TASK_FAMILY = "typed-text-boolean-cycle-v2"
@@ -164,6 +167,14 @@ def _operation_signature(operation: Any) -> tuple[str, str]:
         if (set(operation) != {"op", "parity"}
                 or type(operation["parity"]) is not int
                 or operation["parity"] not in {0, 1}):
+            raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
+        return "text", "boolean"
+    if name == "text_length_modulo":
+        if (set(operation) != {"op", "modulus", "residue"}
+                or type(operation["modulus"]) is not int
+                or not 2 <= operation["modulus"] <= 16
+                or type(operation["residue"]) is not int
+                or not 0 <= operation["residue"] < operation["modulus"]):
             raise BooleanProcedureScoreError("boolean_cycle_operation_invalid")
         return "text", "boolean"
     if name in {"sequence_contains_literal",
@@ -616,6 +627,8 @@ def _apply_reference_operation(value: Any,
         return value.endswith(operation["value"])
     if name == "text_length_parity":
         return len(value) % 2 == operation["parity"]
+    if name == "text_length_modulo":
+        return len(value) % operation["modulus"] == operation["residue"]
     if name == "sequence_contains_literal":
         return any(operation["value"] in item for item in value)
     if name == "sequence_first_contains_literal":
@@ -793,6 +806,133 @@ def audit_text_candidate_minimum_depth(*, task: Mapping[str, Any]
         "observed_token_count": len(words),
         "tested_shorter_candidate_count": tested,
         "minimum_depth_verified": True}
+
+
+def audit_text_length_modulo_minimum_depth(*, task: Mapping[str, Any],
+        literal_vocabulary: Sequence[str], max_candidates: int = 4_096
+        ) -> dict[str, Any]:
+    """Certify minimum replacement-chain depth for a fixed modulo family.
+
+    The finite grammar has the task's fixed length modulus, every residue for
+    that modulus, and the two ordered literal rewrites declared by the
+    four-symbol cohort vocabulary: symbol 0 to symbol 2, then symbol 1 to
+    symbol 3. Programs use zero, one, or both rewrites in that order. Only
+    acquisition and qualification labels are evaluated. The target itself
+    must fit; no shorter candidate may fit those visible labels.
+    """
+    checked = _validate_task(task)
+    vocabulary = tuple(literal_vocabulary) if isinstance(
+        literal_vocabulary, Sequence) and not isinstance(
+            literal_vocabulary, (str, bytes)) else ()
+    if (checked["input_type"] != "text"
+            or len(vocabulary) != 4
+            or any(not isinstance(value, str) or not value or len(value) > 256
+                for value in vocabulary)
+            or len(set(vocabulary)) != len(vocabulary)
+            or type(max_candidates) is not int or max_candidates < 1):
+        raise BooleanProcedureScoreError(
+            "text_modulo_candidate_grammar_input_invalid")
+    target_program = checked["program"]
+    target_depth = len(target_program)
+    if (target_depth > 3 or target_program[-1].get("op")
+            != "text_length_modulo"):
+        raise BooleanProcedureScoreError(
+            "text_modulo_candidate_reference_outside_grammar")
+    terminal = target_program[-1]
+    modulus = terminal["modulus"]
+    if (type(modulus) is not int or not 2 <= modulus <= 16
+            or any(operation.get("op") != "text_replace_literal"
+                for operation in target_program[:-1])):
+        raise BooleanProcedureScoreError(
+            "text_modulo_candidate_reference_outside_grammar")
+    transforms = ((vocabulary[0], vocabulary[2]),
+        (vocabulary[1], vocabulary[3]))
+    target_transforms = tuple((operation.get("target"),
+        operation.get("replacement")) for operation in target_program[:-1])
+    allowed_transform_sequences = {1: ((),), 2: ((transforms[0],),
+            (transforms[1],)), 3: (transforms,)}
+    if target_transforms not in allowed_transform_sequences[target_depth]:
+        raise BooleanProcedureScoreError(
+            "text_modulo_candidate_reference_outside_grammar")
+    rows = [row for row in checked["probe_rows"]
+        if row["role"] in {"acquisition", "qualification"}]
+    if not any(row["role"] == "acquisition" for row in rows) or not any(
+            row["role"] == "qualification" for row in rows):
+        raise BooleanProcedureScoreError(
+            "text_modulo_candidate_probe_roles_incomplete")
+    visible_answers = tuple(_reference_answer(checked, row["input"])
+        for row in rows)
+    transforms = tuple({"op": "text_replace_literal", "target": target,
+        "replacement": replacement} for target, replacement in transforms)
+    predicates = tuple({"op": "text_length_modulo", "modulus": modulus,
+        "residue": residue} for residue in range(modulus))
+    candidate_digests: set[str] = set()
+    minimum_depth: int | None = None
+    minimum_fitting_count = 0
+    target_fits = False
+    candidate_count = 0
+    search_status = "search_exhausted"
+    # Stream the exhaustive shorter-depth search. Candidate spaces grow
+    # quadratically with the transform grammar, so never materialize them.
+    shorter_programs = itertools.chain.from_iterable(
+        ((predicate,) for predicate in predicates)
+        if transform_count == 0 else
+        itertools.product(transforms, predicates)
+        if transform_count == 1 else
+        ((*transforms, predicate) for predicate in predicates)
+        for transform_count in range(target_depth))
+    for program in itertools.chain(shorter_programs,
+            (tuple(target_program),)):
+        candidate_digest = _digest(program)
+        if candidate_digest in candidate_digests:
+            continue
+        candidate_digests.add(candidate_digest)
+        candidate_count += 1
+        if candidate_count > max_candidates:
+            search_status = "candidate_count_bound_exceeded"
+            break
+        results = []
+        for row in rows:
+            result: Any = row["input"]
+            for operation in program:
+                result = _apply_reference_operation(result, operation)
+            results.append(result)
+        if tuple(results) != visible_answers:
+            continue
+        depth = len(program)
+        if minimum_depth is None or depth < minimum_depth:
+            minimum_depth = depth
+            minimum_fitting_count = 1
+        elif depth == minimum_depth:
+            minimum_fitting_count += 1
+        if candidate_digest == _digest(target_program):
+            target_fits = True
+    minimum_verified = (search_status == "search_exhausted"
+        and target_fits and minimum_depth == target_depth)
+    semantic = {"schema_version":
+            "sentientos.text_modulo_minimum_depth_certificate:v1",
+        "task_digest": boolean_procedure_task_digest(task=checked),
+        "literal_vocabulary_digest": _digest(list(vocabulary)),
+        "candidate_grammar_id": TEXT_MODULO_CANDIDATE_GRAMMAR,
+        "search_status": search_status,
+        "candidate_count": candidate_count,
+        "visible_probe_count": len(rows),
+        "acquisition_probe_count": sum(row["role"] == "acquisition"
+            for row in rows),
+        "qualification_probe_count": sum(row["role"] == "qualification"
+            for row in rows),
+        "heldout_probe_count": sum(row["role"] == "heldout"
+            for row in checked["probe_rows"]),
+        "heldout_answers_accessed": False,
+        "modulus": modulus,
+        "target_program_depth": target_depth,
+        "minimum_candidate_depth": minimum_depth,
+        "minimum_depth_fitting_candidate_count": minimum_fitting_count,
+        "target_program_fits_visible_examples": target_fits,
+        "minimum_depth_verified": minimum_verified,
+        "answer_values_recorded": False,
+        "authority": False}
+    return {**semantic, "certificate_digest": _digest(semantic)}
 
 
 def _sequence_minimum_depth_candidates(*, words: Sequence[str],
