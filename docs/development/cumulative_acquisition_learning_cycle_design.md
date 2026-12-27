@@ -114,21 +114,20 @@ that endpoint.
 
 - The fresh batch-selection CPU cycle used the corrected lower-depth history
   scope and completed its source, seed, and three-generation lifecycle. The
-  official answer-free roster audit verified 18 unique matched tasks, no
-  cross-task input overlap, and minimum candidate depth under the declared
-  `sentientos.text_candidate_grammar:tokens-v1`: all six tasks had depth 1 in
-  generation 0, depth 2 in generation 1, and depth 3 in generation 2. Three
-  independently verified generation-close attestations each covered seven
-  conditions with six tasks per condition; every condition scored 18/18
-  held-out in every generation.
+  preserved frozen roster binds three generations, seven conditions, and two
+  matched task indices per condition-generation cell. Its declared
+  `sentientos.text_candidate_grammar:tokens-v1` audit checked the increasing
+  minimum-depth schedule; generation-close evidence covers the frozen task
+  roster. There are six generation-specific task entries per condition across
+  all three generations, not six tasks in each condition-generation cell.
 
   The signed selection records show that static and cumulative history chose
-  the same strategy for all six tasks in every generation. Both chose the
-  no-history strategy in generations 0 and 1. In generation 2, static and
-  cumulative history each chose `double_conditional_rewrite` for all six tasks,
-  while no-history chose `text_literal_predicate` for all six. Thus the seed
-  history changed the generation-2 choice; adding closed generation outcomes
-  to that history did not change selection relative to static seed history.
+  the same strategy for both task indices in every condition-generation cell.
+  In generation 0, both selected `text_literal_predicate`. In generations 1
+  and 2, both selected `double_conditional_rewrite` in each library setting.
+  The no-history arms remained the matched baseline. Thus the seed history
+  changed later selection; adding closed generation outcomes to that history
+  did not change selection relative to static seed history.
   The cumulative policy requests bind seed history alone in generation 0,
   seed plus generation 0 in generation 1, and seed plus generations 0 and 1
   in generation 2. Prior-generation outcome records were therefore eligible
@@ -141,64 +140,54 @@ that endpoint.
   added no evaluation reduction over static seed history. All conditions were
   at the accuracy ceiling.
 
-  The original receipt-derived breakdown reported each cell below in CPU
-  seconds / wall seconds for target-generation work, including selection-policy
-  attestation, acquisition, and qualification.
+  A read-only recheck of the frozen roster corrected the earlier coverage
+  interpretation. The canonical digest of the preserved cohort matches the
+  cohort digest in its freeze, and all three generation-close packets bind that
+  same cohort and protocol. The frozen roster contains three generations,
+  seven conditions, and two tasks per condition-generation cell: task indices
+  0 and 1, not six tasks per cell.
+
+  The 1,454 saved process-cost records pass their record and request digest
+  checks. Four are duplicate generation-zero cumulative-policy requests: each
+  has the same request payload digest and saved response packet digest as its
+  corresponding canonical policy request. Excluding exactly these four
+  duplicate invocations leaves 1,450 records and 1,450 CPU and peak-memory
+  measurements. Their totals exactly match the v1 checkpoint: 376.000 CPU
+  seconds, 725.047557584 wall seconds, and 31,072,256 peak bytes. The v1
+  checkpoint does not list per-stage receipt digests, so this is an exact
+  aggregate reconciliation rather than a direct receipt-by-receipt checkpoint
+  binding. No frozen cohort or receipt was modified during this audit.
+
+  The 1,224 nonduplicate target-generation records match their request payload
+  and saved runner or oracle response digests. They cover both task indices in
+  every generation-by-condition cell. Their receipt-derived costs, in CPU
+  seconds / wall seconds, are:
 
   | Generation | No library, no history | No library, static | No library, cumulative | Library, no history | Library, static | Library, cumulative | Ordinary exposure |
   | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-  | 0 | 6.23 / 9.915 | 5.02 / 8.188 | 4.71 / 7.431 | 71.86 / 116.233 | 73.55 / 118.033 | 72.32 / 115.892 | 6.02 / 9.470 |
-  | 1 | 6.13 / 9.824 | 4.85 / 7.837 | 4.76 / 7.530 | 70.09 / 112.841 | 69.42 / 112.285 | 66.39 / 107.186 | 5.69 / 9.117 |
-  | 2 | 10.19 / 15.340 | 10.60 / 16.486 | 9.52 / 14.350 | 75.19 / 120.028 | 76.53 / 122.565 | 76.44 / 121.969 | 10.21 / 15.285 |
-  | Total | 22.55 / 35.079 | 20.47 / 32.511 | 18.99 / 29.311 | 217.14 / 349.102 | 219.50 / 352.883 | 215.15 / 345.047 | 21.92 / 33.872 |
+  | 0 | 2.23 / 3.663 | 3.15 / 4.581 | 3.28 / 4.709 | 26.90 / 42.802 | 29.31 / 46.394 | 28.06 / 44.337 | 2.19 / 3.478 |
+  | 1 | 2.37 / 5.418 | 3.16 / 6.310 | 4.15 / 7.228 | 29.05 / 67.646 | 31.04 / 70.537 | 29.39 / 65.481 | 2.29 / 5.401 |
+  | 2 | 4.04 / 9.029 | 4.91 / 10.032 | 7.39 / 12.212 | 29.99 / 68.629 | 30.27 / 68.903 | 32.76 / 71.037 | 4.15 / 9.131 |
+  | Total | 8.64 / 18.110 | 11.22 / 20.922 | 14.82 / 24.149 | 85.94 / 179.077 | 90.62 / 185.834 | 90.21 / 180.855 | 8.63 / 18.010 |
 
-  The public generation summary previously omitted non-batched policy costs
-  from the per-task rows for both no-history arms and ordinary exposure, even
-  though those receipts were present in the overall lifecycle checkpoint. PR
-  #3986 assigns each non-batched policy receipt to its task summary.
-  Shared lifecycle work adds 57.04 CPU seconds and 83.170 wall seconds:
-  source tasks 24.80 / 36.899, seed tasks 26.29 / 39.261, source setup and close
-  1.65 / 2.051, other setup/control 2.39 / 2.753, and generation closes
-  1.91 / 2.206. The original report gave 792.76 CPU seconds and 1,260.977 wall
-  seconds for all seven arms and shared work. These receipts do not measure the
-  supervisor parent's own CPU or wall time.
+  The 42 nonduplicate target-policy attestations contribute 31.260 CPU seconds
+  and 43.157466639 wall seconds and are included in the table.
 
-  A follow-up custody audit found that the saved v1 lifecycle checkpoint has no
-  per-stage receipt references. It records 1,450 processes, 376.000 CPU seconds,
-  and 725.048 wall seconds. The current private receipt directory contains
-  1,454 digest-valid records totaling 379.070 CPU seconds and 729.433 wall
-  seconds. Summing the printed target-generation cells yields 735.72 CPU
-  seconds and 1,177.805 wall seconds, exceeding the totals of all 1,454
-  preserved receipts. The table therefore cannot be reconstructed from the
-  currently available receipt population. Without checkpoint-bound request and
-  record digests, the four extra
-  records and the per-arm table cannot be assigned to the exact completed
-  lifecycle. The cost table and totals above are retained as the original
-  reported reconstruction, but this audit cannot independently certify them
-  from the currently available receipt set. Treat the pilot's strategy and
-  held-out results as scored; treat its complete lifecycle cost comparisons as
-  unverified until the exact receipt population is recovered or independently
-  rebound. New v2 checkpoints record these receipt references.
-
-  A second read-only coverage check confirmed all 1,454 saved process-cost
-  records pass their record and request digest checks. The 1,228 records whose
-  request names identify a target generation and arm all resolve to saved
-  runner or oracle packets with matching response digests. However, those
-  request names cover only task indices 0 and 1 in each of the 21
-  generation-by-arm cells; the scored roster has six tasks per cell. Thus the
-  response packets in this receipt directory do not cover four of the six
-  scored tasks per cell, and the missing costs cannot be recovered by summing
-  these valid receipts. No frozen cohort or receipt was modified during this
-  audit.
+  Thus cumulative history cost more than static history without the library
+  (+3.60 CPU seconds; +3.227 wall seconds), and cost slightly less with the
+  library (-0.41 CPU seconds; -4.979 wall seconds). Shared source, seed,
+  setup, and close work accounts for the remaining 65.920 CPU seconds and
+  98.090175083 wall seconds of the reconciled lifecycle total; it is common
+  work and is not arbitrarily apportioned to target arms. The exact reported
+  target table above replaces the earlier unreconcilable reconstruction.
 
   The accounting defect is also confirmed in the implementation: for
   non-batched policy attestations, receipts were added to the generation's
   overall process-cost list but not to the per-task `policy_costs` list used
-  by the public summary. This affects the no-history and ordinary-exposure
-  arms. PR #3986 corrected that per-task assignment, but it cannot repair the
-  older checkpoint's missing bindings or restore absent receipt rows. The
-  defect's direction is established; the complete #4023 per-arm amount remains
-  unverified.
+  by the public summary. This affected the no-history and ordinary-exposure
+  summaries. PR #3986 corrected that per-task assignment. The policy receipts
+  are present in the reconciled ledger and are included in the target costs
+  above; the audit does not rely on the defective public per-task subtotals.
 
   The lifecycle runtime now fails closed if it finds a published runner or
   oracle response without its payload-bound process-cost receipt. A response
@@ -208,13 +197,14 @@ that endpoint.
   new incomplete ledgers, but it does not reconstruct missing historical #4023
   costs or by itself prove that a completed ledger contains every child call.
 
-  Under the original cost reconstruction, cumulative history was 1.48 CPU
-  seconds below static history without the library and 4.35 seconds below
-  static history with it. Those differences are not independently verified by
-  the follow-up receipt audit. The pilot shows a history-associated search-work
-  change at generation 2, but no incremental
-  selection or evaluation benefit from cumulative outcomes over static seed
-  history. It is not evidence of recursive improvement. The next baseline
+  The signed policy records show that cumulative-history requests included
+  prior closed-generation outcomes in generations one and two, and their
+  history/selection digests differ from static-history requests. The selected
+  strategy ID nevertheless matches the static arm in each corresponding
+  generation and library setting. Earlier outcomes therefore changed the
+  selector inputs but did not change the selected strategy in this cohort.
+  Cumulative history also did not reduce candidate evaluations relative to
+  static history. It is not evidence of recursive improvement. The next baseline
   should replicate acquisition-cost curves across fresh, distinct task families
   with the accounting fix in place, and measure negative transfer before
   adding abstraction or consolidation mechanisms. Private rosters, keys, and
