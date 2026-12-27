@@ -85,5 +85,8 @@ prefreeze audit and roster depth status. A candidate-count bound fails closed.
 This closes the fixture's same-generator depth-check gap. It does not establish
 semantic novelty: the fixture still has two tasks per generation, one family
 ID across generations, and generation-zero predicates that overlap prior text
-families. The frozen lifecycle path does not yet persist and reload this
-certificate, so no real typed run is authorized by this fixture-only change.
+families. The v5 freeze now stores the answer-free per-task certificates and
+the oracle recomputes them from the frozen roster and qualified source archive
+before processing typed-sequence requests. This verifies lifecycle reload and
+archive binding but does not authorize a real typed cohort: task-family
+novelty and full lifecycle cost inventory remain open.

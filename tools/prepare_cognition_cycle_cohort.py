@@ -569,6 +569,67 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
     return cohort, {**semantic, "audit_digest": _digest(semantic)}
 
 
+def audit_sequence_cycle_minimum_depth(*, cohort: Mapping[str, Any],
+        source_archive: Mapping[str, Any]) -> dict[str, Any]:
+    """Rebuild the independent sequence-depth certificates for a frozen roster.
+
+    The returned audit contains only task and archive commitments plus
+    answer-free depth certificates. Each certificate uses acquisition and
+    qualification outcomes only; held-out labels are never evaluated.
+    """
+    try:
+        audit_boolean_procedure_cycle_roster(cohort=cohort)
+        first_task = cohort["generations"][0]["tasks_by_condition"][
+            cohort["conditions"][0]][0]
+        if first_task.get("task_family_id") != SEQUENCE_COHORT_FAMILY:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_sequence_depth_family_invalid")
+        archive_digest = first_task["source_procedure_archive_digest"]
+        inventory = build_cycle_library_candidate_inventory(
+            archive=source_archive, expected_archive_digest=archive_digest,
+            input_type="text", output_type="text")
+        tasks_by_digest: dict[str, Mapping[str, Any]] = {}
+        for generation in cohort["generations"]:
+            tasks = generation["tasks_by_condition"][cohort["conditions"][0]]
+            for task in tasks:
+                task_digest = boolean_procedure_task_digest(task=task)
+                tasks_by_digest[task_digest] = task
+        task_certificates = []
+        for task_digest, task in sorted(tasks_by_digest.items()):
+            certificate = audit_sequence_candidate_minimum_depth(
+                task=task, library_inventory=inventory)
+            if not certificate["target_program_is_minimum_depth_candidate"]:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_sequence_minimum_depth_not_verified")
+            task_certificates.append({"task_digest": task_digest,
+                "certificate": certificate})
+        certificate_map = {row["task_digest"]: row["certificate"]
+            for row in task_certificates}
+        roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort,
+            sequence_minimum_depth_certificates=certificate_map)
+        if not all(row["minimum_candidate_depth_verified"]
+                and row["candidate_grammar_id"] == SEQUENCE_SEARCH_GRAMMAR
+                for row in roster_audit["generation_rows"]):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_sequence_roster_depth_audit_incomplete")
+    except (KeyError, TypeError, ValueError) as exc:
+        if isinstance(exc, BooleanProcedureScoreError):
+            raise
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_depth_audit_invalid") from exc
+    semantic = {"schema_version":
+            "sentientos.sequence_cycle_minimum_depth_audit:v1",
+        "cohort_digest": _digest(cohort),
+        "source_procedure_archive_digest": inventory[
+            "procedure_archive_digest"],
+        "candidate_inventory_digest": inventory["inventory_digest"],
+        "task_certificates": task_certificates,
+        "generation_depth_verified": True,
+        "answer_values_recorded": False,
+        "authority": False}
+    return {**semantic, "audit_digest": _digest(semantic)}
+
+
 def _task(*, generation: int, task_index: int) -> dict[str, Any]:
     nonce = secrets.token_hex(32)
     task_suffix = f"g{generation}-t{task_index}-{nonce[:8]}"
