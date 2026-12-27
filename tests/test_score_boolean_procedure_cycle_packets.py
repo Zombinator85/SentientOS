@@ -38,6 +38,10 @@ from tools.boolean_procedure_cycle_strategy_policy import (
     create_cycle_strategy_policy_attestation,
     verify_cycle_strategy_policy_attestation,
 )
+from tools.boolean_procedure_cycle_treatment_binding import (
+    build_cycle_treatment_binding,
+    verify_cycle_treatment_attestation,
+)
 from tools.search_boolean_procedure_cycle_candidates import DEFAULT_STRATEGY_ORDER
 from tools.search_boolean_procedure_cycle_candidates import CycleSearchEventCapture
 
@@ -276,6 +280,47 @@ def test_oracle_attests_roster_bound_no_history_policy(signed_cohort):
             seed_cohort=seed_cohort, key=key,
             public_key=public, key_id=KEY_ID,
             expected_source_archive_digest="sha256:" + "0" * 64)
+
+
+def test_oracle_attests_treatment_binding_only_for_frozen_roster_task(
+        signed_cohort):
+    cohort, key, public = signed_cohort
+    seed_cohort = {"fixture": "seed"}
+    condition = "no-library-no-history"
+    task = cohort["generations"][0]["tasks_by_condition"][condition][0]
+    binding = build_cycle_treatment_binding(
+        treatment_id="primitive",
+        task_digest=boolean_procedure_task_digest(task=task),
+        protocol_digest=PROTOCOL_DIGEST,
+        source_archive_digest=ARCHIVE_DIGEST,
+        search_implementation_digest=SCORER_DIGEST,
+        max_candidate_evaluations=100)
+    request = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_request:v1",
+        "action": "treatment_binding_attestation",
+        "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
+        "generation_index": 0, "arm_condition": condition,
+        "protocol_digest": PROTOCOL_DIGEST,
+        "scorer_software_digest": SCORER_DIGEST,
+        "signing_key_id": KEY_ID, "treatment_binding": binding}
+    packet = _process_request(request=request, cohort=cohort,
+        seed_cohort=seed_cohort, key=key, public_key=public, key_id=KEY_ID)
+    assert packet["action"] == "treatment_binding_attestation"
+    assert packet["treatment_binding"] == binding
+    assert packet["answer_values_revealed"] is False
+    assert verify_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, public_key=public,
+        attestation=packet["attestation"])
+
+    request["treatment_binding"] = {**binding,
+        "task_digest": "sha256:" + "0" * 64}
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_treatment_binding_invalid"):
+        _process_request(request=request, cohort=cohort,
+            seed_cohort=seed_cohort, key=key, public_key=public, key_id=KEY_ID)
 
 
 def test_oracle_rejects_no_history_policy_with_wrong_task_profile(signed_cohort):

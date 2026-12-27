@@ -47,6 +47,10 @@ from tools.boolean_procedure_cycle_strategy_policy import (
     verify_cycle_strategy_policy,
     verify_cycle_strategy_policy_attestation,
 )
+from tools.boolean_procedure_cycle_treatment_binding import (
+    create_cycle_treatment_attestation,
+    verify_cycle_treatment_binding,
+)
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
     verify_cycle_search_event_payload,
@@ -113,6 +117,7 @@ _ARM_SLUGS = {
 }
 _SCORER_FILES = (
     "tools/boolean_procedure_cycle_strategy_policy.py",
+    "tools/boolean_procedure_cycle_treatment_binding.py",
     "tools/score_boolean_procedure_cycle_packets.py",
     "tools/score_boolean_procedure_cycle_independent.py",
     "work/binary_policy_history_baseline_scorer.py",
@@ -3807,6 +3812,49 @@ def _process_request(*, request: Mapping[str, Any],
             scorer_software_digest=request["scorer_software_digest"],
             signing_key_id=key_id, public_key=public_key, signer=key.sign)
         return {**packet, "oracle_public_key_hex": public_key.hex()}
+    if request.get("action") == "treatment_binding_attestation":
+        expected = common | {"generation_index", "arm_condition",
+            "treatment_binding"}
+        if (set(request) != expected
+                or type(request.get("generation_index")) is not int
+                or request.get("arm_condition") not in CYCLE_CONDITIONS):
+            raise CycleOraclePacketError("cycle_oracle_request_fields_invalid")
+        try:
+            binding = verify_cycle_treatment_binding(
+                binding=request["treatment_binding"])
+        except ValueError as exc:
+            raise CycleOraclePacketError(
+                "cycle_oracle_treatment_binding_invalid") from exc
+        if binding["protocol_digest"] != request["protocol_digest"]:
+            raise CycleOraclePacketError(
+                "cycle_oracle_treatment_binding_scope_invalid")
+        task = _find_task(cohort=cohort,
+            generation_index=request["generation_index"],
+            arm_condition=request["arm_condition"],
+            task_digest=binding["task_digest"])
+        attestation = create_cycle_treatment_attestation(
+            binding=binding,
+            scorer_software_digest=request["scorer_software_digest"],
+            signing_key_id=key_id, signer=key.sign)
+        semantic = {
+            "schema_version": PACKET_SCHEMA,
+            "action": "treatment_binding_attestation",
+            "cohort_digest": request["cohort_digest"],
+            "seed_cohort_digest": request["seed_cohort_digest"],
+            "generation_index": request["generation_index"],
+            "arm_condition": request["arm_condition"],
+            "protocol_digest": request["protocol_digest"],
+            "scorer_software_digest": request["scorer_software_digest"],
+            "signing_key_id": key_id,
+            "task_digest": boolean_procedure_task_digest(task=task),
+            "treatment_binding": binding,
+            "attestation": attestation,
+            "answer_values_revealed": False,
+            "heldout_answers_accessed": False,
+            "authority": False,
+        }
+        return {**semantic, "packet_digest": _digest(semantic),
+            "oracle_public_key_hex": public_key.hex()}
     if request.get("action") == "policy_attestation":
         expected = common | {"generation_index", "strategy_policy"}
         if set(request) != expected:

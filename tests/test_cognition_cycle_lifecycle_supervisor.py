@@ -5,10 +5,16 @@ import os
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tools import cognition_cycle_lifecycle_supervisor as supervisor
 
 from tools.boolean_procedure_cycle_strategy_policy import (
     SOURCE_BOOTSTRAP_ARCHIVE_DIGEST,
+)
+from tools.boolean_procedure_cycle_treatment_binding import (
+    build_cycle_treatment_binding,
+    create_cycle_treatment_attestation,
 )
 from tools.prepare_cognition_cycle_cohort import (
     CYCLE_CONDITIONS,
@@ -565,6 +571,70 @@ def test_history_policy_batch_runtime_binds_every_task_attestation(monkeypatch):
             scorer_software_digest=semantic["scorer_software_digest"],
             signing_key_id=semantic["signing_key_id"],
             seed_close_result_name="cycle-score-seed-close.result.json")
+
+
+def test_runtime_verifies_treatment_attestation_packet(monkeypatch):
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    treatment_binding = build_cycle_treatment_binding(
+        treatment_id="primitive", task_digest="sha256:" + "1" * 64,
+        protocol_digest="sha256:" + "c" * 64,
+        source_archive_digest="sha256:" + "d" * 64,
+        search_implementation_digest="sha256:" + "e" * 64,
+        max_candidate_evaluations=100)
+    attestation = create_cycle_treatment_attestation(
+        binding=treatment_binding, scorer_software_digest="sha256:" + "f" * 64,
+        signing_key_id="cycle-oracle-test", signer=key.sign)
+    semantic = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_packet:v1",
+        "action": "treatment_binding_attestation",
+        "cohort_digest": "sha256:" + "a" * 64,
+        "seed_cohort_digest": "sha256:" + "b" * 64,
+        "generation_index": 0,
+        "arm_condition": "no-library-no-history",
+        "protocol_digest": treatment_binding["protocol_digest"],
+        "scorer_software_digest": "sha256:" + "f" * 64,
+        "signing_key_id": "cycle-oracle-test",
+        "task_digest": treatment_binding["task_digest"],
+        "treatment_binding": treatment_binding,
+        "attestation": attestation,
+        "answer_values_revealed": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    packet = {**semantic, "packet_digest": _digest(semantic),
+        "oracle_public_key_hex": public.hex()}
+    monkeypatch.setattr(CycleLifecycleRuntime, "oracle_request",
+        lambda self, *, request_name, payload: (packet, None))
+    runtime = object.__new__(CycleLifecycleRuntime)
+    checked, measurement = runtime.attest_treatment_binding(
+        request_name="cycle-score-test-treatment.json",
+        treatment_binding=treatment_binding,
+        cohort_digest=semantic["cohort_digest"],
+        seed_cohort_digest=semantic["seed_cohort_digest"],
+        generation_index=0, arm_condition=semantic["arm_condition"],
+        protocol_digest=semantic["protocol_digest"],
+        scorer_software_digest=semantic["scorer_software_digest"],
+        signing_key_id=semantic["signing_key_id"], oracle_public_key=public)
+    assert checked["treatment_binding"] == treatment_binding
+    assert measurement is None
+
+    tampered = {**packet, "task_digest": "sha256:" + "2" * 64}
+    monkeypatch.setattr(CycleLifecycleRuntime, "oracle_request",
+        lambda self, *, request_name, payload: (tampered, None))
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_treatment_attestation_invalid"):
+        runtime.attest_treatment_binding(
+            request_name="cycle-score-test-treatment.json",
+            treatment_binding=treatment_binding,
+            cohort_digest=semantic["cohort_digest"],
+            seed_cohort_digest=semantic["seed_cohort_digest"],
+            generation_index=0, arm_condition=semantic["arm_condition"],
+            protocol_digest=semantic["protocol_digest"],
+            scorer_software_digest=semantic["scorer_software_digest"],
+            signing_key_id=semantic["signing_key_id"], oracle_public_key=public)
 
 
 def test_lifecycle_checkpoint_rejects_skipped_or_out_of_order_closes():

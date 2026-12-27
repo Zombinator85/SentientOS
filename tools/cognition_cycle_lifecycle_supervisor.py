@@ -25,6 +25,10 @@ from tools.boolean_procedure_cycle_strategy_policy import (
     build_cycle_strategy_policy,
     build_cycle_strategy_seed_policy,
 )
+from tools.boolean_procedure_cycle_treatment_binding import (
+    verify_cycle_treatment_attestation,
+    verify_cycle_treatment_binding,
+)
 from tools.prepare_cognition_cycle_cohort import (
     COHORT_FAMILIES,
     CYCLE_CONDITIONS,
@@ -1614,6 +1618,83 @@ class CycleLifecycleRuntime:
                 or packet.get("heldout_answers_accessed") is not False):
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_target_policy_attestation_invalid")
+        return packet, measurement
+
+    def attest_treatment_binding(self, *, request_name: str,
+            treatment_binding: Mapping[str, Any], cohort_digest: str,
+            seed_cohort_digest: str, generation_index: int,
+            arm_condition: str, protocol_digest: str,
+            scorer_software_digest: str, signing_key_id: str,
+            oracle_public_key: bytes
+            ) -> tuple[Mapping[str, Any], Any]:
+        """Ask the protected oracle to attest one frozen-task treatment bind."""
+        try:
+            binding = verify_cycle_treatment_binding(
+                binding=treatment_binding)
+        except ValueError as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_binding_invalid") from exc
+        if (not isinstance(cohort_digest, str)
+                or _DIGEST.fullmatch(cohort_digest) is None
+                or not isinstance(seed_cohort_digest, str)
+                or _DIGEST.fullmatch(seed_cohort_digest) is None
+                or type(generation_index) is not int or not 0 <= generation_index < 3
+                or arm_condition not in CYCLE_CONDITIONS
+                or binding["protocol_digest"] != protocol_digest
+                or not isinstance(oracle_public_key, bytes)
+                or len(oracle_public_key) != 32):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_binding_scope_invalid")
+        request = {"schema_version":
+                "sentientos.boolean_procedure_cycle_oracle_request:v1",
+            "action": "treatment_binding_attestation",
+            "cohort_digest": cohort_digest,
+            "seed_cohort_digest": seed_cohort_digest,
+            "protocol_digest": protocol_digest,
+            "scorer_software_digest": scorer_software_digest,
+            "signing_key_id": signing_key_id,
+            "generation_index": generation_index,
+            "arm_condition": arm_condition,
+            "treatment_binding": binding}
+        packet, measurement = self.oracle_request(request_name=request_name,
+            payload=request)
+        semantic = {key: value for key, value in packet.items()
+            if key not in {"packet_digest", "oracle_public_key_hex"}}
+        expected_fields = {"schema_version", "action", "cohort_digest",
+            "seed_cohort_digest",
+            "generation_index", "arm_condition", "protocol_digest",
+            "scorer_software_digest", "signing_key_id", "task_digest",
+            "treatment_binding", "attestation", "answer_values_revealed",
+            "heldout_answers_accessed", "authority", "packet_digest",
+            "oracle_public_key_hex"}
+        attestation = packet.get("attestation")
+        if (set(packet) != expected_fields
+                or packet.get("schema_version")
+                    != "sentientos.boolean_procedure_cycle_oracle_packet:v1"
+                or packet.get("action") != request["action"]
+                or packet.get("cohort_digest") != cohort_digest
+                or packet.get("seed_cohort_digest") != seed_cohort_digest
+                or packet.get("generation_index") != generation_index
+                or packet.get("arm_condition") != arm_condition
+                or packet.get("protocol_digest") != protocol_digest
+                or packet.get("scorer_software_digest") != scorer_software_digest
+                or packet.get("signing_key_id") != signing_key_id
+                or packet.get("task_digest") != binding["task_digest"]
+                or packet.get("treatment_binding") != binding
+                or packet.get("answer_values_revealed") is not False
+                or packet.get("heldout_answers_accessed") is not False
+                or packet.get("authority") is not False
+                or packet.get("packet_digest") != _digest(semantic)
+                or packet.get("oracle_public_key_hex") != oracle_public_key.hex()
+                or not isinstance(attestation, Mapping)
+                or not verify_cycle_treatment_attestation(
+                    binding=binding,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id,
+                    public_key=oracle_public_key,
+                    attestation=attestation)):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_attestation_invalid")
         return packet, measurement
 
     def attest_target_policy_batch(self, *, request_name: str,

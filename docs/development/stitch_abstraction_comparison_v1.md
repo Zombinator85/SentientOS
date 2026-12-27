@@ -119,12 +119,13 @@ binding so a Stitch proposal cannot be mislabeled as a v1 strategy.
 answer-free treatment binding packet for the task, protocol, common source
 archive identity, search implementation, candidate budget, and treatment's
 authorized material digest. Its verifier rejects mismatched treatment/material
-pairs and tampering. An Ed25519 attestation now binds the packet to the
-protocol, scorer revision, custodian key ID, task, and treatment. These are
-data-contract primitives only: neither is consumed by the cycle supervisor or
-runner, and a signature does not establish OS isolation. Those integrations
-and the disposable isolation preflight remain required before a cohort can be
-generated.
+pairs and tampering. The protected oracle now signs a binding only after
+confirming its task digest belongs to the named generation and arm in the
+frozen roster. The supervisor checks the returned packet digest and Ed25519
+attestation against the pinned protocol, scorer revision, key ID, task, and
+treatment. The runner does not yet consume the binding, and a signature does
+not establish OS isolation. Runner state/search integration and the disposable
+isolation preflight remain required before a cohort can be generated.
 
 Before generating the pilot cohort, use the existing isolated WSL
 custodian/oracle/runner boundary for a disposable access preflight. Verify
