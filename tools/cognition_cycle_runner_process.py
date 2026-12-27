@@ -47,7 +47,8 @@ _MAX_OUTPUT_BYTES = 65_536
 _MAX_TIMEOUT_SECONDS = 900
 _SAFE_FAILURE_CODE = re.compile(
     r"(?:cycle_oracle|cycle_custodian|binary_runner|baseline|"
-    r"binary_history_freeze)_[a-z0-9_]+\Z")
+    r"binary_history_freeze|binary_history_overlap)_[a-z0-9_]+"
+    r"(?::sha256:[0-9a-f]{64})?\Z")
 
 
 class CycleRunnerProcessError(RuntimeError):

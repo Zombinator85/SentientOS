@@ -162,6 +162,10 @@ def test_failure_code_extraction_never_returns_freeform_child_output():
         b"binary_history_freeze_private_directory_invalid\n")) == (
             "binary_history_freeze_private_directory_invalid")
     assert _safe_failure_code(stderr=(
+        b"binary_history_overlap_audit_failed:sha256:"
+        + b"d" * 64 + b"\n")) == (
+            "binary_history_overlap_audit_failed:sha256:" + "d" * 64)
+    assert _safe_failure_code(stderr=(
         b"Traceback (most recent call last):\n"
         b"ValueError: hidden input value 101\n")) is None
     assert _safe_failure_code(stderr=(
