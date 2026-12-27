@@ -420,7 +420,7 @@ def _apply(value: Any, operation: Mapping[str, Any]) -> Any:
             return []
         amount = operation["amount"] % len(value)
         return value[amount:] + value[:amount]
-    if name == "sequence_map_text":
+    if name in {"sequence_map_text", "sequence_map_text_template"}:
         result = []
         for item in value:
             mapped = item
