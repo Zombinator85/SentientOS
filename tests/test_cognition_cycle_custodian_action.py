@@ -111,7 +111,7 @@ def test_custodian_binds_external_evidence_to_sequence_freeze(monkeypatch):
         _check_request(request={**request, "target_family": "text-procedure-v1"})
 
 
-def test_custodian_action_accepts_typed_sequence_family_only_at_fixed_size():
+def test_custodian_action_accepts_supported_typed_sequence_sizes():
     request = {
         "action": "prepare_confirmatory",
         "cycle_design_digest": "sha256:" + "a" * 64,
@@ -124,6 +124,8 @@ def test_custodian_action_accepts_typed_sequence_family_only_at_fixed_size():
     }
 
     assert _check_request(request=request) == "prepare_confirmatory"
+    assert _check_request(request={**request,
+        "target_tasks_per_generation": 6}) == "prepare_confirmatory"
     for invalid in ("unknown-family", "sequence-procedure-typed-v1-v2"):
         with pytest.raises(CognitionCycleCustodianActionError,
                 match="cycle_custodian_target_family_invalid"):

@@ -93,13 +93,16 @@ preflighted before running a real cohort.
 
 `audit_boolean_procedure_cycle_roster` checks three or more sequential
 generations, exact task-roster matching across conditions, input disjointness
-across distinct tasks, no repeated reference program or recurrence context
-across generations, and strictly increasing program depth. Its report
-contains task commitments and depth/count summaries only. The audit binds a
-pre-roster cycle-design digest to avoid a circular protocol hash. The
-custodian then includes the report digest in the final frozen protocol and
-preserves the private roster; the audit does not create custody or authenticate
-who froze the roster.
+across distinct tasks, and no repeated reference program or recurrence
+context across generations. The legacy schedule also requires strictly
+increasing program depth. The typed-sequence balanced schedule accepts six
+tasks per generation only when independently verified minimum-depth
+certificates establish exactly two tasks at each depth 2, 3, and 4 in every
+generation. Its report contains task commitments and depth/count summaries
+only. The audit binds a pre-roster cycle-design digest to avoid a circular
+protocol hash. The custodian then includes the report digest in the final
+frozen protocol and preserves the private roster; the audit does not create
+custody or authenticate who froze the roster.
 
 Each task must declare distinct acquisition, qualification, and held-out
 inputs. The scorer checks disjointness within that task. The roster audit

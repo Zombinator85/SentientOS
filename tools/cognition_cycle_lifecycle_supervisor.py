@@ -31,6 +31,7 @@ from tools.prepare_cognition_cycle_cohort import (
     MAX_TARGET_TASKS_PER_GENERATION,
     MIN_TARGET_TASKS_PER_GENERATION,
     SEQUENCE_COHORT_FAMILY,
+    SEQUENCE_BALANCED_TASKS_PER_GENERATION,
     TEXT_COHORT_FAMILY,
     TARGET_TASKS_PER_GENERATION,
     boolean_procedure_task_digest,
@@ -3061,7 +3062,9 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
     if (not isinstance(target_family, str)
             or target_family not in COHORT_FAMILIES
             or (target_family == SEQUENCE_COHORT_FAMILY
-                and target_tasks_per_generation != TARGET_TASKS_PER_GENERATION)):
+                and target_tasks_per_generation not in {
+                    TARGET_TASKS_PER_GENERATION,
+                    SEQUENCE_BALANCED_TASKS_PER_GENERATION})):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_target_family_invalid")
     if (external_source_evidence_digest is not None

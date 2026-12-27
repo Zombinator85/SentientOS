@@ -47,6 +47,7 @@ from tools.search_boolean_procedure_cycle_candidates import (
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 TARGET_TASKS_PER_GENERATION = 2
+SEQUENCE_BALANCED_TASKS_PER_GENERATION = 6
 TEXT_COHORT_FAMILY = "text-procedure-v1"
 SEQUENCE_COHORT_FAMILY = "sequence-procedure-typed-v1"
 COHORT_FAMILIES = frozenset({TEXT_COHORT_FAMILY, SEQUENCE_COHORT_FAMILY})
@@ -266,7 +267,9 @@ def audit_sequence_task_prefreeze_identifiability(*,
 
 def _sequence_probe_rows(*, generation: int, variant: int,
         source_map_operation: Mapping[str, Any] | None,
-        marker: str, tag: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        marker: str, tag: str,
+        terminal_operator: str | None = None
+        ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     task_program: list[dict[str, Any]]
     if generation == 0:
         first, second = marker.split(" ", 1)
@@ -304,9 +307,17 @@ def _sequence_probe_rows(*, generation: int, variant: int,
             raise BooleanProcedureScoreError(
                 "boolean_cycle_sequence_source_program_missing")
         operation = dict(source_map_operation)
-        task_program = [operation, {"op":
+        balanced_terminal = terminal_operator is not None
+        terminal_operator = terminal_operator or (
             "sequence_contains_literal" if variant == 0
-            else "sequence_last_contains_literal", "value": marker}]
+            else "sequence_last_contains_literal")
+        if terminal_operator not in {
+                "sequence_contains_literal",
+                "sequence_first_contains_literal",
+                "sequence_last_contains_literal"}:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_sequence_terminal_operator_invalid")
+        task_program = [operation, {"op": terminal_operator, "value": marker}]
 
         source_program = operation["program"]
         match_operation = (source_program[0]
@@ -362,7 +373,40 @@ def _sequence_probe_rows(*, generation: int, variant: int,
                     break_second_condition=row_index % 2 == 1)
                 for position in range(2)]
 
-        if variant == 0:
+        if balanced_terminal:
+            if terminal_operator == "sequence_first_contains_literal":
+                positive_positions, second_positive_positions = {0}, {0}
+                negative_positions = {1}
+            elif terminal_operator == "sequence_last_contains_literal":
+                positive_positions, second_positive_positions = {1}, {1}
+                negative_positions = {0}
+            else:
+                positive_positions, second_positive_positions = {0}, {1}
+                negative_positions = set()
+            acquisition = [
+                (sequence(role="a", row_index=0,
+                    matching_positions=positive_positions), True),
+                (sequence(role="a", row_index=1,
+                    matching_positions=second_positive_positions,
+                    spacing="  "), True),
+                (sequence(role="a", row_index=2,
+                    matching_positions=negative_positions), False),
+                (sequence(role="a", row_index=3,
+                    matching_positions=negative_positions), False),
+            ]
+            qualification = [
+                (sequence(role="q", row_index=0,
+                    matching_positions=second_positive_positions), True),
+                (sequence(role="q", row_index=1,
+                    matching_positions=negative_positions), False),
+            ]
+            heldout = [
+                (sequence(role="h", row_index=0,
+                    matching_positions=positive_positions, spacing="  "), True),
+                (sequence(role="h", row_index=1,
+                    matching_positions=negative_positions), False),
+            ]
+        elif variant == 0:
             acquisition = [
                 (sequence(role="a", row_index=0, matching_positions={0}), True),
                 (sequence(role="a", row_index=1, matching_positions={1},
@@ -410,7 +454,8 @@ def _sequence_probe_rows(*, generation: int, variant: int,
 
 
 def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
-        source_archive: Mapping[str, Any]
+        source_archive: Mapping[str, Any],
+        target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Prepare a private matched three-generation sequence-composition roster.
 
@@ -422,6 +467,12 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
     if (not isinstance(cycle_design_digest, str)
             or _DIGEST.fullmatch(cycle_design_digest) is None):
         raise BooleanProcedureScoreError("boolean_cycle_design_digest_invalid")
+    if (type(target_tasks_per_generation) is not int
+            or target_tasks_per_generation not in {
+            TARGET_TASKS_PER_GENERATION,
+            SEQUENCE_BALANCED_TASKS_PER_GENERATION}):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_task_count_invalid")
     try:
         checked_archive = verify_experimental_procedure_archive(source_archive)
         library_inventory = build_cycle_library_candidate_inventory(
@@ -468,21 +519,50 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
         raise BooleanProcedureScoreError(
             "boolean_cycle_sequence_source_shapes_missing")
 
+    balanced_source_choices: dict[int, list[tuple[Mapping[str, Any], str]]] = {}
+    if target_tasks_per_generation == SEQUENCE_BALANCED_TASKS_PER_GENERATION:
+        for depth, rows in ((3, single_sources), (4, double_sources)):
+            unique_rows = {row["candidate_program_digest"]: row
+                for row in rows}
+            choices = [(row, "sequence_contains_literal")
+                for row in unique_rows.values()]
+            if len(choices) < 6:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_sequence_balanced_source_choices_insufficient")
+            balanced_source_choices[depth] = secrets.SystemRandom().sample(
+                choices, 6)
+
     generations = []
     task_prefreeze_audits: list[dict[str, Any]] = []
     family_id = SEQUENCE_COHORT_FAMILY
     for generation_index in range(3):
         tasks = []
-        for variant in range(2):
+        if target_tasks_per_generation == TARGET_TASKS_PER_GENERATION:
+            depth_schedule = [generation_index + 2] * 2
+        else:
+            depth_schedule = [2, 2, 3, 3, 4, 4]
+            secrets.SystemRandom().shuffle(depth_schedule)
+        variants_by_depth: dict[int, int] = {}
+        for task_index, target_depth in enumerate(depth_schedule):
+            variant = variants_by_depth.get(target_depth, 0)
+            variants_by_depth[target_depth] = variant + 1
             tag = secrets.token_hex(3)
+            terminal_operator = None
             source_row: Mapping[str, Any] | None = None
             source_map_operation: Mapping[str, Any] | None = None
-            if generation_index == 0:
+            task_depth_generation = target_depth - 2
+            if target_depth == 2:
                 marker = f"word{tag} signal"
             else:
-                source_row = (single_sources[variant % len(single_sources)]
-                    if generation_index == 1 else
-                    double_sources[variant % len(double_sources)])
+                if target_tasks_per_generation == (
+                        SEQUENCE_BALANCED_TASKS_PER_GENERATION):
+                    choice_index = generation_index * 2 + variant
+                    source_row, terminal_operator = (
+                        balanced_source_choices[target_depth][choice_index])
+                else:
+                    source_row = (single_sources[variant % len(single_sources)]
+                        if target_depth == 3 else
+                        double_sources[variant % len(double_sources)])
                 embedded = {
                     "op": "sequence_map_text",
                     "source_skill_id": source_row["source_skill_id"],
@@ -494,18 +574,20 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
                 source_map_operation = embedded
                 conditional = source_row["candidate_program"][0]
                 marker = conditional["replacement"]
-                if generation_index == 2:
+                if target_depth == 4:
                     second_operation = source_row["candidate_program"][1]
                     marker = (marker + second_operation["value"]
                         if second_operation.get("op") == "text_suffix"
                         else second_operation["replacement"])
             program, probe_rows = _sequence_probe_rows(
-                generation=generation_index, variant=variant,
+                generation=task_depth_generation, variant=variant,
                 source_map_operation=source_map_operation,
-                marker=marker, tag=tag)
+                marker=marker, tag=tag,
+                terminal_operator=terminal_operator)
             task = {
                 "schema_version": "sentientos.boolean_procedure_cycle_task:v1",
-                "task_id": f"sequence-g{generation_index}-v{variant}-{tag}",
+                "task_id": (f"sequence-g{generation_index}-d{target_depth}-"
+                    f"t{task_index}-{tag}"),
                 "task_family_id": family_id,
                 "input_type": "sequence_text",
                 "program": program,
@@ -545,7 +627,7 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
         "schema_version": "sentientos.boolean_procedure_cycle_roster:v2",
         "cohort_id": "sequence-cycle-" + secrets.token_hex(16),
         "cycle_design_digest": cycle_design_digest,
-        "target_tasks_per_generation": 2,
+        "target_tasks_per_generation": target_tasks_per_generation,
         "conditions": list(CYCLE_CONDITIONS),
         "generations": generations,
     }

@@ -22,6 +22,7 @@ from typing import Any
 from tools.prepare_cognition_cycle_cohort import (
     COHORT_FAMILIES,
     SEQUENCE_COHORT_FAMILY,
+    SEQUENCE_BALANCED_TASKS_PER_GENERATION,
     TEXT_COHORT_FAMILY,
     TARGET_TASKS_PER_GENERATION,
     audit_cycle_seed_cohort,
@@ -396,7 +397,9 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
     if (not isinstance(target_family, str)
             or target_family not in COHORT_FAMILIES
             or (target_family == SEQUENCE_COHORT_FAMILY
-                and target_tasks_per_generation != TARGET_TASKS_PER_GENERATION)):
+                and target_tasks_per_generation not in {
+                    TARGET_TASKS_PER_GENERATION,
+                    SEQUENCE_BALANCED_TASKS_PER_GENERATION})):
         raise ValueError("cycle_target_family_invalid")
     if (external_source_evidence_digest is not None
             and target_family != SEQUENCE_COHORT_FAMILY):
@@ -421,11 +424,14 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
             target_tasks_per_generation=target_tasks_per_generation)
         sequence_audit = None
     elif target_family == SEQUENCE_COHORT_FAMILY:
-        if target_tasks_per_generation != TARGET_TASKS_PER_GENERATION:
+        if target_tasks_per_generation not in {
+                TARGET_TASKS_PER_GENERATION,
+                SEQUENCE_BALANCED_TASKS_PER_GENERATION}:
             raise ValueError("cycle_sequence_task_count_unsupported")
         cohort, sequence_audit = prepare_sequence_cycle_cohort(
             cycle_design_digest=cycle_design_digest,
-            source_archive=source_archive)
+            source_archive=source_archive,
+            target_tasks_per_generation=target_tasks_per_generation)
         cohort_audit = sequence_audit["roster_audit"]
     else:
         raise ValueError("cycle_target_family_invalid")

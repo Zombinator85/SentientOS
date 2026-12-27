@@ -162,6 +162,7 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
             MAX_TARGET_TASKS_PER_GENERATION,
             MIN_TARGET_TASKS_PER_GENERATION,
             SEQUENCE_COHORT_FAMILY,
+            SEQUENCE_BALANCED_TASKS_PER_GENERATION,
             TARGET_TASKS_PER_GENERATION,
         )
         task_count = request.get("target_tasks_per_generation")
@@ -174,7 +175,9 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
         if (not isinstance(target_family, str)
                 or target_family not in COHORT_FAMILIES
                 or (target_family == SEQUENCE_COHORT_FAMILY
-                    and task_count != TARGET_TASKS_PER_GENERATION)):
+                    and task_count not in {
+                        TARGET_TASKS_PER_GENERATION,
+                        SEQUENCE_BALANCED_TASKS_PER_GENERATION})):
             raise CognitionCycleCustodianActionError(
                 "cycle_custodian_target_family_invalid")
     if action == "prepare_binary_history_baseline" and "bundle_name" in request:

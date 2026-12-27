@@ -265,6 +265,23 @@ def test_sequence_cohort_preparation_builds_three_recursive_cost_generations(
         examples=[("prior alpha", "prior xray"),
             ("prior  alpha", "prior  xray"),
             ("prior tail alpha", "prior tail alpha")])
+    single_alternate = qualify(skill_id="source-single-alternate",
+        context_char="7", program=[{"op": "text_replace_after_token",
+            "preceding_token": "outside", "target_token": "theta",
+            "replacement": "amber"}],
+        examples=[("outside theta", "outside amber"),
+            ("outside  theta", "outside  amber"),
+            ("outside filler theta", "outside filler theta")])
+    additional_singles = [qualify(skill_id=f"source-single-{index}",
+        context_char=str(index), program=[{"op": "text_replace_after_token",
+            "preceding_token": f"lead{index}",
+            "target_token": f"word{index}",
+            "replacement": f"mark{index}"}],
+        examples=[(f"lead{index} word{index}", f"lead{index} mark{index}"),
+            (f"lead{index}  word{index}", f"lead{index}  mark{index}"),
+            (f"lead{index} filler word{index}",
+                f"lead{index} filler word{index}")])
+        for index in range(1, 5)]
     double = qualify(skill_id="source-double", context_char="9",
         program=[{"op": "text_replace_after_token",
             "preceding_token": "before", "target_token": "beta",
@@ -284,14 +301,64 @@ def test_sequence_cohort_preparation_builds_three_recursive_cost_generations(
         examples=[("earlier delta gamma", "earlier next indigo"),
             ("earlier  delta  gamma", "earlier  next  indigo"),
             ("earlier filler delta gamma", "earlier filler delta gamma")])
+    additional_doubles = [qualify(skill_id=f"source-double-{index}",
+        context_char=str(index + 1), program=[
+            {"op": "text_replace_after_token",
+                "preceding_token": f"head{index}",
+                "target_token": f"token{index}",
+                "replacement": f"link{index}"},
+            {"op": "text_replace_after_token",
+                "preceding_token": f"link{index}",
+                "target_token": f"finish{index}",
+                "replacement": f"done{index}"}],
+        examples=[(f"head{index} token{index} finish{index}",
+                f"head{index} link{index} done{index}"),
+            (f"head{index}  token{index}  finish{index}",
+                f"head{index}  link{index}  done{index}"),
+            (f"head{index} filler token{index} finish{index}",
+                f"head{index} filler token{index} finish{index}")])
+        for index in range(1, 5)]
     archive = build_experimental_procedure_archive(
         archive_id="sequence-cycle-source-fixture",
         procedures=[single, double, double_conditional],
         source_protocol_digest="sha256:" + "d" * 64)
+    balanced_archive = build_experimental_procedure_archive(
+        archive_id="sequence-cycle-balanced-source-fixture",
+        procedures=[single, single_alternate, *additional_singles, double,
+            double_conditional, *additional_doubles],
+        source_protocol_digest="sha256:" + "e" * 64)
 
     cohort, audit = prepare_sequence_cycle_cohort(
         cycle_design_digest="sha256:" + "a" * 64,
         source_archive=archive)
+    for invalid_count in (3, 2.0, True):
+        with pytest.raises(BooleanProcedureScoreError,
+                match="boolean_cycle_sequence_task_count_invalid"):
+            prepare_sequence_cycle_cohort(
+                cycle_design_digest="sha256:" + "a" * 64,
+                source_archive=archive,
+                target_tasks_per_generation=invalid_count)
+
+    balanced_cohort, balanced_audit = prepare_sequence_cycle_cohort(
+        cycle_design_digest="sha256:" + "c" * 64,
+        source_archive=balanced_archive,
+        target_tasks_per_generation=6)
+    assert balanced_cohort["target_tasks_per_generation"] == 6
+    assert balanced_audit["roster_audit"]["unique_task_count"] == 18
+    for generation in balanced_cohort["generations"]:
+        tasks = generation["tasks_by_condition"][CYCLE_CONDITIONS[0]]
+        assert len(tasks) == 6
+        certificates_by_digest = {
+            item["task_digest"]: item["independent_minimum_depth_certificate"]
+            for item in balanced_audit["task_prefreeze_audits"]}
+        depths = [certificates_by_digest[
+            cycle_scorer.boolean_procedure_task_digest(task=task)][
+                "minimum_candidate_depth"] for task in tasks]
+        assert sorted(depths) == [2, 2, 3, 3, 4, 4]
+        assert len({cycle_scorer._digest({"input_type": task["input_type"],
+            "program": task["program"]}) for task in tasks}) == 6
+        assert all(cycle_scorer.boolean_procedure_task_digest(task=task)
+            in certificates_by_digest for task in tasks)
 
     assert cohort["target_tasks_per_generation"] == 2
     assert audit["source_procedure_archive_digest"] == archive["archive_digest"]
