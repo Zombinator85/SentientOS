@@ -124,8 +124,12 @@ confirming its task digest belongs to the named generation and arm in the
 frozen roster. The supervisor checks the returned packet digest and Ed25519
 attestation against the pinned protocol, scorer revision, key ID, task, and
 treatment. The runner does not yet consume the binding, and a signature does
-not establish OS isolation. Runner state/search integration and the disposable
-isolation preflight remain required before a cohort can be generated.
+not establish OS isolation. `tools/boolean_procedure_cycle_treatment_runner.py`
+now dispatches one answer-free candidate proposal for all three treatments,
+verifies the scorer attestation and exact authorized material, and checks a
+manifest digest over the runner and candidate-search modules. It remains a
+pure proposal function: persistent state, isolated request handling, feedback,
+and scorer integration are still required before a cohort can be generated.
 
 The WSL boundary contract and provisioner now define three additional
 dedicated identities for these treatments, with separate inbox, response, and

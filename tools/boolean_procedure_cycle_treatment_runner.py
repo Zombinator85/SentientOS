@@ -1,0 +1,217 @@
+"""Dispatch one treatment-bound, answer-free candidate search proposal.
+
+Persistent state, OS request handling, and scorer feedback are layered around
+this deterministic proposal function. This module selects no treatment or
+material on its own: every call requires a scorer-attested binding.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from tools.boolean_procedure_cycle_library import (
+    CycleLibraryCandidateError,
+    verify_cycle_library_candidate_inventory,
+)
+from tools.boolean_procedure_cycle_treatment_binding import (
+    CycleTreatmentBindingError,
+    verify_cycle_treatment_attestation,
+    verify_cycle_treatment_binding,
+)
+from tools.search_boolean_procedure_cycle_candidates import (
+    DEFAULT_STRATEGY_ORDER,
+    as_program_response,
+    propose_next_cycle_candidate,
+    _validate_acquisition_release,
+)
+from tools.stitch_program_candidate_search import (
+    StitchCandidateSearchError,
+    propose_stitch_program_template_candidate,
+    verify_stitch_program_template,
+)
+
+TREATMENT_ARM_CONDITION = {
+    "primitive": "no-library-no-history",
+    "retained_procedure": "library-no-history",
+    "stitch_abstraction": "ordinary-exposure",
+}
+STITCH_SEARCH_MAX_CANDIDATE_EVALUATIONS = 100_000
+_TREATMENT_SEARCH_FILES = (
+    "tools/boolean_procedure_cycle_treatment_runner.py",
+    "tools/search_boolean_procedure_cycle_candidates.py",
+    "tools/stitch_program_candidate_search.py",
+    "tools/boolean_procedure_cycle_library.py",
+    "tools/boolean_procedure_cycle_treatment_binding.py",
+)
+
+
+class CycleTreatmentRunnerError(ValueError):
+    """A treatment runner proposal exceeded its signed scope."""
+
+
+def current_treatment_search_implementation_digest() -> str:
+    """Return a manifest digest for all code that can generate candidates."""
+    repository_root = Path(__file__).resolve().parent.parent
+    files = {}
+    for relative in _TREATMENT_SEARCH_FILES:
+        path = repository_root / relative
+        if path.is_symlink() or not path.is_file():
+            raise CycleTreatmentRunnerError(
+                "cycle_treatment_runner_implementation_unavailable")
+        files[relative] = "sha256:" + hashlib.sha256(
+            path.read_bytes()).hexdigest()
+    manifest = json.dumps(files, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return "sha256:" + hashlib.sha256(manifest).hexdigest()
+
+
+def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
+        treatment_attestation: Mapping[str, Any], public_key: bytes,
+        scorer_software_digest: str, signing_key_id: str,
+        acquisition_release: Mapping[str, Any],
+        excluded_candidate_digests: Sequence[str] = (),
+        library_inventory: Mapping[str, Any] | None = None,
+        stitch_template: Mapping[str, Any] | None = None,
+        max_candidate_evaluations: int,
+        event_observer: Any = None) -> dict[str, Any]:
+    """Propose one candidate under the exact attested treatment contract.
+
+    The retained-procedure arm can see only a validated answer-free inventory;
+    the Stitch arm can see only its bound template packet. All arms receive the
+    same kind of acquisition release. Results remain unqualified.
+    """
+    try:
+        binding = verify_cycle_treatment_binding(binding=treatment_binding)
+    except CycleTreatmentBindingError as exc:
+        raise CycleTreatmentRunnerError(
+            "cycle_treatment_runner_binding_invalid") from exc
+    if not verify_cycle_treatment_attestation(
+            binding=binding, scorer_software_digest=scorer_software_digest,
+            signing_key_id=signing_key_id, public_key=public_key,
+            attestation=treatment_attestation):
+        raise CycleTreatmentRunnerError(
+            "cycle_treatment_runner_attestation_invalid")
+    if (type(max_candidate_evaluations) is not int
+            or not 1 <= max_candidate_evaluations <= 5_000_000
+            or binding["search_implementation_digest"]
+            != current_treatment_search_implementation_digest()
+            or max_candidate_evaluations
+                != binding["max_candidate_evaluations"]):
+        raise CycleTreatmentRunnerError(
+            "cycle_treatment_runner_implementation_or_budget_mismatch")
+    try:
+        task_digest, _, _, _, input_type = (
+            _validate_acquisition_release(acquisition_release))
+    except (TypeError, ValueError) as exc:
+        raise CycleTreatmentRunnerError(
+            "cycle_treatment_runner_release_invalid") from exc
+    if task_digest != binding["task_digest"]:
+        raise CycleTreatmentRunnerError(
+            "cycle_treatment_runner_task_mismatch")
+    if input_type != "sequence_text":
+        raise CycleTreatmentRunnerError(
+            "cycle_treatment_runner_input_type_invalid")
+    treatment_id = binding["treatment_id"]
+    if (treatment_id not in TREATMENT_ARM_CONDITION
+            or (treatment_id == "primitive"
+                and (library_inventory is not None or stitch_template is not None))
+            or (treatment_id == "retained_procedure"
+                and (library_inventory is None or stitch_template is not None))
+            or (treatment_id == "stitch_abstraction"
+                and (stitch_template is None or library_inventory is not None))):
+        raise CycleTreatmentRunnerError(
+            "cycle_treatment_runner_material_scope_invalid")
+    if treatment_id == "primitive":
+        if binding["authorized_material_digest"] is not None:
+            raise CycleTreatmentRunnerError(
+                "cycle_treatment_runner_material_digest_invalid")
+        proposal = propose_next_cycle_candidate(
+            acquisition_release=acquisition_release,
+            excluded_candidate_digests=excluded_candidate_digests,
+            strategy_order=DEFAULT_STRATEGY_ORDER,
+            max_candidate_evaluations=max_candidate_evaluations,
+            event_observer=event_observer)
+    elif treatment_id == "retained_procedure":
+        if library_inventory is None:
+            raise CycleTreatmentRunnerError(
+                "cycle_treatment_runner_material_scope_invalid")
+        try:
+            inventory = verify_cycle_library_candidate_inventory(
+                inventory=library_inventory,
+                expected_archive_digest=binding["source_archive_digest"],
+                input_type="text", output_type="text")
+        except (CycleLibraryCandidateError, TypeError) as exc:
+            raise CycleTreatmentRunnerError(
+                "cycle_treatment_runner_library_invalid") from exc
+        if inventory["inventory_digest"] != binding[
+                "authorized_material_digest"]:
+            raise CycleTreatmentRunnerError(
+                "cycle_treatment_runner_material_digest_invalid")
+        proposal = propose_next_cycle_candidate(
+            acquisition_release=acquisition_release,
+            excluded_candidate_digests=excluded_candidate_digests,
+            strategy_order=DEFAULT_STRATEGY_ORDER,
+            max_candidate_evaluations=max_candidate_evaluations,
+            library_candidates=inventory["candidates"],
+            event_observer=event_observer)
+    else:
+        if max_candidate_evaluations > STITCH_SEARCH_MAX_CANDIDATE_EVALUATIONS:
+            raise CycleTreatmentRunnerError(
+                "cycle_treatment_runner_stitch_budget_exceeded")
+        if stitch_template is None:
+            raise CycleTreatmentRunnerError(
+                "cycle_treatment_runner_material_scope_invalid")
+        try:
+            template = verify_stitch_program_template(template=stitch_template)
+        except (StitchCandidateSearchError, TypeError) as exc:
+            raise CycleTreatmentRunnerError(
+                "cycle_treatment_runner_template_invalid") from exc
+        if (template["source_archive_digest"]
+                != binding["source_archive_digest"]
+                or template["template_digest"]
+                    != binding["authorized_material_digest"]
+                or template["source_use_count"] < 2):
+            raise CycleTreatmentRunnerError(
+                "cycle_treatment_runner_material_digest_invalid")
+        try:
+            proposal = propose_stitch_program_template_candidate(
+                template=template, acquisition_release=acquisition_release,
+                excluded_candidate_digests=excluded_candidate_digests,
+                max_candidate_evaluations=max_candidate_evaluations)
+        except StitchCandidateSearchError as exc:
+            raise CycleTreatmentRunnerError(
+                "cycle_treatment_runner_stitch_search_invalid") from exc
+    if proposal.get("status") == "candidate_found":
+        response = as_program_response(search_result=proposal)
+    elif proposal.get("status") == "search_exhausted":
+        response = {"schema_version":
+                "sentientos.boolean_procedure_cycle_program_response:v1",
+            "task_digest": task_digest, "status": "abstained",
+            "candidate_program": None}
+    else:
+        raise CycleTreatmentRunnerError(
+            "cycle_treatment_runner_search_status_invalid")
+    return {
+        "treatment_id": treatment_id,
+        "arm_condition": TREATMENT_ARM_CONDITION[treatment_id],
+        "treatment_binding_digest": binding["binding_digest"],
+        "task_digest": task_digest,
+        "status": proposal["status"],
+        "program_response": response,
+        "proposal_digest": proposal["search_digest"],
+        "candidate_program_digest": proposal.get(
+            "candidate_program_digest"),
+        "strategy_id": proposal.get("strategy_id"),
+        "candidate_programs_enumerated": proposal[
+            "candidate_programs_enumerated"],
+        "candidate_evaluations": proposal["candidate_evaluations"],
+        "candidate_example_evaluations": proposal[
+            "candidate_example_evaluations"],
+        "candidate_qualification_status": "unqualified",
+        "qualification_answers_accessed": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
