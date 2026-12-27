@@ -814,6 +814,13 @@ and report profile-level costs and negative-transfer controls. Keep all
 private cohort, key, answer, receipt, and machine-specific evidence outside
 Git; do not reuse the exploratory cohort as confirmatory evidence.
 
+The saved three-generation typed-sequence run is summarized in
+[cumulative acquisition transfer v1 evidence](cumulative_acquisition_transfer_v1_evidence.md).
+Its signed closes and policy attestations verify, but its freeze pins an older
+implementation and cannot confirm the corrected selector. The result is
+retained as historical diagnostic evidence; confirmation requires a fresh
+cohort frozen after the corrected selector is integrated.
+
 ## Decision rule
 
 Evidence for developmental improvement requires the cumulative system to
