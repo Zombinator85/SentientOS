@@ -41,7 +41,7 @@ from work.binary_policy_history_selection import (
 )
 
 
-SCHEMA = "sentientos.binary_policy_history_baseline_score:v3"
+SCHEMA = "sentientos.binary_policy_history_baseline_score:v4"
 ARMS = ("no-history", "static-relevant", "cumulative-relevant",
     "irrelevant-history")
 GENERATIONS = 3
@@ -77,21 +77,18 @@ FEEDBACK_BINDING_FIELDS = frozenset({
 })
 
 TARGET_FAMILY_BY_GENERATION = (
-    ("baseline-target-length-modulo-8-v1", "text_length_modulo", 8),
-    ("baseline-target-length-modulo-9-v1", "text_length_modulo", 9),
-    ("baseline-target-length-modulo-10-v1", "text_length_modulo", 10),
+    ("baseline-target-length-modulo-13-v1", "text_length_modulo", 13),
+    ("baseline-target-length-modulo-14-v1", "text_length_modulo", 14),
+    ("baseline-target-length-modulo-15-v1", "text_length_modulo", 15),
 )
 SOURCE_FAMILY_BY_KIND = (
-    ("baseline-source-text-length-modulo-11-v1",
+    ("baseline-source-text-length-modulo-16-v1",
         "text_length_modulo", "related_source"),
-    ("baseline-source-text-length-modulo-12-v1",
-        "text_length_modulo", "related_source"),
-    ("baseline-source-sequence-contains-literal-v1",
-        "sequence_contains_literal", "negative_control"),
+    ("baseline-source-sequence-second-token-contains-v1",
+        "sequence_second_token_contains_literal", "negative_control"),
 )
 SOURCE_MODULUS_BY_FAMILY = {
-    SOURCE_FAMILY_BY_KIND[0][0]: 11,
-    SOURCE_FAMILY_BY_KIND[1][0]: 12,
+    SOURCE_FAMILY_BY_KIND[0][0]: 16,
 }
 _PRESERVED_TARGET_FAMILY_IDS = {
     "baseline-target-contains-v1", "baseline-target-starts-v1",
@@ -532,6 +529,9 @@ def baseline_target_family_definitions() -> list[dict[str, Any]]:
         [{"op": "text_ends_with_literal", "value": _FAMILY_WITNESS_LITERAL}],
         [{"op": "text_length_parity", "parity": 0}],
         [{"op": "text_length_parity", "parity": 1}],
+        *[[{"op": "text_length_modulo", "modulus": modulus,
+            "residue": residue}]
+            for modulus in range(3, 13) for residue in range(modulus)],
     ]
     prior_signatures = {tuple(_reference_answer({"program": program}, value)
         for value in _FAMILY_WITNESS_INPUTS) for program in prior_programs}
@@ -560,11 +560,16 @@ def baseline_target_family_definitions() -> list[dict[str, Any]]:
 
 
 def baseline_source_family_definitions() -> list[dict[str, Any]]:
-    """Return finite, answer-free witnesses for v3 source families."""
+    """Return finite, answer-free witnesses for v4 source families."""
     text_inputs = _FAMILY_WITNESS_INPUTS
     sequence_inputs = ([], ["m"], ["x"], ["x", "x"],
         ["m", "x"], ["x", "m"], ["x", "x", "m"],
-        ["m", "x", "x"], ["x", "m", "x"], ["x", "x", "x"])
+        ["m", "x", "x"], ["x", "m", "x"], ["x", "x", "x"],
+        [_FAMILY_WITNESS_LITERAL], [_FAMILY_WITNESS_LITERAL, "x"],
+        ["x", _FAMILY_WITNESS_LITERAL],
+        [_FAMILY_WITNESS_LITERAL, "x", "x"],
+        ["x", _FAMILY_WITNESS_LITERAL, "x"],
+        ["x", "x", _FAMILY_WITNESS_LITERAL])
     specs = []
     definitions = []
     for family_id, operation, role in SOURCE_FAMILY_BY_KIND:
@@ -573,10 +578,16 @@ def baseline_source_family_definitions() -> list[dict[str, Any]]:
             program = [{"op": operation, "modulus": modulus, "residue": 0}]
             inputs = text_inputs
             parameters = {"modulus": modulus, "residue": 0}
-        elif operation == "sequence_contains_literal":
-            program = [{"op": operation, "value": _FAMILY_WITNESS_LITERAL}]
+        elif operation == "sequence_second_token_contains_literal":
+            program = [
+                {"op": "sequence_rotate_left", "amount": 1},
+                {"op": "sequence_first_contains_literal",
+                    "value": _FAMILY_WITNESS_LITERAL},
+            ]
             inputs = sequence_inputs
-            parameters = {"value": _FAMILY_WITNESS_LITERAL}
+            parameters = {"rotation": 1,
+                "predicate": "sequence_first_contains_literal",
+                "value": _FAMILY_WITNESS_LITERAL}
         else:
             program = [{"op": operation, "parity": 0}]
             inputs = sequence_inputs
@@ -600,16 +611,23 @@ def baseline_source_family_definitions() -> list[dict[str, Any]]:
         [{"op": "text_length_parity", "parity": 1}],
         *[[{"op": "text_length_modulo", "modulus": modulus,
             "residue": residue}]
-            for _, _, modulus in TARGET_FAMILY_BY_GENERATION
+            for modulus in range(3, 16)
             for residue in range(modulus)],
     ]
     old_text_signatures = {tuple(_reference_answer({"program": program}, value)
         for value in text_inputs) for program in old_text_programs}
     old_sequence_programs = [
+        [{"op": "sequence_contains_literal", "value": _FAMILY_WITNESS_LITERAL}],
         [{"op": "sequence_first_contains_literal", "value": "m"}],
         [{"op": "sequence_last_contains_literal", "value": "m"}],
         [{"op": "sequence_length_parity", "parity": 0}],
         [{"op": "sequence_length_parity", "parity": 1}],
+        [{"op": "sequence_rotate_left", "amount": -1},
+            {"op": "sequence_first_contains_literal",
+                "value": _FAMILY_WITNESS_LITERAL}],
+        [{"op": "sequence_reverse"},
+            {"op": "sequence_first_contains_literal",
+                "value": _FAMILY_WITNESS_LITERAL}],
     ]
     old_sequence_signatures = {tuple(_reference_answer({"program": program},
         value) for value in sequence_inputs) for program in old_sequence_programs}
@@ -646,7 +664,7 @@ def _validated_baseline_tasks(*, cohort: Mapping[str, Any]
     expected_family_definitions = baseline_target_family_definitions()
     if (not isinstance(cohort, Mapping) or set(cohort) != expected_cohort
             or cohort.get("schema_version")
-                != "sentientos.binary_policy_history_baseline_cohort:v3"
+                != "sentientos.binary_policy_history_baseline_cohort:v4"
             or not isinstance(cohort.get("cohort_id"), str)
             or not cohort["cohort_id"]
             or not isinstance(cohort.get("protocol_digest"), str)
@@ -988,7 +1006,7 @@ def close_binary_policy_history_source_roster(*, source_roster: Mapping[str, Any
     """
     if (not isinstance(source_roster, Mapping)
             or source_roster.get("schema_version") !=
-                "sentientos.binary_policy_history_source_roster:v1"
+                "sentientos.binary_policy_history_source_roster:v2"
             or not isinstance(source_roster.get("source_roster_id"), str)
             or not isinstance(source_roster.get("tasks"), list)
             or len(source_roster["tasks"]) != 14

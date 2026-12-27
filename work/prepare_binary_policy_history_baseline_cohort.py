@@ -32,13 +32,13 @@ from work.binary_policy_history_candidate_library import (
 )
 
 
-COHORT_SCHEMA = "sentientos.binary_policy_history_baseline_cohort:v3"
+COHORT_SCHEMA = "sentientos.binary_policy_history_baseline_cohort:v4"
 COHORT_AUDIT_SCHEMA = (
     "sentientos.binary_policy_history_baseline_cohort_audit:v4")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 DEPTHS = (1, 2, 3)
 TASKS_PER_DEPTH = 2
-SOURCE_TASKS_PER_RELATED_FAMILY = 2
+SOURCE_TASKS_PER_RELATED_FAMILY = 4
 NEGATIVE_SOURCE_TASKS = 10
 SOURCE_PROBES_BY_ROLE = {"acquisition": 8, "qualification": 2,
     "heldout": 3}
@@ -413,6 +413,10 @@ def prepare_binary_policy_history_source_roster(*,
                     assert marker is not None
                     value = ([token_a, marker, token_b] if positive else
                         [token_a, token_b, token_c])
+                elif source_kind == "sequence-second-contains":
+                    assert marker is not None
+                    value = ([token_a, marker, token_b] if positive else
+                        [token_a, token_b, marker])
                 else:
                     raise ValueError("baseline_source_input_kind_invalid")
                 if source_kind == "parity":
@@ -422,7 +426,8 @@ def prepare_binary_policy_history_source_roster(*,
                     if len(value) % 2 != target_parity:
                         value += "z"
                 input_type = ("sequence_text" if source_kind in {
-                    "first", "last", "sequence-parity"} else "text")
+                    "first", "last", "sequence-parity",
+                    "sequence-second-contains"} else "text")
                 value_digest = _digest({"input_type": input_type,
                     "input": value})
                 if value_digest not in seen_inputs:
@@ -445,11 +450,15 @@ def prepare_binary_policy_history_source_roster(*,
                 residue = task_number % modulus
                 program = [{"op": source_op, "modulus": modulus,
                     "residue": residue}]
-            elif source_op == "sequence_contains_literal":
+            elif source_op == "sequence_second_token_contains_literal":
                 kind, modulus, parity, residue = (
-                    "sequence-contains", None, None, None)
+                    "sequence-second-contains", None, None, None)
                 marker = f"baseline-source-marker-{task_number}"
-                program = [{"op": source_op, "value": marker}]
+                program = [
+                    {"op": "sequence_rotate_left", "amount": 1},
+                    {"op": "sequence_first_contains_literal",
+                        "value": marker},
+                ]
             else:
                 raise ValueError("baseline_source_family_operation_invalid")
             if kind in {"first", "last"}:
@@ -462,7 +471,7 @@ def prepare_binary_policy_history_source_roster(*,
                 "task_family_id": family_id,
                 "input_type": ("sequence_text" if kind in {
                     "first", "last", "sequence-parity",
-                    "sequence-contains"}
+                    "sequence-contains", "sequence-second-contains"}
                     else "text"),
                 "program": program,
                 "recurrence_context_id": "ctx_" + secrets.token_hex(32),
@@ -482,13 +491,13 @@ def prepare_binary_policy_history_source_roster(*,
             or len(recurrence_contexts) != len(tasks)):
         raise ValueError("baseline_source_roster_shape_invalid")
     source_roster = {
-        "schema_version": "sentientos.binary_policy_history_source_roster:v1",
+        "schema_version": "sentientos.binary_policy_history_source_roster:v2",
         "source_roster_id": "baseline-source-" + secrets.token_hex(16),
         "target_cohort_id": target_cohort["cohort_id"],
         "tasks": tasks,
     }
     audit = {
-        "schema_version": "sentientos.binary_policy_history_source_roster_audit:v1",
+        "schema_version": "sentientos.binary_policy_history_source_roster_audit:v2",
         "target_cohort_id": target_cohort["cohort_id"],
         "source_roster_digest": _digest(source_roster),
         "source_task_count": len(tasks),

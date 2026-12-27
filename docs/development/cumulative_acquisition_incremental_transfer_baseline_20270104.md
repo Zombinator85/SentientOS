@@ -142,6 +142,59 @@ The next experiment should replicate the generation-1 contrast on fresh
 families under the corrected cost reducer pinned before freeze, with
 coordinator-inclusive costs preserved. Do not reuse this cohort.
 
+### Fresh-family v4 replication
+
+The next CPU cohort used target length-modulo families 13, 14, and 15, a
+related modulo-16 source family, and an unrelated sequence-composition control
+that rotates left once and tests whether the new first token contains a
+literal. A first in-memory source proposal using moduli 6 and 7 was rejected:
+four source programs exactly matched preserved programs. The corrected roster
+passed the answer-free audit against all six preserved bundles with 4,023
+same-type comparisons, zero exact matches, and zero unresolved semantic
+pairs. The audit did not access answers or probe rows. The roster then passed
+its minimum-depth and candidate-archive coverage checks before freeze.
+
+All four arms qualified 6/6 tasks and scored 18/18 held-out examples in each
+generation. Cumulative history selected `first_discriminating_split:v1` for
+all six generation-1 tasks; every other arm selected `maximum_entropy:v1`.
+The cumulative arm used 13 feedback labels in generation 1 versus static
+history's 18. In generations 0 and 2 both relevant-history arms used 18.
+Across all three generations cumulative used 49 labels versus static's 54.
+The selection difference therefore replicated on fresh modulo-defined task
+families, while the generation-2 return to the static strategy persisted.
+
+Receipt-bound target child-process costs, including selection and acquisition,
+were:
+
+| Generation | No history wall / CPU s | Static relevant wall / CPU s | Cumulative relevant wall / CPU s | Irrelevant wall / CPU s |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 10.69 / 4.96 | 15.14 / 8.11 | 15.14 / 8.20 | 15.13 / 8.19 |
+| 1 | 10.69 / 5.03 | 15.04 / 8.24 | 12.26 / 6.60 | 15.09 / 8.17 |
+| 2 | 10.80 / 5.15 | 15.40 / 8.51 | 15.90 / 8.80 | 15.25 / 8.29 |
+
+Cumulative target child work summed to 43.29 wall / 23.60 CPU seconds, versus
+45.58 / 24.86 for static history. The generation-1 reduction was 2.79 wall
+and 1.64 CPU seconds; generation 2 cost 0.50 wall and 0.29 CPU seconds more
+than static. These are six-task-per-generation pilot measurements. They do
+not establish persistent efficiency improvement.
+
+The complete lifecycle cost gate passed. The reducer reloaded and bound 638
+child receipts, verified all task scopes and signed close results, and
+reported child totals of 218.61 wall / 128.87 CPU seconds. Shared child costs
+were setup 25.42 / 25.78, source acquisition 19.46 / 8.22, source close 0.47 /
+0.23, and three generation closes 6.76 / 6.39 wall / CPU seconds. The
+coordinator measured 228.48 wall / 3.83 CPU seconds for setup and lifecycle,
+then 0.23 wall / 0.24 CPU seconds for reduction, with a 35,352,576-byte
+resident-memory high-water mark. Parent elapsed time includes child execution;
+do not add child wall sums to the parent wall time.
+
+The matching generation-1 strategy change and five-label reduction in v3 and
+v4 justify moving beyond another same-family replay. The next comparison
+should test whether accumulated experience transfers across a structurally
+different task grammar, while preserving the now-working complete cost gate.
+The present evidence remains limited to the declared modulo/composition
+families and does not show persistent benefit in generation 2.
+
 ## Question and estimands
 
 Under fixed acquisition code, strategy candidates, candidate procedure
