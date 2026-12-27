@@ -96,6 +96,16 @@ ORACLE = "sentient-oracle"
 SEALED_GROUP = "sentient-cycle-sealed"
 
 
+def _library_inventory_output_type(target_family: str) -> str:
+    """Bind the answer-free learned procedure inventory to target semantics."""
+    if target_family == SEQUENCE_COHORT_FAMILY:
+        return "text"
+    if target_family == TEXT_COHORT_FAMILY:
+        return "boolean"
+    raise CognitionCycleLifecycleError(
+        "cycle_supervisor_target_family_invalid")
+
+
 def _valid_runtime_request_name(*, role: str, request_name: Any) -> bool:
     if not isinstance(request_name, str):
         return False
@@ -3287,7 +3297,8 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
                 or _DIGEST.fullmatch(archive_summary["archive_digest"]) is None):
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_source_archive_invalid")
-        inventory_request = {"action": "publish_library_inventory"}
+        inventory_request = {"action": "publish_library_inventory",
+            "output_type": _library_inventory_output_type(target_family)}
         inventory_action_name = "publish_library_inventory"
     else:
         import_envelope, import_cost = runtime.custodian_action(
@@ -3328,7 +3339,7 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
             or inventory_summary.get("procedure_archive_digest")
                 != archive_summary["archive_digest"]
             or inventory_summary.get("answer_values_recorded") is not False
-            or (external_evidence is not None
+            or (target_family == SEQUENCE_COHORT_FAMILY
                 and inventory_summary.get("output_type") != "text")):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_library_inventory_invalid")
