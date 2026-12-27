@@ -200,6 +200,14 @@ that endpoint.
   defect's direction is established; the complete #4023 per-arm amount remains
   unverified.
 
+  The lifecycle runtime now fails closed if it finds a published runner or
+  oracle response without its payload-bound process-cost receipt. A response
+  with a valid saved receipt remains reusable; a response left behind by a
+  crash before receipt publication cannot silently advance a checkpoint with
+  an omitted process cost. This guard prevents that replay path from creating
+  new incomplete ledgers, but it does not reconstruct missing historical #4023
+  costs or by itself prove that a completed ledger contains every child call.
+
   Under the original cost reconstruction, cumulative history was 1.48 CPU
   seconds below static history without the library and 4.35 seconds below
   static history with it. Those differences are not independently verified by

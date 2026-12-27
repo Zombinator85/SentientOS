@@ -1291,7 +1291,8 @@ class CycleLifecycleRuntime:
                     or cached.get("packet_digest") != _digest(semantic)):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_oracle_cached_packet_invalid")
-            return cached, None
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_oracle_cached_cost_receipt_missing")
         self._raise_for_prior_process_failure(role="oracle",
             arm_condition=None, request_name=request_name, payload=payload)
         measurement = run_cycle_request(role="oracle",
@@ -1605,7 +1606,8 @@ class CycleLifecycleRuntime:
             if binary_request:
                 _validate_binary_runner_output_packet(packet=cached,
                     arm_condition=arm_condition, request=payload)
-                return cached, None
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_runner_cached_cost_receipt_missing")
             expected_task_digest = (payload.get("task_digest")
                 if payload.get("action") != "propose"
                 else payload.get("acquisition_release", {}).get("task_digest")
@@ -1620,7 +1622,8 @@ class CycleLifecycleRuntime:
                         != payload.get("strategy_policy_digest")):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_runner_cached_packet_invalid")
-            return cached, None
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_runner_cached_cost_receipt_missing")
         self._raise_for_prior_process_failure(role="runner",
             arm_condition=arm_condition, request_name=request_name,
             payload=payload)
