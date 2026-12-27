@@ -46,7 +46,8 @@ _SOURCE_SEED_CLOSE_RESULT_NAME = "source-seed-close.result.json"
 _MAX_OUTPUT_BYTES = 65_536
 _MAX_TIMEOUT_SECONDS = 900
 _SAFE_FAILURE_CODE = re.compile(
-    r"(?:cycle_oracle|cycle_custodian|binary_runner|baseline)_[a-z0-9_]+\Z")
+    r"(?:cycle_oracle|cycle_custodian|binary_runner|baseline|"
+    r"binary_history_freeze)_[a-z0-9_]+\Z")
 
 
 class CycleRunnerProcessError(RuntimeError):

@@ -49,7 +49,8 @@ from tools.search_boolean_procedure_cycle_candidates import (
 
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _FAILURE_CODE = re.compile(
-    r"(?:cycle_oracle|cycle_custodian|binary_runner|baseline)_[a-z0-9_]+\Z")
+    r"(?:cycle_oracle|cycle_custodian|binary_runner|baseline|"
+    r"binary_history_freeze)_[a-z0-9_]+\Z")
 _RESULT_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.result\.json\Z")
 _REQUEST_NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.json\Z")
 _ORACLE_REQUEST_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
