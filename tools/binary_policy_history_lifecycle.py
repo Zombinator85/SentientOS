@@ -70,7 +70,7 @@ def binary_policy_history_protocol_plan() -> dict[str, Any]:
         TEXT_MODULO_CANDIDATE_GRAMMAR,
     )
     semantic = {"schema_version":
-            "sentientos.binary_policy_history_lifecycle_protocol:v4",
+            "sentientos.binary_policy_history_lifecycle_protocol:v5",
         "source_task_count": 14,
         "source_policy_ids": [QUERY_POLICY_MAX_ENTROPY,
             QUERY_POLICY_FIRST_SPLIT],

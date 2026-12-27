@@ -24,8 +24,8 @@ from work.binary_policy_history_selection import (
 )
 
 
-ARCHIVE_SCHEMA = "sentientos.binary_policy_history_candidate_archive:v3"
-_COHORT_SCHEMA = "sentientos.binary_policy_history_baseline_cohort:v3"
+ARCHIVE_SCHEMA = "sentientos.binary_policy_history_candidate_archive:v4"
+_COHORT_SCHEMA = "sentientos.binary_policy_history_baseline_cohort:v4"
 MAX_CANDIDATES = 4096
 def _canonical(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True,
@@ -147,10 +147,12 @@ def build_binary_policy_history_candidate_library(*,
             for residue in range(modulus):
                 add(family_id, source_op, [{"op": source_op,
                     "modulus": modulus, "residue": residue}])
-        elif source_op == "sequence_contains_literal":
+        elif source_op == "sequence_second_token_contains_literal":
             for task_number in range(10):
-                add(family_id, source_op, [{"op": source_op,
-                    "value": f"baseline-source-marker-{task_number}"}],
+                add(family_id, source_op, [
+                    {"op": "sequence_rotate_left", "amount": 1},
+                    {"op": "sequence_first_contains_literal",
+                        "value": f"baseline-source-marker-{task_number}"}],
                     input_type="sequence_text")
         else:
             for parity in (0, 1):

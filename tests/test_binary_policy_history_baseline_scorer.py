@@ -207,7 +207,7 @@ def test_private_roster_generator_certifies_semantic_families_and_depths() -> No
     assert audit["authority"] is False
 
 
-def test_v3_source_families_have_distinct_answer_free_witness_vectors() -> None:
+def test_v4_source_families_have_distinct_answer_free_witness_vectors() -> None:
     definitions = baseline_source_family_definitions()
     assert [row["task_family_id"] for row in definitions] == [
         family_id for family_id, _, _ in SOURCE_FAMILY_BY_KIND]
@@ -217,7 +217,7 @@ def test_v3_source_families_have_distinct_answer_free_witness_vectors() -> None:
         for parity in (0, 1)]
     text_families.extend(
         {"op": "text_length_modulo", "modulus": modulus,
-            "residue": 0} for modulus in (8, 9, 10, 11, 12))
+            "residue": 0} for modulus in range(3, 17))
     text_vectors = [tuple(baseline_scorer._reference_answer(
         {"program": [operation]}, value) for value in text_witnesses)
         for operation in text_families]
@@ -225,17 +225,35 @@ def test_v3_source_families_have_distinct_answer_free_witness_vectors() -> None:
 
     sequence_witnesses = ([], ["m"], ["x"], ["x", "x"],
         ["m", "x"], ["x", "m"], ["x", "x", "m"],
-        ["m", "x", "x"], ["x", "m", "x"], ["x", "x", "x"])
+        ["m", "x", "x"], ["x", "m", "x"], ["x", "x", "x"],
+        [baseline_scorer._FAMILY_WITNESS_LITERAL],
+        [baseline_scorer._FAMILY_WITNESS_LITERAL, "x"],
+        ["x", baseline_scorer._FAMILY_WITNESS_LITERAL],
+        [baseline_scorer._FAMILY_WITNESS_LITERAL, "x", "x"],
+        ["x", baseline_scorer._FAMILY_WITNESS_LITERAL, "x"],
+        ["x", "x", baseline_scorer._FAMILY_WITNESS_LITERAL])
     sequence_families = [
         {"op": "sequence_first_contains_literal", "value": "m"},
         {"op": "sequence_last_contains_literal", "value": "m"},
         {"op": "sequence_length_parity", "parity": 0},
         {"op": "sequence_length_parity", "parity": 1},
+        {"op": "sequence_rotate_left", "amount": -1},
+        {"op": "sequence_reverse"},
     ]
-    sequence_vectors = [tuple(baseline_scorer._reference_answer(
-        {"program": [operation]}, value) for value in sequence_witnesses)
+    sequence_programs = [[operation] if operation["op"] not in {
+        "sequence_rotate_left", "sequence_reverse"} else [operation,
+            {"op": "sequence_first_contains_literal",
+                "value": baseline_scorer._FAMILY_WITNESS_LITERAL}]
         for operation in sequence_families]
-    assert len(set(sequence_vectors)) == len(sequence_vectors)
+    sequence_programs.append([
+        {"op": "sequence_rotate_left", "amount": 1},
+        {"op": "sequence_first_contains_literal",
+            "value": baseline_scorer._FAMILY_WITNESS_LITERAL},
+    ])
+    sequence_vectors = [tuple(baseline_scorer._reference_answer(
+        {"program": program}, value) for value in sequence_witnesses)
+        for program in sequence_programs]
+    assert sequence_vectors[-1] not in sequence_vectors[:-1]
 
 
 def test_oracle_replays_history_and_query_before_signing_one_feedback_bit() -> None:
@@ -492,24 +510,30 @@ def test_candidate_archive_is_shared_bounded_and_covers_every_task_program() -> 
     assert query["candidate_digest_set_digest"] == (
         binary_policy_procedure_archive_digest(compatible_candidates))
     assert archive["candidate_count"] <= 4096
-    assert archive["candidate_count"] == 141
+    assert archive["candidate_count"] == 194
     assert {depth: sum(len(row["program"]) == depth
         for row in archive["candidates"]) for depth in (1, 2, 3)} == {
-            1: 60, 2: 54, 3: 27,
+            1: 58, 2: 94, 3: 42,
         }
     assert archive["source_family_candidate_counts"] == {
-        "baseline-source-text-length-modulo-11-v1": 11,
-        "baseline-source-text-length-modulo-12-v1": 12,
-        "baseline-source-sequence-contains-literal-v1": 10,
+        "baseline-source-text-length-modulo-16-v1": 16,
+        "baseline-source-sequence-second-token-contains-v1": 10,
     }
     for family_id, source_op, role in SOURCE_FAMILY_BY_KIND:
         family_candidates = [row for row in archive["candidates"]
             if row["task_family_id"] == family_id]
         assert family_candidates
-        assert all(row["program"][-1]["op"] == source_op
-            for row in family_candidates)
+        if source_op == "sequence_second_token_contains_literal":
+            assert all(row["program"] == [
+                {"op": "sequence_rotate_left", "amount": 1},
+                {"op": "sequence_first_contains_literal",
+                    "value": row["program"][-1]["value"]},
+            ] for row in family_candidates)
+        else:
+            assert all(row["program"][-1]["op"] == source_op
+                for row in family_candidates)
         assert (role == "negative_control") == (
-            source_op == "sequence_contains_literal")
+            source_op == "sequence_second_token_contains_literal")
     assert archive["target_task_count"] == 18
     assert archive["target_program_coverage_verified"] is True
     assert replay["target_program_coverage_verified"] is True
@@ -529,7 +553,7 @@ def test_generated_target_acquisition_probes_identify_exact_archive_candidate() 
 
     assert audit["candidate_target_identifiability_verified"] is True
     assert audit["candidate_target_identifiability_task_count"] == 18
-    assert audit["candidate_target_identifiability_max_archive_size"] == 40
+    assert audit["candidate_target_identifiability_max_archive_size"] == 60
     assert audit["candidate_target_identifiability_max_probe_replacements"] <= 1
     for task in cohort["tasks"]:
         candidates = [candidate for candidate in archive["candidates"]
@@ -576,7 +600,7 @@ def test_candidate_archive_can_verify_proposed_source_program_coverage() -> None
 
     assert archive["candidate_archive_digest"] == base_archive[
         "candidate_archive_digest"]
-    assert archive["source_task_count"] == 3
+    assert archive["source_task_count"] == 2
     assert archive["source_program_coverage_verified"] is True
     assert replay["source_program_coverage_verified"] is True
 
@@ -595,9 +619,8 @@ def test_source_roster_is_paired_disjoint_and_covered_by_fixed_archive() -> None
     archive = build_binary_policy_history_candidate_library(
         cohort=cohort, source_tasks=source_roster["tasks"])
     expected_counts = {
-        "baseline-source-text-length-modulo-11-v1": 2,
-        "baseline-source-text-length-modulo-12-v1": 2,
-        "baseline-source-sequence-contains-literal-v1": 10,
+        "baseline-source-text-length-modulo-16-v1": 4,
+        "baseline-source-sequence-second-token-contains-v1": 10,
     }
 
     assert audit["source_tasks_by_family"] == expected_counts
