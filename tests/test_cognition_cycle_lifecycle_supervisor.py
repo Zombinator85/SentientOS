@@ -174,6 +174,16 @@ def test_protocol_plan_binds_typed_sequence_target_family():
             target_tasks_per_generation=3)
 
 
+def test_library_inventory_type_matches_target_family():
+    assert supervisor._library_inventory_output_type("text-procedure-v1") \
+        == "boolean"
+    assert supervisor._library_inventory_output_type(
+        "sequence-procedure-typed-v1") == "text"
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_target_family_invalid"):
+        supervisor._library_inventory_output_type("unknown-family")
+
+
 def test_protocol_plan_binds_verified_external_sequence_evidence():
     root = Path(__file__).resolve().parents[1]
     evidence_digest = "sha256:" + "a" * 64
