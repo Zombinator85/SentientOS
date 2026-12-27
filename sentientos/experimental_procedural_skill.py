@@ -232,6 +232,15 @@ def _validate_op(op: Any, *, depth: int = 0,
                 or op["parity"] not in {0, 1}):
             raise ExperimentalProcedureError("procedure_boolean_operation_invalid")
         return "text", "boolean", dict(op)
+    if name == "text_length_modulo":
+        if (set(op) != {"op", "modulus", "residue"}
+                or type(op["modulus"]) is not int
+                or not 2 <= op["modulus"] <= 16
+                or type(op["residue"]) is not int
+                or not 0 <= op["residue"] < op["modulus"]):
+            raise ExperimentalProcedureError(
+                "procedure_boolean_operation_invalid")
+        return "text", "boolean", dict(op)
     if name in {"sequence_contains_literal", "sequence_first_contains_literal",
             "sequence_last_contains_literal"}:
         if (set(op) != {"op", "value"}
@@ -497,6 +506,8 @@ def _apply_op(value: Any, op: Mapping[str, Any]) -> Any:
         return value.endswith(op["value"])
     if name == "text_length_parity":
         return len(value) % 2 == op["parity"]
+    if name == "text_length_modulo":
+        return len(value) % op["modulus"] == op["residue"]
     if name == "sequence_contains_literal":
         return any(op["value"] in item for item in value)
     if name == "sequence_first_contains_literal":

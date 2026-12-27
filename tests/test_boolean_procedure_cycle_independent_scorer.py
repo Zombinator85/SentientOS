@@ -14,6 +14,7 @@ from tools.score_boolean_procedure_cycle_independent import (
     CYCLE_CONDITIONS,
     PROGRAM_RESPONSE_SCHEMA,
     audit_boolean_procedure_cycle_roster,
+    audit_text_length_modulo_minimum_depth,
     boolean_procedure_task_digest,
     close_boolean_procedure_cycle_generation,
     create_boolean_procedure_score_attestation,
@@ -289,6 +290,8 @@ def test_sequence_roster_depth_counts_embedded_map_operations():
         "source-end", "prefix-end", "end-x", False),
     ("text", [{"op": "text_length_parity", "parity": 1}],
         "even", "odd", "abc", True),
+    ("text", [{"op": "text_length_modulo", "modulus": 3,
+        "residue": 1}], "four", "abcde", "abcd", True),
     ("text", [{"op": "text_reverse"},
         {"op": "text_contains_literal", "value": "needle"}],
         "eldeen", "nope", "xeldeeny", True),
@@ -360,6 +363,91 @@ def test_reference_scorer_supports_each_input_type_and_operator_family(
         recurrence_context_id="ctx_" + "d" * 64)
     assert execute_experimental_procedure(runtime_procedure,
         heldout_input) is expected_heldout
+
+
+def test_text_modulo_depth_certificate_checks_only_shorter_visible_candidates():
+    task = _task()
+    task.update(task_id="modulo-depth-task-v1", task_family_id="text-modulo-v1",
+        input_type="text", program=[
+            {"op": "text_replace_literal", "target": "a",
+                "replacement": "bb"},
+            {"op": "text_length_modulo", "modulus": 3, "residue": 2}],
+        probe_rows=[
+            {"probe_id": "a1", "role": "acquisition", "input": "a"},
+            {"probe_id": "a2", "role": "acquisition", "input": "x"},
+            {"probe_id": "q1", "role": "qualification", "input": "za"},
+            {"probe_id": "q2", "role": "qualification", "input": "zz"},
+            {"probe_id": "h1", "role": "heldout", "input": "private"}])
+
+    certificate = audit_text_length_modulo_minimum_depth(task=task,
+        literal_vocabulary=("a", "z", "bb", "x"))
+    assert certificate["minimum_depth_verified"] is True
+    assert certificate["minimum_candidate_depth"] == 2
+    assert certificate["heldout_answers_accessed"] is False
+    assert certificate["answer_values_recorded"] is False
+
+
+def test_independent_scorer_rejects_ambiguous_modulo_parameters():
+    for operation in (
+            {"op": "text_length_modulo", "modulus": True, "residue": 0},
+            {"op": "text_length_modulo", "modulus": 1, "residue": 0},
+            {"op": "text_length_modulo", "modulus": 3, "residue": 3},
+            {"op": "text_length_modulo", "modulus": 17, "residue": 0},
+            {"op": "text_length_modulo", "modulus": 3, "residue": False},
+    ):
+        task = _task()
+        task.update(task_id="invalid-modulo-task-v1",
+            task_family_id="text-modulo-v1", input_type="text",
+            program=[operation], probe_rows=[
+                {"probe_id": "a1", "role": "acquisition", "input": "a"},
+                {"probe_id": "q1", "role": "qualification", "input": "b"},
+                {"probe_id": "h1", "role": "heldout", "input": "c"}])
+        with pytest.raises(BooleanProcedureScoreError,
+                match="boolean_cycle_operation_invalid"):
+            boolean_procedure_task_digest(task=task)
+
+
+def test_text_modulo_depth_certificate_fails_closed_at_candidate_bound():
+    task = _task()
+    task.update(task_id="modulo-bound-task-v1", task_family_id="text-modulo-v1",
+        input_type="text", program=[
+            {"op": "text_replace_literal", "target": "a",
+                "replacement": "bb"},
+            {"op": "text_length_modulo", "modulus": 3, "residue": 2}],
+        probe_rows=[
+            {"probe_id": "a1", "role": "acquisition", "input": "a"},
+            {"probe_id": "a2", "role": "acquisition", "input": "x"},
+            {"probe_id": "q1", "role": "qualification", "input": "za"},
+            {"probe_id": "h1", "role": "heldout", "input": "private"}])
+
+    certificate = audit_text_length_modulo_minimum_depth(task=task,
+        literal_vocabulary=("a", "z", "bb", "x"), max_candidates=2)
+    assert certificate["search_status"] == "candidate_count_bound_exceeded"
+    assert certificate["minimum_depth_verified"] is False
+
+
+def test_text_modulo_witness_vectors_differ_from_preserved_text_families():
+    marker = "sentientos-family-witness"
+    witness_inputs = tuple(value for length in range(25)
+        for value in ({"x" * length, marker + "x" * length}))
+    prior_programs = [
+        [{"op": "text_contains_literal", "value": marker}],
+        [{"op": "text_starts_with_literal", "value": marker}],
+        [{"op": "text_ends_with_literal", "value": marker}],
+        [{"op": "text_length_parity", "parity": 0}],
+        [{"op": "text_length_parity", "parity": 1}],
+    ]
+    prior_vectors = {tuple(cycle_scorer._reference_answer(
+        {"program": program}, value) for value in witness_inputs)
+        for program in prior_programs}
+
+    for modulus in (3, 4, 5):
+        for residue in range(modulus):
+            program = [{"op": "text_length_modulo", "modulus": modulus,
+                "residue": residue}]
+            vector = tuple(cycle_scorer._reference_answer(
+                {"program": program}, value) for value in witness_inputs)
+            assert vector not in prior_vectors
 
 
 def test_task_commitment_and_exact_boolean_types_fail_closed():

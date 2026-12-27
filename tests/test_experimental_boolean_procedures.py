@@ -147,11 +147,17 @@ def test_text_and_sequence_parity_and_membership_predicates():
     odd_sequence = _skill(skill_id="odd-sequence", input_type="sequence_text",
         program=[{"op": "sequence_length_parity", "parity": 1}],
         examples=[(["a"], True), ([], False), (["a", "b", "c"], True)])
+    modulo = _skill(skill_id="text-length-modulo-three",
+        input_type="text", program=[{"op": "text_length_modulo",
+            "modulus": 3, "residue": 1}],
+        examples=[("a", True), ("ab", False), ("abcd", True)])
 
     assert execute_experimental_procedure(odd_text, "xyz") is True
     assert execute_experimental_procedure(ends, "aX") is True
     assert execute_experimental_procedure(any_sequence, ["a", "X"]) is True
     assert execute_experimental_procedure(odd_sequence, ["a", "b"]) is False
+    assert execute_experimental_procedure(modulo, "abcd") is True
+    assert execute_experimental_procedure(modulo, "abc") is False
 
 
 def test_integer_predicates_qualify_and_compose_with_boolean_output():
@@ -250,3 +256,22 @@ def test_boolean_operator_parameters_reject_ambiguous_values():
                 }],
                 recurrence_context_id="ctx_" + "b" * 64,
             )
+
+
+def test_text_length_modulo_parameters_are_strictly_bounded():
+    for operation in (
+            {"op": "text_length_modulo", "modulus": True, "residue": 0},
+            {"op": "text_length_modulo", "modulus": 1, "residue": 0},
+            {"op": "text_length_modulo", "modulus": 3, "residue": 3},
+            {"op": "text_length_modulo", "modulus": 17, "residue": 0},
+            {"op": "text_length_modulo", "modulus": 3, "residue": False},
+    ):
+        with pytest.raises(ExperimentalProcedureError,
+                match="procedure_boolean_operation_invalid"):
+            build_experimental_procedure(
+                skill_id="invalid-text-length-modulo",
+                task_family_id="bounded-boolean-predicate",
+                input_type="text", output_type="boolean", program=[operation],
+                source_bindings=[{"source_id": "operator-test",
+                    "source_digest": "sha256:" + "2" * 64}],
+                recurrence_context_id="ctx_" + "b" * 64)

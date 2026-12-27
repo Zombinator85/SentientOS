@@ -53,7 +53,7 @@ def test_baseline_runner_restarts_between_signed_feedback_steps() -> None:
     alternative_candidate = next(row for row in family_candidates
         if len(row["program"]) == 1
         and row["program"][0]["op"] == terminal["op"]
-        and row["program"][0].get("value") != terminal["value"])
+        and row["program"][0].get("residue") != terminal["residue"])
     candidates = [target_candidate, alternative_candidate]
     probes = [{"probe_id": row["probe_id"], "input": row["input"]}
         for row in task["probe_rows"] if row["role"] == "acquisition"]

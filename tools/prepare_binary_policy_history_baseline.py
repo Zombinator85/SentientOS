@@ -17,6 +17,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from tools.audit_binary_policy_history_roster_overlap import (
+    audit_binary_policy_history_roster_overlap, load_preserved_programs,
+)
+
 
 ROOT = Path("/var/lib/sentient-cycle")
 PRIVATE = ROOT / "private"
@@ -25,7 +29,7 @@ SEALED_GROUP = "sentient-cycle-sealed"
 FREEZE_NAME = "binary-history-baseline-bundle.json"
 VERSIONED_FREEZE_NAME = re.compile(
     r"binary-history-baseline-bundle-[0-9a-f]{16}\.json\Z")
-FREEZE_SCHEMA = "sentientos.binary_policy_history_baseline_freeze:v1"
+FREEZE_SCHEMA = "sentientos.binary_policy_history_baseline_freeze:v2"
 BUNDLE_SCHEMA = "sentientos.binary_policy_history_baseline_bundle:v1"
 
 
@@ -119,6 +123,91 @@ def _publish_bundle(*, payloads: Mapping[str, tuple[bytes, int]],
                 pass
 
 
+def _existing_bundle_summary(*, bundle_name: str, protocol_digest: str,
+        signing_key_id: str, implementation_file_digests: Mapping[str, str],
+        scorer_software_digest: str) -> dict[str, Any] | None:
+    """Reuse one immutable, fully pinned freeze after a lifecycle restart."""
+    target = PRIVATE / bundle_name
+    try:
+        info = target.lstat()
+    except FileNotFoundError:
+        return None
+    owner, group = _verify_private_directory()
+    if (target.is_symlink() or not target.is_file()
+            or info.st_uid != owner or info.st_gid != group
+            or stat.S_IMODE(info.st_mode) != 0o440):
+        raise BinaryHistoryFreezeError(
+            "binary_history_freeze_existing_bundle_permissions_invalid")
+    try:
+        bundle = json.loads(target.read_bytes())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise BinaryHistoryFreezeError(
+            "binary_history_freeze_existing_bundle_invalid") from exc
+    if (not isinstance(bundle, Mapping)
+            or set(bundle) != {"schema_version", "freeze", "target_cohort",
+                "source_roster", "candidate_archive"}
+            or bundle.get("schema_version") != BUNDLE_SCHEMA):
+        raise BinaryHistoryFreezeError(
+            "binary_history_freeze_existing_bundle_invalid")
+    freeze, cohort, source, archive = (bundle["freeze"],
+        bundle["target_cohort"], bundle["source_roster"],
+        bundle["candidate_archive"])
+    expected_fields = {"schema_version", "protocol_digest", "signing_key_id",
+        "target_cohort_digest", "target_audit_digest", "source_roster_digest",
+        "source_audit_digest", "preserved_bundle_overlap_audit_digest",
+        "preserved_bundle_overlap_audit", "candidate_archive_digest",
+        "candidate_archive_file_digest", "implementation_file_digests",
+        "scorer_software_digest", "target_task_count", "source_task_count",
+        "answer_values_recorded", "authority", "freeze_digest"}
+    from tools.score_boolean_procedure_cycle_packets import (
+        _valid_binary_history_overlap_audit,
+    )
+    if (not isinstance(freeze, Mapping) or set(freeze) != expected_fields
+            or freeze.get("schema_version") != FREEZE_SCHEMA
+            or freeze.get("protocol_digest") != protocol_digest
+            or freeze.get("signing_key_id") != signing_key_id
+            or freeze.get("implementation_file_digests")
+                != dict(implementation_file_digests)
+            or freeze.get("scorer_software_digest") != scorer_software_digest
+            or freeze.get("answer_values_recorded") is not False
+            or freeze.get("authority") is not False
+            or not _valid_binary_history_overlap_audit(
+                freeze.get("preserved_bundle_overlap_audit"))
+            or freeze.get("preserved_bundle_overlap_audit_digest")
+                != freeze["preserved_bundle_overlap_audit"]["audit_digest"]
+            or freeze.get("freeze_digest") != _digest({key: value
+                for key, value in freeze.items() if key != "freeze_digest"})
+            or not isinstance(cohort, Mapping)
+            or not isinstance(source, Mapping)
+            or not isinstance(archive, Mapping)
+            or freeze.get("target_cohort_digest")
+                != _bytes_digest(_canonical(cohort))
+            or freeze.get("source_roster_digest")
+                != _bytes_digest(_canonical(source))
+            or freeze.get("candidate_archive_file_digest")
+                != _bytes_digest(_canonical(archive))
+            or freeze.get("candidate_archive_digest")
+                != archive.get("archive_digest")
+            or freeze.get("target_task_count") != 18
+            or freeze.get("source_task_count") != 14
+            or len(cohort.get("tasks", [])) != 18
+            or len(source.get("tasks", [])) != 14
+            or source.get("target_cohort_id") != cohort.get("cohort_id")):
+        raise BinaryHistoryFreezeError(
+            "binary_history_freeze_existing_bundle_conflicts_with_current_pins")
+    return {"freeze_digest": freeze["freeze_digest"],
+        "bundle_name": bundle_name,
+        "protocol_digest": protocol_digest,
+        "target_cohort_digest": freeze["target_cohort_digest"],
+        "source_roster_digest": freeze["source_roster_digest"],
+        "candidate_archive_digest": freeze["candidate_archive_digest"],
+        "preserved_bundle_overlap_audit_digest": freeze[
+            "preserved_bundle_overlap_audit_digest"],
+        "target_task_count": 18, "source_task_count": 14,
+        "implementation_file_digests": dict(implementation_file_digests),
+        "answer_values_recorded": False, "authority": False}
+
+
 def prepare_and_freeze_binary_history_baseline(*, protocol_digest: str,
         signing_key_id: str, bundle_name: str = FREEZE_NAME
         ) -> dict[str, Any]:
@@ -145,6 +234,14 @@ def prepare_and_freeze_binary_history_baseline(*, protocol_digest: str,
         prepare_binary_policy_history_source_roster,
     )
 
+    implementation_digests = current_implementation_file_digests()
+    existing = _existing_bundle_summary(bundle_name=bundle_name,
+        protocol_digest=protocol_digest, signing_key_id=signing_key_id,
+        implementation_file_digests=implementation_digests,
+        scorer_software_digest=current_scorer_software_digest())
+    if existing is not None:
+        return existing
+
     target, target_audit = prepare_binary_policy_history_baseline_cohort(
         protocol_digest=protocol_digest)
     source, source_audit = prepare_binary_policy_history_source_roster(
@@ -157,6 +254,15 @@ def prepare_and_freeze_binary_history_baseline(*, protocol_digest: str,
             or archive.get("source_program_coverage_verified") is not True
             or archive.get("target_program_coverage_verified") is not True):
         raise BinaryHistoryFreezeError("binary_history_freeze_audit_failed")
+    preserved_programs, preserved_bundle_digests = load_preserved_programs(
+        private_directory=PRIVATE)
+    if len(preserved_bundle_digests) < 4:
+        raise BinaryHistoryFreezeError(
+            "binary_history_freeze_preserved_inventory_incomplete")
+    overlap_audit = audit_binary_policy_history_roster_overlap(
+        target_tasks=target["tasks"], source_tasks=source["tasks"],
+        preserved_programs=preserved_programs,
+        preserved_bundle_digests=preserved_bundle_digests)
 
     target_bytes = _canonical(target)
     source_bytes = _canonical(source)
@@ -169,9 +275,12 @@ def prepare_and_freeze_binary_history_baseline(*, protocol_digest: str,
         "target_audit_digest": target_audit["audit_digest"],
         "source_roster_digest": _bytes_digest(source_bytes),
         "source_audit_digest": source_audit["audit_digest"],
+        "preserved_bundle_overlap_audit_digest": overlap_audit[
+            "audit_digest"],
+        "preserved_bundle_overlap_audit": overlap_audit,
         "candidate_archive_digest": archive["archive_digest"],
         "candidate_archive_file_digest": _bytes_digest(archive_bytes),
-        "implementation_file_digests": current_implementation_file_digests(),
+        "implementation_file_digests": implementation_digests,
         "scorer_software_digest": current_scorer_software_digest(),
         "target_task_count": len(target["tasks"]),
         "source_task_count": len(source["tasks"]),
@@ -190,6 +299,8 @@ def prepare_and_freeze_binary_history_baseline(*, protocol_digest: str,
         "target_cohort_digest": freeze["target_cohort_digest"],
         "source_roster_digest": freeze["source_roster_digest"],
         "candidate_archive_digest": freeze["candidate_archive_digest"],
+        "preserved_bundle_overlap_audit_digest": freeze[
+            "preserved_bundle_overlap_audit_digest"],
         "target_task_count": freeze["target_task_count"],
         "source_task_count": freeze["source_task_count"],
         "implementation_file_digests": freeze[

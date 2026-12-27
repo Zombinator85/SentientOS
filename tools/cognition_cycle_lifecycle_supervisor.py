@@ -1062,12 +1062,69 @@ class CycleLifecycleRuntime:
         self._process_cost_directory()
         path = PROCESS_COSTS / (request_digest[7:] + ".json")
         record = self._read_json(path=path, owner=0, group=0, mode=0o600)
-        _, cost = self._validated_process_cost_record(record=record,
+        response, cost = self._validated_process_cost_record(record=record,
             role=role, arm_condition=arm_condition, request_name=request_name,
             payload_digest=payload_digest)
         if cost["receipt_ref"] != dict(receipt_ref):
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_process_cost_audit_binding_invalid")
+        if role == "runner" and request_name.startswith("bhr-"):
+            # The root-owned process receipt stores only the response pointer.
+            # Reload the runner-owned packet and bind its bytes to that pointer
+            # before inspecting the terminal acquisition receipt.
+            slug = self._arm_slugs.get(arm_condition)
+            response_name = response.get("response_name")
+            response_digest = response.get("response_digest")
+            if (slug is None
+                    or response_name != request_name[:-5] + ".response.json"
+                    or not isinstance(response_digest, str)
+                    or _DIGEST.fullmatch(response_digest) is None
+                    or response.get("status") not in {
+                        "feedback_pending", "candidate", "abstained"}):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_runner_response_binding_invalid")
+            packet = self._read_json(path=RESPONSES / slug / response_name,
+                owner=self._uid[arm_condition],
+                group=self._gid["sc-out-" + slug], mode=0o640)
+            if _digest(packet) != response_digest:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_runner_response_digest_mismatch")
+            acquisition = packet.get("acquisition_receipt")
+            if isinstance(acquisition, Mapping):
+                return {**cost,
+                    "response_acquisition_receipt_digest": acquisition.get(
+                        "acquisition_digest"),
+                    "response_feedback_label_count": acquisition.get(
+                        "feedback_label_count")}
+            return {**cost, "response_acquisition_receipt_digest": None,
+                "response_feedback_label_count": None}
+        if (role == "oracle" and request_name.startswith("cycle-score-bhr-")
+                and request_name.endswith("-close.json")):
+            result_name = response.get("result_name")
+            response_digest = response.get("packet_digest")
+            expected_result_name = request_name[:-5] + ".result.json"
+            if (result_name != expected_result_name
+                    or not isinstance(response_digest, str)
+                    or _DIGEST.fullmatch(response_digest) is None
+                    or response.get("authority") is not False):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_oracle_result_binding_invalid")
+            packet = self._read_json(path=SCORES / result_name,
+                owner=self._uid[ORACLE], group=self._gid[SEALED_GROUP],
+                mode=0o640)
+            if _digest(packet) != response_digest:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_oracle_packet_digest_mismatch")
+            packet_digest = packet.get("packet_digest")
+            semantic = {key: value for key, value in packet.items()
+                if key != "packet_digest"} if isinstance(packet, Mapping) else {}
+            if (not isinstance(packet_digest, str)
+                    or _DIGEST.fullmatch(packet_digest) is None
+                    or _digest(semantic) != packet_digest):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_oracle_result_packet_invalid")
+            return {**cost,
+                "response_packet_digest": packet_digest}
         return cost
 
     def load_checkpoint_process_cost_receipts(self, *,

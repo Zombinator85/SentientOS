@@ -104,6 +104,31 @@ def test_candidate_search_enforces_budget_and_strategy_permutation():
             strategy_order=("text_literal_predicate",))
 
 
+def test_model_free_search_can_propose_length_modulo_predicate():
+    task = _task(0)
+    task.update(task_id="modulo-search-task-v1",
+        task_family_id="text-modulo-search-v1", input_type="text",
+        program=[{"op": "text_length_modulo", "modulus": 3,
+            "residue": 0}],
+        probe_rows=[
+            {"probe_id": "a1", "role": "acquisition", "input": "abc"},
+            {"probe_id": "a2", "role": "acquisition", "input": "a"},
+            {"probe_id": "a3", "role": "acquisition", "input": "abcd"},
+            {"probe_id": "a4", "role": "acquisition", "input": "xyztuv"},
+            {"probe_id": "q1", "role": "qualification", "input": "abcdef"},
+            {"probe_id": "h1", "role": "heldout", "input": "abcdefghij"}])
+    acquisition = release_boolean_procedure_acquisition_examples(task=task)
+
+    result = propose_next_cycle_candidate(acquisition_release=acquisition)
+
+    assert result["status"] == "candidate_found"
+    assert result["grammar_id"] == SEARCH_GRAMMAR
+    assert result["candidate_program"] == [
+        {"op": "text_length_modulo", "modulus": 3, "residue": 0}]
+    assert result["qualification_answers_accessed"] is False
+    assert result["heldout_answers_accessed"] is False
+
+
 def test_sequence_search_composes_an_allowlisted_text_source_procedure():
     source_program = [{"op": "text_replace_after_token",
         "preceding_token": "prior", "target_token": "alpha",

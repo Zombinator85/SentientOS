@@ -43,10 +43,61 @@ from tools.binary_policy_history_lifecycle import (
     run_binary_policy_history_task, binary_policy_history_protocol_plan,
     prepare_binary_policy_history_baseline,
     reduce_binary_policy_history_process_costs)
+from tools.audit_binary_policy_history_roster_overlap import (
+    audit_binary_policy_history_roster_overlap,
+)
 from tools import prepare_binary_policy_history_baseline as freezer
 
 
 pytestmark = pytest.mark.no_legacy_skip
+
+
+def test_roster_overlap_audit_uses_programs_without_reading_probe_rows():
+    from tools.audit_binary_policy_history_roster_overlap import _digest
+
+    class Unreadable:
+        def __iter__(self):
+            raise AssertionError("probe rows must not be read")
+
+    audit = audit_binary_policy_history_roster_overlap(
+        target_tasks=[{"input_type": "text", "program": [
+            {"op": "text_length_modulo", "modulus": 3, "residue": 0}],
+            "probe_rows": Unreadable()}],
+        source_tasks=[{"input_type": "sequence_text", "program": [
+            {"op": "sequence_length_parity", "parity": 0}],
+            "probe_rows": Unreadable()}],
+        preserved_programs=[
+            {"input_type": "text", "program": [
+                {"op": "text_contains_literal", "value": "old-token"}]},
+            {"input_type": "sequence_text", "program": [
+                {"op": "sequence_first_contains_literal",
+                    "value": "old-token"}]},
+        ],
+        preserved_bundle_digests=["sha256:" + "a" * 64],
+    )
+
+    assert audit["answer_values_accessed"] is False
+    assert audit["probe_rows_accessed"] is False
+    assert audit["exact_program_match_count"] == 0
+    assert audit["not_semantically_distinguished_count"] == 0
+    assert audit["audit_digest"] == _digest({key: value
+        for key, value in audit.items() if key != "audit_digest"})
+
+
+def test_roster_overlap_audit_rejects_an_exact_preserved_program_match():
+    with pytest.raises(ValueError,
+            match="binary_history_overlap_audit_failed"):
+        audit_binary_policy_history_roster_overlap(
+            target_tasks=[{"input_type": "text", "program": [
+                {"op": "text_length_modulo", "modulus": 3,
+                    "residue": 0}]}],
+            source_tasks=[{"input_type": "sequence_text", "program": [
+                {"op": "sequence_length_parity", "parity": 0}]}],
+            preserved_programs=[
+                {"input_type": "text", "program": [
+                    {"op": "text_length_modulo", "modulus": 3,
+                        "residue": 0}]}],
+            preserved_bundle_digests=["sha256:" + "b" * 64])
 
 
 def test_binary_bundle_lookup_is_bound_to_one_freeze_digest(tmp_path,
@@ -93,6 +144,10 @@ def _synthetic_cost_inventory() -> tuple[dict[str, Any], dict[str, dict[str, Any
     bundle_name = f"binary-history-baseline-bundle-{bundle_version}.json"
     entries: list[dict[str, Any]] = []
     audited: dict[str, dict[str, Any]] = {}
+    source_close_result_digest = _digest({"scope": "source-close",
+        "generation": None})
+    generation_close_result_digests = [_digest({"scope": "generation-close",
+        "generation": index}) for index in range(3)]
 
     def add(*, role: str, receipt_arm: str | None, name: str,
             scope: str, scope_arm: str, generation: int | None = None,
@@ -108,6 +163,24 @@ def _synthetic_cost_inventory() -> tuple[dict[str, Any], dict[str, dict[str, Any
             "receipt_ref": reference, "lifecycle_scope": scope,
             "scope_arm_condition": scope_arm, "wall_clock_ns": 11,
             "cpu_time_ns": 7, "peak_memory_bytes": 101}
+        audited[request_digest] = {"receipt_ref": reference,
+            "wall_clock_ns": 11, "cpu_time_ns": 7,
+            "peak_memory_bytes": 101}
+        if scope in {"source", "target-task"}:
+            task_identity = {"scope": scope, "generation": generation,
+                "policy": policy, "arm": scope_arm, "task": task}
+            task_receipt_digest = _digest(task_identity)
+            row.update({"task_feedback_label_count": 0,
+                "task_acquisition_receipt_digest": task_receipt_digest})
+            audited[request_digest].update({
+                "response_acquisition_receipt_digest": task_receipt_digest,
+                "response_feedback_label_count": 0})
+        if scope == "source-close":
+            audited[request_digest]["response_packet_digest"] = (
+                source_close_result_digest)
+        elif scope == "generation-close":
+            audited[request_digest]["response_packet_digest"] = (
+                generation_close_result_digests[generation])
         if generation is not None:
             row["generation_index"] = generation
         if policy is not None:
@@ -115,9 +188,6 @@ def _synthetic_cost_inventory() -> tuple[dict[str, Any], dict[str, dict[str, Any
         if task is not None:
             row["task_index"] = task
         entries.append(row)
-        audited[request_digest] = {"receipt_ref": reference,
-            "wall_clock_ns": 11, "cpu_time_ns": 7,
-            "peak_memory_bytes": 101}
 
     add(role="oracle-control", receipt_arm=None, name="ensure-key",
         scope="setup", scope_arm="setup")
@@ -155,6 +225,9 @@ def _synthetic_cost_inventory() -> tuple[dict[str, Any], dict[str, dict[str, Any
             scope="generation-close", scope_arm="all-arms",
             generation=generation)
     return {"freeze_digest": freeze_digest, "bundle_name": bundle_name,
+        "verified_close_result_packet_digests": {
+            "source": source_close_result_digest,
+            "generations": generation_close_result_digests},
         "process_costs": entries}, audited
 
 
@@ -222,13 +295,22 @@ def test_process_cost_reducer_reloads_and_covers_all_lifecycle_scopes():
     assert result["receipt_count"] == 160
     assert result["all_child_process_receipts_reloaded_and_verified"] is True
     assert result["full_task_scope_coverage_verified"] is True
+    assert result[
+        "runner_terminal_acquisition_receipts_reloaded_and_verified"] is True
+    assert result["feedback_label_receipt_coverage_verified"] is True
+    assert result["all_signed_close_results_bound_to_cost_receipts"] is True
     assert result["source_by_policy"]["maximum_entropy:v1"]["process_count"] == 14
+    assert result["source_by_policy"]["maximum_entropy:v1"]["task_count"] == 14
+    assert result["source_by_policy"]["maximum_entropy:v1"][
+        "feedback_label_count"] == 0
     assert result["source_by_policy"]["first_discriminating_split:v1"][
         "process_count"] == 14
     assert result["generation_by_arm"]["0"]["no-history"][
         "process_count"] == 6
     assert result["generation_by_arm"]["1"]["cumulative-relevant"][
         "process_count"] == 12
+    assert result["generation_by_arm"]["1"]["cumulative-relevant"][
+        "feedback_label_count"] == 0
     assert result["oracle_close_cost_validation_flag_unchanged"] is False
 
 
@@ -246,12 +328,83 @@ def test_process_cost_reducer_rejects_unbound_selection_scope():
             lifecycle_result=lifecycle)
 
 
+def test_process_cost_reducer_rejects_missing_feedback_cost_pairs():
+    lifecycle, audited = _synthetic_cost_inventory()
+    for row in lifecycle["process_costs"]:
+        if (row.get("lifecycle_scope") == "source"
+                and row.get("source_policy_id") == QUERY_POLICY_MAX_ENTROPY
+                and row.get("task_index") == 0):
+            row["task_feedback_label_count"] = 1
+            audited[row["receipt_ref"]["request_digest"]][
+                "response_feedback_label_count"] = 1
+
+    class Runtime:
+        def audit_process_cost_receipt(self, *, receipt_ref, **kwargs):
+            return audited[receipt_ref["request_digest"]]
+
+    with pytest.raises(BinaryHistoryLifecycleError,
+            match="binary_history_cost_reducer_feedback_pair_invalid"):
+        reduce_binary_policy_history_process_costs(runtime=Runtime(),
+            lifecycle_result=lifecycle)
+
+
+def test_process_cost_reducer_checks_acquisition_receipt_feedback_count():
+    lifecycle, audited = _synthetic_cost_inventory()
+    row = next(item for item in lifecycle["process_costs"]
+        if item.get("lifecycle_scope") == "source")
+    row["task_feedback_label_count"] = 1
+
+    class Runtime:
+        def audit_process_cost_receipt(self, *, receipt_ref, **kwargs):
+            return audited[receipt_ref["request_digest"]]
+
+    with pytest.raises(BinaryHistoryLifecycleError,
+            match="binary_history_cost_reducer_response_binding_invalid"):
+        reduce_binary_policy_history_process_costs(runtime=Runtime(),
+            lifecycle_result=lifecycle)
+
+
+def test_process_cost_reducer_rejects_close_result_receipt_digest_mismatch():
+    lifecycle, audited = _synthetic_cost_inventory()
+    row = next(item for item in lifecycle["process_costs"]
+        if item.get("lifecycle_scope") == "generation-close")
+    audited[row["receipt_ref"]["request_digest"]][
+        "response_packet_digest"] = "sha256:" + "f" * 64
+
+    class Runtime:
+        def audit_process_cost_receipt(self, *, receipt_ref, **kwargs):
+            return audited[receipt_ref["request_digest"]]
+
+    with pytest.raises(BinaryHistoryLifecycleError,
+            match="binary_history_cost_reducer_close_binding_invalid"):
+        reduce_binary_policy_history_process_costs(runtime=Runtime(),
+            lifecycle_result=lifecycle)
+
+
 def _fixture_bundle(monkeypatch) -> dict[str, Any]:
     payloads = {}
     monkeypatch.setattr(freezer, "_verify_private_directory",
         lambda: (1, 2))
     monkeypatch.setattr(freezer, "_publish_bundle",
         lambda *, payloads, owner, group: payloads_out.update(payloads))
+    preserved = [
+        {"input_type": "text", "program": [{
+            "op": "text_contains_literal", "value": "prior-marker"}]},
+        {"input_type": "text", "program": [{
+            "op": "text_starts_with_literal", "value": "prior-prefix"}]},
+        {"input_type": "text", "program": [{
+            "op": "text_ends_with_literal", "value": "prior-suffix"}]},
+        {"input_type": "text", "program": [{
+            "op": "text_length_parity", "parity": 0}]},
+        {"input_type": "sequence_text", "program": [{
+            "op": "sequence_first_contains_literal", "value": "prior"}]},
+        {"input_type": "sequence_text", "program": [{
+            "op": "sequence_last_contains_literal", "value": "prior"}]},
+    ]
+    bundle_digests = ["sha256:" + f"{index + 1:064x}"
+        for index in range(4)]
+    monkeypatch.setattr(freezer, "load_preserved_programs",
+        lambda *, private_directory: (preserved, bundle_digests))
     payloads_out = payloads
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(serialization.Encoding.Raw,
@@ -261,6 +414,34 @@ def _fixture_bundle(monkeypatch) -> dict[str, Any]:
         protocol_digest=binary_policy_history_protocol_plan()[
             "protocol_digest"], signing_key_id=key_id)
     return json.loads(payloads[freezer.FREEZE_NAME][0])
+
+
+def test_custodian_reuses_an_immutable_current_freeze_after_restart(
+        tmp_path, monkeypatch):
+    bundle = _fixture_bundle(monkeypatch)
+    monkeypatch.setattr(freezer, "PRIVATE", tmp_path)
+    path = freezer.PRIVATE / freezer.FREEZE_NAME
+    path.write_bytes(freezer._canonical(bundle))
+    path.chmod(0o444)
+    monkeypatch.setattr(freezer.stat, "S_IMODE", lambda _mode: 0o440)
+    monkeypatch.setattr(freezer, "_verify_private_directory",
+        lambda: (path.stat().st_uid, path.stat().st_gid))
+    monkeypatch.setattr(freezer, "_publish_bundle",
+        lambda **kwargs: (_ for _ in ()).throw(
+            AssertionError("current freeze must be reused")))
+    monkeypatch.setattr(freezer, "load_preserved_programs",
+        lambda **kwargs: (_ for _ in ()).throw(
+            AssertionError("preserved roster must not be regenerated")))
+
+    reused = freezer.prepare_and_freeze_binary_history_baseline(
+        protocol_digest=bundle["freeze"]["protocol_digest"],
+        signing_key_id=bundle["freeze"]["signing_key_id"])
+
+    assert reused["freeze_digest"] == bundle["freeze"]["freeze_digest"]
+    assert reused["preserved_bundle_overlap_audit_digest"] == bundle[
+        "freeze"]["preserved_bundle_overlap_audit_digest"]
+    assert reused["target_task_count"] == 18
+    assert reused["source_task_count"] == 14
 
 
 def _request_for_source_task(bundle: dict[str, Any]) -> dict[str, Any]:
@@ -435,7 +616,8 @@ def test_lifecycle_coordinator_drives_all_matched_arms_and_generation_prefixes(
                 "selected_query_policy_id": payload[
                     "selected_query_policy_id"],
                 "policy_selection_receipt_digest": payload[
-                    "policy_selection_receipt_digest"]}
+                    "policy_selection_receipt_digest"],
+                "feedback_label_count": 0, "feedback_records": []}
             receipt["acquisition_digest"] = _digest(receipt)
             packet = {"status": "candidate", "response": response,
                 "acquisition_receipt": receipt,
@@ -462,16 +644,34 @@ def test_lifecycle_coordinator_drives_all_matched_arms_and_generation_prefixes(
                     "history_condition": payload["history_condition"],
                     "selection_receipt": selection}
             elif action == "binary_generation_close":
+                task_digests_by_arm = {arm: sorted(rows)
+                    for arm, rows in payload[
+                        "response_names_by_arm"].items()}
+                score_packets_by_arm = {arm: {task_digest: {
+                    "candidate_qualified": True,
+                    "score": {"outcomes_by_role": {"heldout": {
+                        "correct": 3, "wrong": 0, "abstained": 0,
+                        "invalid": 0}}}}
+                    for task_digest in task_digests_by_arm[arm]}
+                    for arm in task_digests_by_arm}
                 result = {"action": action,
                     "freeze_digest": payload["freeze_digest"],
                     "generation_index": payload["generation_index"],
                     "selector_history_validated": True,
-                    "close_packet": {"fixture": True},
+                    "close_packet": {
+                        "close_receipt": {
+                            "generation_index": payload["generation_index"],
+                            "task_digests_by_arm": task_digests_by_arm,
+                            "qualified_task_count_by_arm": {
+                                arm: len(rows) for arm, rows in
+                                    task_digests_by_arm.items()}},
+                        "score_packets_by_arm": score_packets_by_arm},
                     "selector_replay_attestation": {},
                     "selector_replay_by_arm": {},
                     "target_outcome_records_by_arm": {}}
             else:
                 raise AssertionError(action)
+            result["packet_digest"] = _digest(result)
             return result, self._cost("oracle", None, request_name, payload)
 
     runtime = FakeRuntime()
@@ -487,6 +687,11 @@ def test_lifecycle_coordinator_drives_all_matched_arms_and_generation_prefixes(
         if row["history_condition"] == "cumulative-relevant"]
     assert [len(row["prior_generation_result_names"]) for row in cumulative] == (
         [0] * 6 + [1] * 6 + [2] * 6)
+    assert [row["generation_index"] for row in
+        result["generation_score_summaries"]] == [0, 1, 2]
+    assert all(row["by_arm"]["cumulative-relevant"][
+        "heldout_accuracy"] == 1.0
+        for row in result["generation_score_summaries"])
     assert len(result["process_costs"]) == (
         len(runtime.runner_requests) + len(runtime.selection_requests) + 4)
     assert result["complete_process_costs_validated"] is False
@@ -508,12 +713,17 @@ def test_current_lifecycle_passes_frozen_bundle_name_to_cost_reducer(
     captured: dict[str, Any] = {}
     monkeypatch.setattr(lifecycle, "prepare_binary_policy_history_baseline",
         lambda *, runtime: setup)
+    monkeypatch.setattr(lifecycle, "_coordinator_peak_memory_bytes",
+        lambda: 4096)
     monkeypatch.setattr(lifecycle, "run_binary_policy_history_lifecycle",
         lambda **kwargs: run_result)
 
     def reduce(*, runtime, lifecycle_result):
         captured.update(lifecycle_result)
-        return {"audit_digest": "sha256:" + "d" * 64}
+        return {"audit_digest": "sha256:" + "d" * 64,
+            "all_child_process_receipts_reloaded_and_verified": True,
+            "full_task_scope_coverage_verified": True,
+            "all_signed_close_results_bound_to_cost_receipts": True}
 
     monkeypatch.setattr(lifecycle, "reduce_binary_policy_history_process_costs",
         reduce)
@@ -526,7 +736,21 @@ def test_current_lifecycle_passes_frozen_bundle_name_to_cost_reducer(
     assert result["child_process_cost_audit"]["audit_digest"] == (
         "sha256:" + "d" * 64)
     assert result["complete_child_process_costs_validated"] is True
-    assert result["complete_process_costs_validated"] is False
+    assert result["coordinator_costs"][
+        "coordinator_memory_measurement_available"] is True
+    assert result["coordinator_costs"][
+        "coordinator_peak_resident_memory_bytes"] == 4096
+    assert result["complete_process_costs_validated"] is True
+    monkeypatch.setattr(lifecycle,
+        "reduce_binary_policy_history_process_costs",
+        lambda **kwargs: {"audit_digest": "sha256:" + "d" * 64,
+            "all_child_process_receipts_reloaded_and_verified": False,
+            "full_task_scope_coverage_verified": True,
+            "all_signed_close_results_bound_to_cost_receipts": True})
+    incomplete = lifecycle.run_current_binary_policy_history_lifecycle(
+        runtime=runtime)
+    assert incomplete["complete_child_process_costs_validated"] is False
+    assert incomplete["complete_process_costs_validated"] is False
 
 
 def test_oracle_replays_sealed_empty_history_query_and_signs_one_bit(
