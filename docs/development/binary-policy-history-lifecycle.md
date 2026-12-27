@@ -14,6 +14,14 @@ and independently score it, and selects each target policy from the declared
 history condition. Every target generation is closed by the oracle, which
 replays policy selection and recursively verifies cumulative history.
 
+Before freezing, the custodian compares fresh program views with preserved
+sealed bundles. Direct target and source modulo predicates use residues absent
+from that inventory, and literal-bearing negative-control source tasks receive
+fresh markers whose candidate procedures are included in the shared archive. The
+answer-free overlap audit still rejects exact matches and pairs that its
+witness search cannot distinguish. This keeps a new cohort's procedures
+distinct without exposing preserved task inputs or answers.
+
 Runner identities receive candidate procedures, acquisition inputs, the
 selected query policy, and signed one-bit feedback. They do not receive the
 private task roster, reference programs, qualification answers, or held-out

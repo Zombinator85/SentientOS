@@ -71,10 +71,13 @@ def _symbol_table() -> tuple[str, str, str, str]:
 
 
 def _task(*, family_id: str, terminal_op: str, modulus: int, depth: int,
-        task_index: int, symbols: tuple[str, str, str, str]
+        task_index: int, symbols: tuple[str, str, str, str],
+        residue: int | None = None
         ) -> tuple[dict[str, Any], str, str]:
     a, b, x, y = symbols
-    residue = task_index % modulus
+    residue = task_index % modulus if residue is None else residue
+    if type(residue) is not int or not 0 <= residue < modulus:
+        raise ValueError("baseline_cohort_residue_invalid")
     if depth == 1:
         program = [{"op": terminal_op, "modulus": modulus,
             "residue": residue}]
@@ -254,7 +257,8 @@ def _identifiable_probe_rows(*, task: dict[str, Any],
         "acquisition_negative_count": class_counts[False]}
 
 
-def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
+def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str,
+        excluded_program_digests: tuple[str, ...] | list[str] = ()
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build an in-memory 18-task roster with semantic family witnesses.
 
@@ -265,21 +269,39 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
     if (not isinstance(protocol_digest, str)
             or _DIGEST.fullmatch(protocol_digest) is None):
         raise ValueError("baseline_cohort_protocol_digest_invalid")
+    if (not isinstance(excluded_program_digests, (tuple, list))
+            or any(not isinstance(value, str)
+                or _DIGEST.fullmatch(value) is None
+                for value in excluded_program_digests)):
+        raise ValueError("baseline_cohort_excluded_program_digests_invalid")
 
     definitions = baseline_target_family_definitions()
     symbols = _symbol_table()
+    excluded = set(excluded_program_digests)
     tasks = []
     wrappers: dict[str, tuple[str, str]] = {}
     family_depth_counts: dict[str, dict[str, int]] = {}
     for _, (family_id, terminal_op, modulus) in enumerate(
             TARGET_FAMILY_BY_GENERATION):
         family_depth_counts[family_id] = {str(depth): 0 for depth in DEPTHS}
+        direct_residues = [residue for residue in range(modulus)
+            if _digest({"input_type": "text", "program": [{
+                "op": terminal_op, "modulus": modulus,
+                "residue": residue}]}) not in excluded]
+        if len(direct_residues) < TASKS_PER_DEPTH:
+            raise ValueError("baseline_cohort_fresh_residue_space_exhausted")
+        selected_direct_residues = secrets.SystemRandom().sample(
+            direct_residues, TASKS_PER_DEPTH)
         for depth in DEPTHS:
             for _ in range(TASKS_PER_DEPTH):
                 index = len(tasks)
+                direct_residue = (selected_direct_residues[
+                    family_depth_counts[family_id][str(depth)]]
+                    if depth == 1 else None)
                 task, prefix, suffix = _task(family_id=family_id,
                     terminal_op=terminal_op, modulus=modulus,
-                    depth=depth, task_index=index, symbols=symbols)
+                    depth=depth, task_index=index, symbols=symbols,
+                    residue=direct_residue)
                 tasks.append(task)
                 wrappers[task["task_id"]] = (prefix, suffix)
                 family_depth_counts[family_id][str(depth)] += 1
@@ -362,7 +384,8 @@ def prepare_binary_policy_history_baseline_cohort(*, protocol_digest: str
 
 
 def prepare_binary_policy_history_source_roster(*,
-        target_cohort: dict[str, Any]
+        target_cohort: dict[str, Any],
+        excluded_program_digests: tuple[str, ...] | list[str] = ()
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build an in-memory 4+10 source roster for archive coverage checks.
 
@@ -371,6 +394,12 @@ def prepare_binary_policy_history_source_roster(*,
     those values. Each source task is paired across both query policies by
     the protocol, so this function generates tasks, not acquisition attempts.
     """
+    if (not isinstance(excluded_program_digests, (tuple, list))
+            or any(not isinstance(value, str)
+                or _DIGEST.fullmatch(value) is None
+                for value in excluded_program_digests)):
+        raise ValueError("baseline_source_excluded_program_digests_invalid")
+    excluded = set(excluded_program_digests)
     symbols = _symbol_table_from_target(target_cohort)
     target_inputs = {_digest({"input_type": task["input_type"],
         "input": row["input"]}) for task in target_cohort["tasks"]
@@ -443,17 +472,28 @@ def prepare_binary_policy_history_source_roster(*,
     for family_id, source_op, role in SOURCE_FAMILY_BY_KIND:
         count = (NEGATIVE_SOURCE_TASKS if role == "negative_control" else
             SOURCE_TASKS_PER_RELATED_FAMILY)
+        fresh_modulo_residues = []
+        if source_op == "text_length_modulo":
+            modulus = SOURCE_MODULUS_BY_FAMILY[family_id]
+            available = [residue for residue in range(modulus)
+                if _digest({"input_type": "text", "program": [{
+                    "op": source_op, "modulus": modulus,
+                    "residue": residue}]}) not in excluded]
+            if len(available) < count:
+                raise ValueError("baseline_source_fresh_residue_space_exhausted")
+            fresh_modulo_residues = secrets.SystemRandom().sample(
+                available, count)
         for task_number in range(count):
             if source_op == "text_length_modulo":
                 kind, marker, parity = "modulo", None, None
                 modulus = SOURCE_MODULUS_BY_FAMILY[family_id]
-                residue = task_number % modulus
+                residue = fresh_modulo_residues[task_number]
                 program = [{"op": source_op, "modulus": modulus,
                     "residue": residue}]
             elif source_op == "sequence_second_token_contains_literal":
                 kind, modulus, parity, residue = (
                     "sequence-second-contains", None, None, None)
-                marker = f"baseline-source-marker-{task_number}"
+                marker = "baseline-source-marker-" + secrets.token_hex(16)
                 program = [
                     {"op": "sequence_rotate_left", "amount": 1},
                     {"op": "sequence_first_contains_literal",

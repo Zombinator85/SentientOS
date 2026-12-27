@@ -20,12 +20,14 @@ def _digest(value: Any) -> str:
 
 def test_freeze_binds_generated_rosters_archive_and_implementation(
         monkeypatch):
-    target = {"cohort_id": "target-fixture", "tasks": [{"program": [
-        {"op": "fixture"}]}]}
+    target = {"cohort_id": "target-fixture", "tasks": [{
+        "input_type": "text", "program": [{
+            "op": "text_contains_literal", "value": "target-marker"}]}]}
     target_audit = {"audit_digest": "sha256:" + "a" * 64}
     source = {"source_roster_id": "source-fixture",
         "target_cohort_id": "target-fixture", "tasks": [{
-            "program": [{"op": "fixture-source"}]}]}
+            "input_type": "text", "program": [{
+                "op": "text_starts_with_literal", "value": "source-marker"}]}]}
     source_audit = {"audit_digest": "sha256:" + "b" * 64,
         "cross_source_and_target_inputs_disjoint": True}
     archive = {"archive_digest": "sha256:" + "c" * 64,
@@ -33,6 +35,13 @@ def test_freeze_binds_generated_rosters_archive_and_implementation(
         "target_program_coverage_verified": True}
     writes = {}
     monkeypatch.setattr(freezer, "_verify_private_directory", lambda: (1, 2))
+    preserved = [{"input_type": "text", "program": [{
+        "op": "text_ends_with_literal", "value": f"old-marker-{index}"}]}
+        for index in range(4)]
+    bundle_digests = ["sha256:" + f"{index + 1:064x}"
+        for index in range(4)]
+    monkeypatch.setattr(freezer, "load_preserved_programs",
+        lambda **kwargs: (preserved, bundle_digests))
     monkeypatch.setattr(freezer, "_publish_bundle",
         lambda *, payloads, owner, group: writes.update(payloads))
     from tools import score_boolean_procedure_cycle_packets as scorer
@@ -76,6 +85,9 @@ def test_freeze_rejects_cross_roster_or_archive_audit_failure(monkeypatch):
     target = {"cohort_id": "target-fixture", "tasks": []}
     source = {"target_cohort_id": "other-target", "tasks": []}
     monkeypatch.setattr(freezer, "_verify_private_directory", lambda: (1, 2))
+    monkeypatch.setattr(freezer, "load_preserved_programs",
+        lambda **kwargs: ([], ["sha256:" + f"{index + 1:064x}"
+            for index in range(4)]))
     from work import prepare_binary_policy_history_baseline_cohort as prep
     from work import binary_policy_history_candidate_library as library
     monkeypatch.setattr(prep, "prepare_binary_policy_history_baseline_cohort",

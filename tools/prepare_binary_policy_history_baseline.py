@@ -244,10 +244,20 @@ def prepare_and_freeze_binary_history_baseline(*, protocol_digest: str,
     if existing is not None:
         return existing
 
+    preserved_programs, preserved_bundle_digests = load_preserved_programs(
+        private_directory=PRIVATE)
+    if len(preserved_bundle_digests) < 4:
+        raise BinaryHistoryFreezeError(
+            "binary_history_freeze_preserved_inventory_incomplete")
+    excluded_program_digests = tuple(_digest({
+        "input_type": row["input_type"], "program": row["program"]})
+        for row in preserved_programs)
     target, target_audit = prepare_binary_policy_history_baseline_cohort(
-        protocol_digest=protocol_digest)
+        protocol_digest=protocol_digest,
+        excluded_program_digests=excluded_program_digests)
     source, source_audit = prepare_binary_policy_history_source_roster(
-        target_cohort=target)
+        target_cohort=target,
+        excluded_program_digests=excluded_program_digests)
     archive = build_binary_policy_history_candidate_library(
         cohort=target, source_tasks=source["tasks"])
     if (source.get("target_cohort_id") != target.get("cohort_id")
@@ -256,11 +266,6 @@ def prepare_and_freeze_binary_history_baseline(*, protocol_digest: str,
             or archive.get("source_program_coverage_verified") is not True
             or archive.get("target_program_coverage_verified") is not True):
         raise BinaryHistoryFreezeError("binary_history_freeze_audit_failed")
-    preserved_programs, preserved_bundle_digests = load_preserved_programs(
-        private_directory=PRIVATE)
-    if len(preserved_bundle_digests) < 4:
-        raise BinaryHistoryFreezeError(
-            "binary_history_freeze_preserved_inventory_incomplete")
     overlap_audit = audit_binary_policy_history_roster_overlap(
         target_tasks=target["tasks"], source_tasks=source["tasks"],
         preserved_programs=preserved_programs,
