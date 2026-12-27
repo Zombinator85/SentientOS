@@ -29,7 +29,10 @@ from tools.stitch_program_candidate_search import (
     extract_stitch_program_templates,
     propose_stitch_program_template_candidate,
 )
-from tools.search_boolean_procedure_cycle_candidates import ACQUISITION_SCHEMA
+from tools.search_boolean_procedure_cycle_candidates import (
+    ACQUISITION_SCHEMA,
+    as_program_response,
+)
 
 
 pytestmark = pytest.mark.no_legacy_skip
@@ -285,6 +288,13 @@ def test_extracted_stitch_template_builds_input_only_unqualified_candidate():
     assert candidate["candidate_qualification_status"] == "unqualified"
     assert candidate["qualification_answers_accessed"] is False
     assert candidate["heldout_answers_accessed"] is False
+
+    response = as_program_response(search_result=candidate)
+
+    assert response["schema_version"] == (
+        "sentientos.boolean_procedure_cycle_program_response:v1")
+    assert response["task_digest"] == candidate["task_digest"]
+    assert response["candidate_program"] == candidate["candidate_program"]
 
 
 def test_extracted_stitch_template_preserves_context_around_nested_abstraction():
