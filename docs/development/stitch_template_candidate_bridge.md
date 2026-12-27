@@ -39,3 +39,65 @@ by the existing qualification gate. They do not establish transfer, improved
 competence, cumulative learning, or reduced real acquisition cost. Any
 confirmatory comparison requires a frozen fresh cohort with primitive-only,
 retained-procedure, and Stitch-template arms, and independent held-out scoring.
+
+## Program interchange status
+
+`tools/stitch_program_interchange.py` provides a bounded serializer for a
+nonempty SentientOS JSON operation list using Stitch's parenthesized term
+surface syntax. It encodes JSON scalars as opaque ASCII terminals and arrays
+and objects as explicit constructors, then decodes the source expression and
+checks a canonical program digest. Packet construction and verification use a
+digest-checked procedure archive and require the skill digest to identify a
+member. The packet explicitly withholds qualification authority.
+
+`run_stitch_program_abstraction_search` accepts only these source-program
+packets, not task examples or answers. It records Stitch's definitions,
+rewritten source terms, cost summary, and process/wall time. It expands every
+rewrite and fails closed unless the result exactly matches the source packet.
+The runner does not receive the private archive; archive membership is checked
+separately by the custodian-side verifier.
+
+`tools/stitch_program_candidate_search.py` converts an actually used
+abstraction into a typed program template by binding each slot against the
+source programs that Stitch rewrote. It carries source skill/archive digests,
+slot types, and use count, but not source slot values. The target search fills
+text slots from the new task's acquisition-input vocabulary and tests
+resulting programs on released support labels only. Fixed finite candidate
+pools are used for scalar non-text slots; unsupported structures fail closed.
+Results remain unqualified and record candidate and candidate-example
+evaluations.
+
+The interchange was exercised against the pinned `stitch_core` 0.1.29 Linux
+wheel in a temporary WSL target. Stitch parsed three synthetically generated,
+target-validated archive procedures, found one two-argument abstraction, and
+rewrote all three. The returned definitions expanded back to each exact
+archived program, with all results still marked unqualified. This checks
+archive binding, Stitch parsing, and expansion on fixture procedures; it does
+not measure acquisition benefit or transfer.
+
+The local tests establish that the serializer preserves supported JSON
+program values, the runner contract accounts for Stitch outputs, and malformed
+or over-budget terms fail closed. The actual Stitch call verified an
+abstraction over qualified archive members and exact expansion on that
+synthetic fixture set. It does not establish whether discovered abstractions
+transfer, compose usefully, or reduce acquisition cost. A fresh matched
+experiment must compare primitive-only, retained-procedure, and Stitch search
+while charging discovery, translation, and qualification costs. Every target
+still needs ordinary independent qualification; no source qualification
+transfers to the candidate.
+
+The source-only output from the actual Stitch run was also passed through the
+typed-template extractor: it produced one unqualified template from the
+synthetic source procedures. This validates extraction against an actual
+Stitch definition, not target qualification or transfer.
+
+In a separate synthetic support-only smoke check, the extracted template
+proposed `text_contains_literal("w")` from three labeled examples in nine
+candidate/example evaluations. The proposal remained unqualified. A deliberately
+underconstrained support set also admitted a spurious literal that appeared
+only in the positive example, confirming that support fit alone is not a
+qualification result.
+
+The candidate search adapter is not yet wired into the three-generation
+lifecycle's fixed strategy policy. A versioned protocol and runner integration
+are still required before a confirmatory cycle can use this arm.
