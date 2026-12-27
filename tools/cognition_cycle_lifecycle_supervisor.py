@@ -1064,6 +1064,32 @@ class CycleLifecycleRuntime:
                 "cycle_supervisor_process_cost_audit_binding_invalid")
         return cost
 
+    def load_checkpoint_process_cost_receipts(self, *,
+            checkpoint: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """Reload exact checkpoint-bound receipts for the final cost audit."""
+        checked = _validate_checkpoint_value(checkpoint=checkpoint)
+        refs = [ref for stage in checked["completed_stages"]
+            for ref in checked["stage_process_cost_receipts"][stage]]
+        self._process_cost_directory()
+        records: list[dict[str, Any]] = []
+        for receipt_ref in refs:
+            request_digest = receipt_ref["request_digest"]
+            path = PROCESS_COSTS / (request_digest[7:] + ".json")
+            record = self._read_json(path=path, owner=0, group=0, mode=0o600)
+            try:
+                _, cost = self._validated_process_cost_record(record=record,
+                    role=record["role"], arm_condition=record["arm_condition"],
+                    request_name=record["request_name"],
+                    payload_digest=record["payload_digest"])
+            except (KeyError, TypeError) as exc:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_process_cost_receipt_invalid") from exc
+            if cost["receipt_ref"] != dict(receipt_ref):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_process_cost_audit_binding_invalid")
+            records.append(record)
+        return records
+
     def _publish_request(self, *, path: Path, payload: Mapping[str, Any],
             owner: int, group: int, directory_owner: int,
             directory_group: int, directory_mode: int) -> str:
@@ -1931,8 +1957,10 @@ def audit_lifecycle_process_cost_receipts(*, checkpoint: Mapping[str, Any],
         checkpoint["process_cost"]["process_count"])
     totals_match = (not missing and legacy_unbound == 0
         and bound_costs == checkpoint["process_cost"])
-    return {"schema_version":
+    semantic = {"schema_version":
             "sentientos.boolean_cycle_process_cost_receipt_audit:v1",
+        "scope": "checkpoint-referenced-receipts-only",
+        "checkpoint_digest": checkpoint["state_digest"],
         "authority": False,
         "bound_receipt_count": len(by_request),
         "missing_receipt_count": len(missing),
@@ -1941,7 +1969,9 @@ def audit_lifecycle_process_cost_receipts(*, checkpoint: Mapping[str, Any],
         "bound_process_cost": bound_costs,
         "checkpoint_process_cost": dict(checkpoint["process_cost"]),
         "bound_totals_match_checkpoint": totals_match,
+        "complete_process_costs_validated": False,
         "complete": totals_match}
+    return {**semantic, "audit_digest": _digest(semantic)}
 
 
 def acquire_seed_roster(*, runtime: CycleLifecycleRuntime,
@@ -2546,12 +2576,20 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
             stage=f"generation_{generation_index}_closed",
             evidence=public_summary, process_measurements=generation_costs)
 
-    reduced = {"schema_version": "sentientos.boolean_cycle_lifecycle_result:v1",
+    cost_receipt_audit = audit_lifecycle_process_cost_receipts(
+        checkpoint=checkpoint,
+        receipt_records=runtime.load_checkpoint_process_cost_receipts(
+            checkpoint=checkpoint))
+    if not cost_receipt_audit["complete"]:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_process_cost_receipt_audit_incomplete")
+    reduced = {"schema_version": "sentientos.boolean_cycle_lifecycle_result:v2",
         "protocol_digest": protocol, "source_close_digest":
             source_close.get("close_digest"), "seed_close_digest":
             seed_close.get("close_digest"),
         "target_tasks_per_generation": target_tasks_per_generation,
         "generations": generation_summaries,
+        "process_cost_receipt_audit": cost_receipt_audit,
         "process_cost": checkpoint["process_cost"],
         "model_inference": False, "gpu": False,
         "answer_values_revealed": False, "authority": False}

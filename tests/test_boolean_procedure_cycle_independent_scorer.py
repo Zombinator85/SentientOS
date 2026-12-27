@@ -54,6 +54,28 @@ def _task() -> dict:
     }
 
 
+def _sequence_task(program: list[dict], *, source_digests: list[str] | None = None
+        ) -> dict:
+    source_digests = source_digests or ["sha256:" + "c" * 64]
+    return {
+        "schema_version": cycle_scorer.TASK_SCHEMA_V2,
+        "task_id": "sequence-qualified-task-v2",
+        "task_family_id": "sequence-text-composition-v2",
+        "input_type": "sequence_text",
+        "program": program,
+        "source_procedure_archive_digest": "sha256:" + "d" * 64,
+        "source_skill_digests": source_digests,
+        "recurrence_context_id": "ctx_" + "a" * 64,
+        "recurrence_context_status": "stable",
+        "custody_nonce": "b" * 64,
+        "probe_rows": [
+            {"probe_id": "a1", "role": "acquisition", "input": ["aa"]},
+            {"probe_id": "q1", "role": "qualification", "input": ["bb"]},
+            {"probe_id": "h1", "role": "heldout", "input": ["cc"]},
+        ],
+    }
+
+
 def test_releases_source_labels_and_scores_qualification_and_holdout_only():
     task = _task()
     task_digest = boolean_procedure_task_digest(task=task)
@@ -96,6 +118,165 @@ def test_releases_source_labels_and_scores_qualification_and_holdout_only():
     assert score["reference_answers_evaluated"] is True
     assert "expected_output" not in str(score)
     assert "program" not in score
+
+
+def test_sequence_map_candidate_is_bound_and_independently_executed():
+    source_digest = "sha256:" + "c" * 64
+    text_program = [{"op": "text_prefix", "value": "x"}]
+    mapped = {
+        "op": "sequence_map_text",
+        "source_skill_id": "qualified-prefix-v1",
+        "source_skill_digest": source_digest,
+        "source_program_digest": cycle_scorer._digest(text_program),
+        "program": text_program,
+    }
+    task = _sequence_task([mapped,
+        {"op": "sequence_contains_literal", "value": "xbb"}],
+        source_digests=[source_digest])
+    task_digest = boolean_procedure_task_digest(task=task)
+    response = {
+        "schema_version": PROGRAM_RESPONSE_SCHEMA,
+        "task_digest": task_digest,
+        "status": "candidate",
+        "candidate_program": [mapped,
+            {"op": "sequence_contains_literal", "value": "xbb"}],
+    }
+    score = score_boolean_procedure_cycle_program(task=task, response=response)
+    assert score["candidate_qualified"] is True
+    assert score["outcomes_by_role"]["heldout"]["correct"] == 1
+    assert score["answer_values_revealed"] is False
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "sequence_join_whitespace"},
+    {"op": "sequence_reverse"},
+    {"op": "sequence_rotate_left", "amount": 1},
+])
+def test_sequence_transform_reference_operations(operation: dict):
+    terminal = ({"op": "text_ends_with_literal", "value": "b a"}
+        if operation["op"] == "sequence_join_whitespace" else
+        {"op": "sequence_contains_literal", "value": "b"})
+    task = _sequence_task([operation, terminal])
+    response = {
+        "schema_version": PROGRAM_RESPONSE_SCHEMA,
+        "task_digest": boolean_procedure_task_digest(task=task),
+        "status": "candidate",
+        "candidate_program": [operation, terminal],
+    }
+    score = score_boolean_procedure_cycle_program(task=task, response=response)
+    assert score["candidate_qualified"] is True
+
+
+def test_sequence_map_source_must_be_bound_to_v2_archive_allowlist():
+    source_digest = "sha256:" + "c" * 64
+    text_program = [{"op": "text_suffix", "value": "!"}]
+    mapped = {
+        "op": "sequence_map_text",
+        "source_skill_id": "qualified-suffix-v1",
+        "source_skill_digest": source_digest,
+        "source_program_digest": cycle_scorer._digest(text_program),
+        "program": text_program,
+    }
+    with pytest.raises(BooleanProcedureScoreError,
+            match="operation_source_unbound"):
+        boolean_procedure_task_digest(task=_sequence_task([mapped],
+            source_digests=["sha256:" + "e" * 64]))
+    task = _sequence_task([mapped], source_digests=[source_digest])
+    task["schema_version"] = cycle_scorer.TASK_SCHEMA
+    task.pop("source_procedure_archive_digest")
+    task.pop("source_skill_digests")
+    with pytest.raises(BooleanProcedureScoreError,
+            match="operation_source_unbound"):
+        boolean_procedure_task_digest(task=task)
+
+
+def test_sequence_map_candidate_cannot_import_unlisted_source_skill():
+    source_digest = "sha256:" + "c" * 64
+    other_digest = "sha256:" + "e" * 64
+    text_program = [{"op": "text_suffix", "value": "!"}]
+    mapped = {
+        "op": "sequence_map_text",
+        "source_skill_id": "qualified-suffix-v1",
+        "source_skill_digest": source_digest,
+        "source_program_digest": cycle_scorer._digest(text_program),
+        "program": text_program,
+    }
+    task = _sequence_task([
+        {"op": "sequence_contains_literal", "value": "!"}],
+        source_digests=[other_digest])
+    response = {
+        "schema_version": PROGRAM_RESPONSE_SCHEMA,
+        "task_digest": boolean_procedure_task_digest(task=task),
+        "status": "candidate",
+        "candidate_program": [mapped,
+            {"op": "sequence_contains_literal", "value": "!"}],
+    }
+    score = score_boolean_procedure_cycle_program(task=task, response=response)
+    assert score["candidate_qualified"] is False
+    assert score["outcomes_by_role"]["acquisition"]["invalid"] == 1
+
+
+def test_sequence_roster_depth_counts_embedded_map_operations():
+    source_one = [{"op": "text_reverse"}]
+    source_two = [{"op": "text_prefix", "value": "m"},
+        {"op": "text_suffix", "value": "n"}]
+    first_digest = "sha256:" + "c" * 64
+    second_digest = "sha256:" + "d" * 64
+    tasks = [
+        {"schema_version": cycle_scorer.TASK_SCHEMA_V2,
+            "task_id": "recursive-depth-g0", "task_family_id": "sequence-depth-family",
+            "input_type": "sequence_text",
+            "program": [{"op": "sequence_join_whitespace"},
+                {"op": "text_contains_literal", "value": "g0"}],
+            "source_procedure_archive_digest": "sha256:" + "e" * 64,
+            "source_skill_digests": [],
+            "recurrence_context_id": "ctx_" + "a" * 64},
+        {"schema_version": cycle_scorer.TASK_SCHEMA_V2,
+            "task_id": "recursive-depth-g1", "task_family_id": "sequence-depth-family",
+            "input_type": "sequence_text",
+            "program": [{"op": "sequence_map_text",
+                "source_skill_id": "source-reverse",
+                "source_skill_digest": first_digest,
+                "source_program_digest": cycle_scorer._digest(source_one),
+                "program": source_one},
+                {"op": "sequence_contains_literal", "value": "1g"}],
+            "source_procedure_archive_digest": "sha256:" + "e" * 64,
+            "source_skill_digests": [first_digest],
+            "recurrence_context_id": "ctx_" + "b" * 64},
+        {"schema_version": cycle_scorer.TASK_SCHEMA_V2,
+            "task_id": "recursive-depth-g2", "task_family_id": "sequence-depth-family",
+            "input_type": "sequence_text",
+            "program": [{"op": "sequence_map_text",
+                "source_skill_id": "source-prefix-suffix",
+                "source_skill_digest": second_digest,
+                "source_program_digest": cycle_scorer._digest(source_two),
+                "program": source_two},
+                {"op": "sequence_contains_literal", "value": "m"}],
+            "source_procedure_archive_digest": "sha256:" + "e" * 64,
+            "source_skill_digests": [second_digest],
+            "recurrence_context_id": "ctx_" + "c" * 64},
+    ]
+    for index, task in enumerate(tasks):
+        task["recurrence_context_status"] = "stable"
+        task["custody_nonce"] = "f" * 64
+        task["probe_rows"] = [
+            {"probe_id": f"a{index}", "role": "acquisition", "input": [f"g{index}"]},
+            {"probe_id": f"q{index}", "role": "qualification", "input": [f"q{index}"]},
+            {"probe_id": f"h{index}", "role": "heldout", "input": [f"h{index}"]},
+        ]
+    cohort = {"schema_version": cycle_scorer.ROSTER_SCHEMA,
+        "cohort_id": "recursive-depth-cohort",
+        "cycle_design_digest": "sha256:" + "9" * 64,
+        "target_tasks_per_generation": 1,
+        "conditions": list(CYCLE_CONDITIONS),
+        "generations": [
+            {"generation_index": index, "generation_id": f"g{index}",
+                "tasks_by_condition": {condition: [task]
+                    for condition in CYCLE_CONDITIONS}}
+            for index, task in enumerate(tasks)]}
+    audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
+    assert [row["minimum_program_depth"] for row in audit[
+        "generation_rows"]] == [2, 3, 4]
 
 
 @pytest.mark.parametrize(("input_type", "program", "source_input",

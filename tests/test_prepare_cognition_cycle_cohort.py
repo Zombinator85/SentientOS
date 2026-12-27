@@ -1,8 +1,21 @@
 from __future__ import annotations
 
 import pytest
+from sentientos.experimental_procedural_skill import (
+    build_experimental_procedure,
+    build_target_validated_procedure_from_skill,
+    build_sequence_map_text_operation,
+    validate_experimental_procedure,
+)
+from sentientos.experimental_procedural_skill_archive import (
+    build_experimental_procedure_archive,
+)
 
 from tools.prepare_cognition_cycle_cohort import (
+    audit_sequence_task_prefreeze_identifiability,
+    bind_sequence_task_to_verified_procedure_archive,
+    cycle_task_profile_digest,
+    prepare_sequence_cycle_cohort,
     prepare_cognition_cycle_cohort,
     verify_cohort_matches_design,
 )
@@ -11,7 +24,9 @@ from tools.score_boolean_procedure_cycle_independent import (
     CYCLE_CONDITIONS,
     PROGRAM_RESPONSE_SCHEMA,
     boolean_procedure_task_digest,
+    release_boolean_procedure_acquisition_examples,
     audit_text_candidate_minimum_depth,
+    score_boolean_procedure_cycle_qualification,
     score_boolean_procedure_cycle_program,
 )
 
@@ -54,6 +69,255 @@ def test_prepared_roster_has_two_matched_tasks_at_each_increasing_depth():
     verified = verify_cohort_matches_design(cohort=cohort,
         cycle_design_digest=design_digest)
     assert verified["roster_digest"] == audit["roster_digest"]
+
+
+def test_custodian_binds_map_task_only_to_qualified_archive_source():
+    context = "ctx_" + "f" * 64
+    source = build_experimental_procedure(
+        skill_id="source-suffix", task_family_id="source-text-transform",
+        input_type="text", output_type="text",
+        program=[{"op": "text_suffix", "value": "!"}],
+        source_bindings=[{"source_id": "source-example",
+            "source_digest": "sha256:" + "e" * 64}],
+        recurrence_context_id=context)
+    receipt = validate_experimental_procedure(skill=source,
+        acquisition_examples=[{"input": "alpha", "expected_output": "alpha!",
+            "recurrence_context_id": context}],
+        validation_examples=[
+            {"input": "beta", "expected_output": "beta!",
+                "recurrence_context_id": context},
+            {"input": "gamma", "expected_output": "gamma!",
+                "recurrence_context_id": context},
+        ])
+    qualified = build_target_validated_procedure_from_skill(skill=source,
+        validation_receipt=receipt, skill_id="source-suffix-qualified")
+    alternate_context = "ctx_" + "9" * 64
+    alternate_source = build_experimental_procedure(
+        skill_id="source-alternate", task_family_id="source-text-transform",
+        input_type="text", output_type="text",
+        program=[{"op": "text_suffix", "value": "?"}],
+        source_bindings=[{"source_id": "alternate-source",
+            "source_digest": "sha256:" + "c" * 64}],
+        recurrence_context_id=alternate_context)
+    alternate_receipt = validate_experimental_procedure(
+        skill=alternate_source,
+        acquisition_examples=[{"input": "alpha", "expected_output": "alpha?",
+            "recurrence_context_id": alternate_context}],
+        validation_examples=[
+            {"input": "beta", "expected_output": "beta?",
+                "recurrence_context_id": alternate_context},
+            {"input": "gamma", "expected_output": "gamma?",
+                "recurrence_context_id": alternate_context},
+        ])
+    alternate_qualified = build_target_validated_procedure_from_skill(
+        skill=alternate_source, validation_receipt=alternate_receipt,
+        skill_id="source-alternate-qualified")
+    archive = build_experimental_procedure_archive(
+        archive_id="typed-sequence-source-archive",
+        procedures=[qualified, alternate_qualified],
+        source_protocol_digest="sha256:" + "d" * 64)
+    map_operation = build_sequence_map_text_operation(qualified)
+    task = {
+        "schema_version": "sentientos.boolean_procedure_cycle_task:v1",
+        "task_id": "map-source-binding-task",
+        "task_family_id": "sequence-map-target-family",
+        "input_type": "sequence_text",
+        "program": [map_operation,
+            {"op": "sequence_contains_literal", "value": "!"}],
+        "recurrence_context_id": "ctx_" + "a" * 64,
+        "recurrence_context_status": "stable",
+        "custody_nonce": "b" * 64,
+        "probe_rows": [
+            {"probe_id": "a", "role": "acquisition", "input": ["alpha"]},
+            {"probe_id": "q", "role": "qualification", "input": ["beta"]},
+            {"probe_id": "h", "role": "heldout", "input": ["gamma"]},
+        ],
+    }
+    bound = bind_sequence_task_to_verified_procedure_archive(
+        task=task, archive=archive,
+        eligible_source_skill_ids=sorted([
+            qualified["skill_id"], alternate_qualified["skill_id"]]))
+    assert bound["schema_version"] == "sentientos.boolean_procedure_cycle_task:v2"
+    assert bound["source_procedure_archive_digest"] == archive["archive_digest"]
+    assert bound["source_skill_digests"] == sorted([
+        qualified["skill_digest"], alternate_qualified["skill_digest"]])
+    task_digest = boolean_procedure_task_digest(task=bound)
+    release = release_boolean_procedure_acquisition_examples(task=bound)
+    assert release["task_digest"] == task_digest
+    assert release["examples"] == [{"probe_id": "a", "input": ["alpha"],
+        "expected_output": True}]
+    response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
+        "task_digest": task_digest, "status": "candidate",
+        "candidate_program": bound["program"]}
+    qualification = score_boolean_procedure_cycle_qualification(
+        task=bound, response=response)
+    assert qualification["candidate_qualified"] is True
+    assert qualification["heldout_evaluated"] is False
+
+    alternate_map = build_sequence_map_text_operation(alternate_qualified)
+    alternate_response = {**response, "candidate_program": [alternate_map,
+        {"op": "sequence_contains_literal", "value": "!"}]}
+    alternate_score = score_boolean_procedure_cycle_qualification(
+        task=bound, response=alternate_response)
+    assert alternate_score["candidate_qualified"] is False
+    assert alternate_score["outcomes_by_role"]["acquisition"]["wrong"] == 1
+
+    tampered = {**task, "program": [dict(map_operation,
+        source_skill_digest="sha256:" + "c" * 64), task["program"][1]]}
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_source_operation_archive_mismatch"):
+        bind_sequence_task_to_verified_procedure_archive(
+            task=tampered, archive=archive,
+            eligible_source_skill_ids=sorted([
+                qualified["skill_id"], alternate_qualified["skill_id"]]))
+
+
+def test_sequence_prefreeze_audit_requires_one_full_roster_candidate(
+        monkeypatch):
+    import tools.prepare_cognition_cycle_cohort as cohort_module
+
+    original_candidates = cohort_module._sequence_candidate_programs
+    candidate_words = set()
+    candidate_roles = set()
+
+    def capture_acquisition_vocabulary(**kwargs):
+        candidate_words.update(kwargs["words"])
+        candidate_roles.update(row["role"] for row in kwargs["examples"])
+        yield from original_candidates(**kwargs)
+
+    monkeypatch.setattr(cohort_module, "_sequence_candidate_programs",
+        capture_acquisition_vocabulary)
+    task = {
+        "schema_version": "sentientos.boolean_procedure_cycle_task:v2",
+        "task_id": "sequence-prefreeze-unique-task",
+        "task_family_id": "sequence-prefreeze-unique-family",
+        "input_type": "sequence_text",
+        "program": [{"op": "sequence_join_whitespace"},
+            {"op": "text_contains_literal", "value": "alpha beta"}],
+        "source_procedure_archive_digest": "sha256:" + "d" * 64,
+        "source_skill_digests": [],
+        "recurrence_context_id": "ctx_" + "a" * 64,
+        "recurrence_context_status": "stable",
+        "custody_nonce": "b" * 64,
+        "probe_rows": [
+            {"probe_id": "a1", "role": "acquisition",
+                "input": ["tail alpha beta"]},
+            {"probe_id": "a2", "role": "acquisition",
+                "input": ["x alpha beta tail"]},
+            {"probe_id": "a3", "role": "acquisition",
+                "input": ["alpha tail beta"]},
+            {"probe_id": "a4", "role": "acquisition",
+                "input": ["beta alpha"]},
+            {"probe_id": "q1", "role": "qualification",
+                "input": ["beta alpha tail"]},
+            {"probe_id": "h1", "role": "heldout",
+                "input": ["x alpha beta tail pad"]},
+        ],
+    }
+    audit = audit_sequence_task_prefreeze_identifiability(task=task)
+    assert audit["prefreeze_status"] == "search_exhausted"
+    assert audit["target_program_is_unique_in_declared_grammar"] is True
+    assert audit["full_roster_fitting_candidate_count"] == 1
+    assert audit["target_program_digest_match_count"] == 1
+    assert audit["qualification_answer_count_evaluated"] == 1
+    assert audit["heldout_answer_count_evaluated"] == 1
+    assert audit["answer_values_recorded"] is False
+    assert "pad" not in candidate_words
+    assert candidate_roles == {"acquisition"}
+
+
+def test_sequence_cohort_preparation_builds_three_recursive_cost_generations():
+    def qualify(*, skill_id: str, context_char: str,
+            program: list[dict], examples: list[tuple[str, str]]):
+        context = "ctx_" + context_char * 64
+        skill = build_experimental_procedure(
+            skill_id=skill_id, task_family_id="independent-source-family",
+            input_type="text", output_type="text", program=program,
+            source_bindings=[{"source_id": "source-" + skill_id,
+                "source_digest": "sha256:" + context_char * 64}],
+            recurrence_context_id=context)
+        acquisition = [{"input": source, "expected_output": output,
+            "recurrence_context_id": context}
+            for source, output in examples[:1]]
+        validation = [{"input": source, "expected_output": output,
+            "recurrence_context_id": context}
+            for source, output in examples[1:]]
+        receipt = validate_experimental_procedure(skill=skill,
+            acquisition_examples=acquisition, validation_examples=validation)
+        return build_target_validated_procedure_from_skill(skill=skill,
+            validation_receipt=receipt, skill_id=skill_id + "-qualified")
+
+    single = qualify(skill_id="source-single", context_char="f",
+        program=[{"op": "text_replace_after_token",
+            "preceding_token": "prior", "target_token": "alpha",
+            "replacement": "xray"}],
+        examples=[("prior alpha", "prior xray"),
+            ("prior  alpha", "prior  xray"),
+            ("prior tail alpha", "prior tail alpha")])
+    double = qualify(skill_id="source-double", context_char="9",
+        program=[{"op": "text_replace_after_token",
+            "preceding_token": "before", "target_token": "beta",
+            "replacement": "cobalt"},
+            {"op": "text_suffix", "value": "signal"}],
+        examples=[("before beta", "before cobaltsignal"),
+            ("before  beta", "before  cobaltsignal"),
+            ("before tail beta", "before tail betasignal")])
+    double_conditional = qualify(skill_id="source-double-conditional",
+        context_char="8",
+        program=[{"op": "text_replace_after_token",
+            "preceding_token": "earlier", "target_token": "delta",
+            "replacement": "umber"},
+            {"op": "text_replace_after_token",
+                "preceding_token": "next", "target_token": "gamma",
+                "replacement": "indigo"}],
+        examples=[("earlier delta", "earlier umber"),
+            ("next gamma", "next indigo"),
+            ("earlier delta next gamma",
+                "earlier umber next indigo")])
+    archive = build_experimental_procedure_archive(
+        archive_id="sequence-cycle-source-fixture",
+        procedures=[single, double, double_conditional],
+        source_protocol_digest="sha256:" + "d" * 64)
+
+    cohort, audit = prepare_sequence_cycle_cohort(
+        cycle_design_digest="sha256:" + "a" * 64,
+        source_archive=archive)
+
+    assert cohort["target_tasks_per_generation"] == 2
+    assert audit["source_procedure_archive_digest"] == archive["archive_digest"]
+    assert len(audit["task_prefreeze_audits"]) == 6
+    assert all(item["target_program_is_unique_in_declared_grammar"]
+        for item in audit["task_prefreeze_audits"])
+    assert [row["minimum_program_depth"] for row in audit[
+        "roster_audit"]["generation_rows"]] == [2, 3, 4]
+    generation_two_program_shapes = {
+        tuple(operation["op"] for operation in task["program"][0]["program"])
+        for task in cohort["generations"][2]["tasks_by_condition"][
+            CYCLE_CONDITIONS[0]]}
+    assert generation_two_program_shapes == {
+        ("text_replace_after_token", "text_suffix"),
+        ("text_replace_after_token", "text_replace_after_token")}
+
+    conditional_only_archive = build_experimental_procedure_archive(
+        archive_id="sequence-cycle-conditional-source-fixture",
+        procedures=[single, double_conditional],
+        source_protocol_digest="sha256:" + "e" * 64)
+    conditional_cohort, conditional_audit = prepare_sequence_cycle_cohort(
+        cycle_design_digest="sha256:" + "b" * 64,
+        source_archive=conditional_only_archive)
+    assert all(item["target_program_is_unique_in_declared_grammar"]
+        for item in conditional_audit["task_prefreeze_audits"])
+    assert all(tuple(operation["op"]
+            for operation in task["program"][0]["program"])
+        == ("text_replace_after_token", "text_replace_after_token")
+        for task in conditional_cohort["generations"][2]["tasks_by_condition"][
+            CYCLE_CONDITIONS[0]])
+    generation_one_task = cohort["generations"][1]["tasks_by_condition"][
+        CYCLE_CONDITIONS[0]][0]
+    generation_two_task = cohort["generations"][2]["tasks_by_condition"][
+        CYCLE_CONDITIONS[0]][0]
+    assert cycle_task_profile_digest(task=generation_one_task) != (
+        cycle_task_profile_digest(task=generation_two_task))
 
 
 def test_prepared_roster_binds_a_larger_generation_count():

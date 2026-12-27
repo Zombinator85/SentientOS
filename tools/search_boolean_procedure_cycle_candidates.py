@@ -18,7 +18,10 @@ PROGRAM_RESPONSE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_program_response:v1")
 SEARCH_SCHEMA = "sentientos.boolean_procedure_candidate_search:v1"
 SEARCH_GRAMMAR = "sentientos.boolean_procedure_candidate_search:after-token-parity-v1"
+SEQUENCE_SEARCH_GRAMMAR = (
+    "sentientos.boolean_procedure_candidate_search:typed-sequence-v1")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 DEFAULT_STRATEGY_ORDER = (
     "text_literal_predicate",
     "single_conditional_rewrite",
@@ -152,7 +155,7 @@ def verify_cycle_search_event_payload(*, payload: Mapping[str, Any],
 
 
 def _validate_acquisition_release(release: Mapping[str, Any]
-        ) -> tuple[str, str, list[dict[str, Any]], tuple[str, ...]]:
+        ) -> tuple[str, str, list[dict[str, Any]], tuple[str, ...], str]:
     expected_fields = {"schema_version", "task_digest", "examples",
         "qualification_answers_released", "heldout_answers_released",
         "authority", "release_digest"}
@@ -176,29 +179,42 @@ def _validate_acquisition_release(release: Mapping[str, Any]
     seen_inputs: set[str] = set()
     examples: list[dict[str, Any]] = []
     words: set[str] = set()
+    input_type: str | None = None
     for row in release["examples"]:
         if (not isinstance(row, Mapping)
                 or set(row) != {"probe_id", "input", "expected_output"}
                 or not isinstance(row.get("probe_id"), str)
                 or not row["probe_id"] or row["probe_id"] in seen_ids
-                or not isinstance(row.get("input"), str)
-                or len(row["input"]) > 4096
                 or type(row.get("expected_output")) is not bool
-                or row["input"] in seen_inputs):
+                ):
             raise ValueError("cycle_candidate_acquisition_example_invalid")
+        input_value = row["input"]
+        row_type = "text" if isinstance(input_value, str) else (
+            "sequence_text" if isinstance(input_value, list) else None)
+        if (row_type is None or input_type not in {None, row_type}
+                or (row_type == "text" and len(input_value) > 4096)
+                or (row_type == "sequence_text" and (len(input_value) > 256
+                    or any(not isinstance(item, str) or len(item) > 4096
+                        for item in input_value)))):
+            raise ValueError("cycle_candidate_acquisition_example_invalid")
+        input_type = row_type
         seen_ids.add(row["probe_id"])
-        seen_inputs.add(row["input"])
-        row_words = row["input"].split()
+        input_digest = _digest(input_value)
+        if input_digest in seen_inputs:
+            raise ValueError("cycle_candidate_acquisition_example_invalid")
+        seen_inputs.add(input_digest)
+        source_text = input_value if row_type == "text" else " ".join(input_value)
+        row_words = source_text.split()
         if any(len(word) > 256 for word in row_words):
             raise ValueError("cycle_candidate_token_too_long")
         words.update(row_words)
         examples.append(dict(row))
-    if not words:
+    if not words and input_type == "text":
         raise ValueError("cycle_candidate_vocabulary_empty")
     if len(words) > _MAX_VOCABULARY:
         raise ValueError("cycle_candidate_vocabulary_too_large")
     return (release["task_digest"], release["release_digest"], examples,
-        tuple(sorted(words)))
+        tuple(sorted(words)), input_type or "text")
 
 
 def _predicates(words: Sequence[str]) -> Iterable[dict[str, Any]]:
@@ -246,8 +262,119 @@ def _candidate_programs(words: Sequence[str],
                         yield strategy_id, [first, second, predicate]
 
 
-def _apply(value: str, operation: Mapping[str, Any]) -> Any:
+def _sequence_predicates(words: Sequence[str]) -> tuple[dict[str, Any], ...]:
+    predicates: list[dict[str, Any]] = []
+    for word in words:
+        predicates.extend([
+            {"op": "sequence_contains_literal", "value": word},
+            {"op": "sequence_first_contains_literal", "value": word},
+            {"op": "sequence_last_contains_literal", "value": word},
+        ])
+    predicates.extend({"op": "sequence_length_parity", "parity": parity}
+        for parity in (0, 1))
+    return tuple(predicates)
+
+
+def _sequence_text_predicates(words: Sequence[str]
+        ) -> tuple[dict[str, Any], ...]:
+    predicates: list[dict[str, Any]] = []
+    for word in words:
+        predicates.extend([
+            {"op": "text_contains_literal", "value": word},
+            {"op": "text_starts_with_literal", "value": word},
+            {"op": "text_ends_with_literal", "value": word},
+        ])
+    predicates.extend({"op": "text_length_parity", "parity": parity}
+        for parity in (0, 1))
+    return tuple(predicates)
+
+
+def _sequence_candidate_programs(*, words: Sequence[str],
+        examples: Sequence[Mapping[str, Any]], strategy_order: Sequence[str],
+        library_candidates: Sequence[Mapping[str, Any]]
+        ) -> Iterable[tuple[str, list[dict[str, Any]]]]:
+    sequence_words = set(words)
+    for example in examples:
+        sequence_words.update(" ".join(example["input"]).split())
+    for candidate in library_candidates:
+        source_program = candidate.get("candidate_program", [])
+        for operation in source_program:
+            for field in ("value", "target", "replacement", "target_token",
+                    "preceding_token"):
+                value = operation.get(field)
+                if isinstance(value, str) and value:
+                    sequence_words.update(value.split())
+        if (len(source_program) == 2
+                and source_program[0].get("op") == "text_replace_after_token"
+                and source_program[1].get("op") == "text_suffix"):
+            replacement = source_program[0].get("replacement")
+            suffix = source_program[1].get("value")
+            if isinstance(replacement, str) and isinstance(suffix, str):
+                sequence_words.update((replacement + suffix).split())
+    sequence_predicates = _sequence_predicates(tuple(sorted(sequence_words)))
+    text_words = set(sequence_words)
+    for example in examples:
+        joined = " ".join(example["input"])
+        text_words.add(joined)
+        tokens = joined.split()
+        text_words.update(" ".join(tokens[index:index + 2])
+            for index in range(max(0, len(tokens) - 1)))
+    text_predicates = _sequence_text_predicates(tuple(sorted(text_words)))
+    for strategy_id in strategy_order:
+        if strategy_id == "text_literal_predicate":
+            for predicate in sequence_predicates:
+                yield strategy_id, [predicate]
+            for predicate in text_predicates:
+                yield strategy_id, [{"op": "sequence_join_whitespace"}, predicate]
+            for operation in ([{"op": "sequence_reverse"}],
+                    [{"op": "sequence_rotate_left", "amount": -1}],
+                    [{"op": "sequence_rotate_left", "amount": 1}]):
+                for predicate in sequence_predicates:
+                    yield strategy_id, [*operation, predicate]
+        elif strategy_id in {"single_conditional_rewrite",
+                "double_conditional_rewrite"}:
+            for candidate in library_candidates:
+                program = candidate.get("candidate_program")
+                if not isinstance(program, list) or not program:
+                    continue
+                inner_count = len(program)
+                if (inner_count == 1
+                        and strategy_id == "single_conditional_rewrite"
+                        and program[0].get("op")
+                            != "text_replace_after_token"):
+                    continue
+                if (inner_count == 2
+                        and strategy_id == "double_conditional_rewrite"
+                        and (program[0].get("op")
+                            != "text_replace_after_token"
+                            or program[1].get("op") not in {
+                                "text_suffix", "text_replace_after_token"})):
+                    continue
+                if ((strategy_id == "single_conditional_rewrite"
+                        and inner_count != 1)
+                        or (strategy_id == "double_conditional_rewrite"
+                            and inner_count != 2)):
+                    continue
+                mapped = {"op": "sequence_map_text",
+                    "source_skill_id": candidate["source_skill_id"],
+                    "source_skill_digest": candidate["source_skill_digest"],
+                    "source_program_digest": candidate[
+                        "candidate_program_digest"],
+                    "program": program}
+                for predicate in sequence_predicates:
+                    yield strategy_id, [mapped, predicate]
+
+
+def _apply_text(value: str, operation: Mapping[str, Any]) -> Any:
+    return _apply(value, operation)
+
+
+def _apply(value: Any, operation: Mapping[str, Any]) -> Any:
     name = operation["op"]
+    if name == "text_prefix":
+        return operation["value"] + value
+    if name == "text_suffix":
+        return value + operation["value"]
     if name == "text_replace_after_token":
         parts: list[str] = []
         cursor = 0
@@ -270,6 +397,33 @@ def _apply(value: str, operation: Mapping[str, Any]) -> Any:
         return value.startswith(operation["value"])
     if name == "text_ends_with_literal":
         return value.endswith(operation["value"])
+    if name == "sequence_contains_literal":
+        return any(operation["value"] in item for item in value)
+    if name == "sequence_first_contains_literal":
+        return bool(value) and operation["value"] in value[0]
+    if name == "sequence_last_contains_literal":
+        return bool(value) and operation["value"] in value[-1]
+    if name == "sequence_length_parity":
+        return len(value) % 2 == operation["parity"]
+    if name == "sequence_join_whitespace":
+        return " ".join(value)
+    if name == "sequence_reverse":
+        return list(reversed(value))
+    if name == "sequence_rotate_left":
+        if not value:
+            return []
+        amount = operation["amount"] % len(value)
+        return value[amount:] + value[:amount]
+    if name == "sequence_map_text":
+        result = []
+        for item in value:
+            mapped = item
+            for inner in operation["program"]:
+                mapped = _apply_text(mapped, inner)
+            if not isinstance(mapped, str):
+                raise ValueError("cycle_candidate_operation_invalid")
+            result.append(mapped)
+        return result
     raise ValueError("cycle_candidate_operation_invalid")
 
 
@@ -295,6 +449,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         excluded_candidate_digests: Sequence[str] = (),
         strategy_order: Sequence[str] = DEFAULT_STRATEGY_ORDER,
         max_candidate_evaluations: int = _MAX_CANDIDATE_EVALUATIONS,
+        library_candidates: Sequence[Mapping[str, Any]] = (),
         event_observer: Callable[[str, Mapping[str, Any]], None] | None = None,
         ) -> dict[str, Any]:
     """Return the first support-fitting program and search cost, if found.
@@ -304,7 +459,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
     next invocation; all work is then charged again because this stateless
     function restarts its deterministic enumeration.
     """
-    task_digest, release_digest, examples, words = _validate_acquisition_release(
+    task_digest, release_digest, examples, words, input_type = _validate_acquisition_release(
         acquisition_release)
     if (not isinstance(strategy_order, Sequence)
             or isinstance(strategy_order, (str, bytes, bytearray))
@@ -328,12 +483,42 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
 
     enumerated = 0
     evaluated = 0
-    for strategy_id, program in _candidate_programs(words, strategy_order):
+    if (not isinstance(library_candidates, Sequence)
+            or isinstance(library_candidates, (str, bytes, bytearray))):
+        raise ValueError("cycle_candidate_library_invalid")
+    for candidate in library_candidates:
+        if (not isinstance(candidate, Mapping)
+                or set(candidate) != {"source_skill_id", "source_skill_digest",
+                    "source_task_family_id", "source_context_id",
+                    "candidate_program", "candidate_program_digest",
+                    "source_qualification_status",
+                    "target_applicability_established"}
+                or not isinstance(candidate.get("source_skill_id"), str)
+                or _ID.fullmatch(candidate["source_skill_id"]) is None
+                or not _valid_digest(candidate.get("source_skill_digest"))
+                or not isinstance(candidate.get("candidate_program"), list)
+                or not candidate["candidate_program"]
+                or any(not isinstance(operation, Mapping)
+                    for operation in candidate["candidate_program"])
+                or not _valid_digest(candidate.get("candidate_program_digest"))
+                or candidate["candidate_program_digest"]
+                    != _digest(candidate["candidate_program"])
+                or candidate.get("source_qualification_status")
+                    != "target_validated"
+                or candidate.get("target_applicability_established") is not False):
+            raise ValueError("cycle_candidate_library_invalid")
+    candidates = (_candidate_programs(words, strategy_order)
+        if input_type == "text" else _sequence_candidate_programs(
+            words=words, examples=examples, strategy_order=strategy_order,
+            library_candidates=library_candidates))
+    grammar_id = (SEARCH_GRAMMAR if input_type == "text"
+        else SEQUENCE_SEARCH_GRAMMAR)
+    for strategy_id, program in candidates:
         enumerated += 1
         if evaluated >= max_candidate_evaluations:
             semantic = {
                 "schema_version": SEARCH_SCHEMA,
-                "grammar_id": SEARCH_GRAMMAR,
+                "grammar_id": grammar_id,
                 "task_digest": task_digest,
                 "acquisition_release_digest": release_digest,
                 "status": "search_budget_exceeded",
@@ -358,7 +543,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                 event_observer=event_observer):
             semantic = {
                 "schema_version": SEARCH_SCHEMA,
-                "grammar_id": SEARCH_GRAMMAR,
+                "grammar_id": grammar_id,
                 "task_digest": task_digest,
                 "acquisition_release_digest": release_digest,
                 "status": "candidate_found",
@@ -378,7 +563,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
 
     semantic = {
         "schema_version": SEARCH_SCHEMA,
-        "grammar_id": SEARCH_GRAMMAR,
+        "grammar_id": grammar_id,
         "task_digest": task_digest,
         "acquisition_release_digest": release_digest,
         "status": "search_exhausted",

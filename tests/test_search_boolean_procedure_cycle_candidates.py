@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+import tools.score_boolean_procedure_cycle_independent as cycle_scorer
 
 from tools.prepare_cognition_cycle_cohort import (
     prepare_cognition_cycle_cohort,
@@ -15,6 +16,7 @@ from tools.score_boolean_procedure_cycle_independent import (
 from tools.search_boolean_procedure_cycle_candidates import (
     CycleSearchEventCapture,
     SEARCH_GRAMMAR,
+    SEQUENCE_SEARCH_GRAMMAR,
     as_program_response,
     propose_next_cycle_candidate,
 )
@@ -100,3 +102,107 @@ def test_candidate_search_enforces_budget_and_strategy_permutation():
     with pytest.raises(ValueError, match="cycle_candidate_search_policy_invalid"):
         propose_next_cycle_candidate(acquisition_release=acquisition,
             strategy_order=("text_literal_predicate",))
+
+
+def test_sequence_search_composes_an_allowlisted_text_source_procedure():
+    source_program = [{"op": "text_replace_after_token",
+        "preceding_token": "prior", "target_token": "alpha",
+        "replacement": "xray"}]
+    source_digest = "sha256:" + "c" * 64
+    task = {
+        "schema_version": cycle_scorer.TASK_SCHEMA_V2,
+        "task_id": "sequence-search-task-v2",
+        "task_family_id": "sequence-composition-search-v1",
+        "input_type": "sequence_text",
+        "program": [
+            {"op": "sequence_map_text", "source_skill_id": "source-rule",
+                "source_skill_digest": source_digest,
+                "source_program_digest": cycle_scorer._digest(source_program),
+                "program": source_program},
+            {"op": "sequence_contains_literal", "value": "xray"}],
+        "source_procedure_archive_digest": "sha256:" + "d" * 64,
+        "source_skill_digests": [source_digest],
+        "recurrence_context_id": "ctx_" + "a" * 64,
+        "recurrence_context_status": "stable",
+        "custody_nonce": "b" * 64,
+        "probe_rows": [
+            {"probe_id": "a1", "role": "acquisition",
+                "input": ["prior alpha"]},
+            {"probe_id": "a2", "role": "acquisition",
+                "input": ["prior tail alpha"]},
+            {"probe_id": "q1", "role": "qualification",
+                "input": ["alpha prior"]},
+            {"probe_id": "h1", "role": "heldout",
+                "input": ["prior alpha tail"]},
+        ],
+    }
+    acquisition = release_boolean_procedure_acquisition_examples(task=task)
+    source = {"source_skill_id": "source-rule",
+        "source_skill_digest": source_digest,
+        "candidate_program": source_program,
+        "candidate_program_digest": cycle_scorer._digest(source_program),
+        "source_task_family_id": "independent-text-source-family",
+        "source_context_id": "ctx_" + "e" * 64,
+        "source_qualification_status": "target_validated",
+        "target_applicability_established": False}
+    excluded: list[str] = []
+    for _ in range(100):
+        result = propose_next_cycle_candidate(acquisition_release=acquisition,
+            excluded_candidate_digests=excluded,
+            library_candidates=[source])
+        assert result["status"] == "candidate_found"
+        if any(operation["op"] == "sequence_map_text"
+                for operation in result["candidate_program"]):
+            break
+        excluded.append(result["candidate_program_digest"])
+    else:
+        pytest.fail("sequence search did not reach its allowlisted map family")
+    assert result["grammar_id"] == SEQUENCE_SEARCH_GRAMMAR
+    response = as_program_response(search_result=result)
+    score = score_boolean_procedure_cycle_qualification(
+        task=task, response=response)
+    assert score["candidate_qualified"] is True, (result["candidate_program"],
+        score["outcomes_by_role"])
+    assert score["heldout_evaluated"] is False
+
+
+def test_sequence_search_finds_a_joined_text_rule_without_a_library():
+    task = {
+        "schema_version": cycle_scorer.TASK_SCHEMA_V2,
+        "task_id": "sequence-join-search-task-v2",
+        "task_family_id": "sequence-join-search-family-v1",
+        "input_type": "sequence_text",
+        "program": [{"op": "sequence_join_whitespace"},
+            {"op": "text_contains_literal", "value": "prior alpha"}],
+        "source_procedure_archive_digest": "sha256:" + "d" * 64,
+        "source_skill_digests": [],
+        "recurrence_context_id": "ctx_" + "a" * 64,
+        "recurrence_context_status": "stable",
+        "custody_nonce": "b" * 64,
+        "probe_rows": [
+            {"probe_id": "a1", "role": "acquisition",
+                "input": ["prior", "alpha"]},
+            {"probe_id": "a2", "role": "acquisition",
+                "input": ["prior", "tail"]},
+            {"probe_id": "q1", "role": "qualification",
+                "input": ["alpha", "prior"]},
+            {"probe_id": "h1", "role": "heldout",
+                "input": ["prior", "alpha", "tail"]},
+        ],
+    }
+    acquisition = release_boolean_procedure_acquisition_examples(task=task)
+    excluded: list[str] = []
+    for _ in range(100):
+        result = propose_next_cycle_candidate(acquisition_release=acquisition,
+            excluded_candidate_digests=excluded)
+        assert result["status"] == "candidate_found"
+        assert result["grammar_id"] == SEQUENCE_SEARCH_GRAMMAR
+        response = as_program_response(search_result=result)
+        score = score_boolean_procedure_cycle_qualification(
+            task=task, response=response)
+        if score["candidate_qualified"]:
+            break
+        excluded.append(result["candidate_program_digest"])
+    else:
+        pytest.fail("primitive sequence search exhausted before qualification")
+    assert score["candidate_qualified"] is True
