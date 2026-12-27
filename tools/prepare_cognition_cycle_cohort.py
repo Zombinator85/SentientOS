@@ -21,6 +21,7 @@ from tools.score_boolean_procedure_cycle_independent import (
     TASK_SCHEMA_V2,
     BooleanProcedureScoreError,
     audit_text_candidate_minimum_depth,
+    audit_sequence_candidate_minimum_depth,
     audit_boolean_procedure_cycle_roster,
     boolean_procedure_task_digest,
 )
@@ -515,9 +516,13 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
                 eligible_source_skill_ids=eligible_ids)
             prefreeze = audit_sequence_task_prefreeze_identifiability(
                 task=task, library_inventory=library_inventory)
+            independent_depth = audit_sequence_candidate_minimum_depth(
+                task=task, library_inventory=library_inventory)
             if (not prefreeze[
                     "target_program_is_unique_in_declared_grammar"]
                     or not prefreeze[
+                        "target_program_is_minimum_depth_candidate"]
+                    or not independent_depth[
                         "target_program_is_minimum_depth_candidate"]):
                 raise BooleanProcedureScoreError(
                     "boolean_cycle_sequence_prefreeze_identifiability_failed:"
@@ -526,7 +531,8 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
                     f"{prefreeze['full_roster_fitting_candidate_count']}-"
                     f"{prefreeze['target_program_digest_match_count']}-"
                     f"{'|'.join(prefreeze['full_roster_fitting_candidate_operation_shapes'])}")
-            task_prefreeze_audits.append(prefreeze)
+            task_prefreeze_audits.append({**prefreeze,
+                "independent_minimum_depth_certificate": independent_depth})
             tasks.append(task)
         generations.append({"generation_index": generation_index,
             "generation_id": f"sequence-generation-{generation_index}",
@@ -540,7 +546,16 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
         "conditions": list(CYCLE_CONDITIONS),
         "generations": generations,
     }
-    roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
+    sequence_depth_certificates = {
+        item["task_digest"]: item["independent_minimum_depth_certificate"]
+        for item in task_prefreeze_audits}
+    roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort,
+        sequence_minimum_depth_certificates=sequence_depth_certificates)
+    if not all(row["minimum_candidate_depth_verified"]
+            and row["candidate_grammar_id"] == SEQUENCE_SEARCH_GRAMMAR
+            for row in roster_audit["generation_rows"]):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_roster_depth_audit_incomplete")
     semantic = {"schema_version":
             "sentientos.sequence_cycle_prefreeze_cohort_audit:v2",
         "cohort_id": cohort["cohort_id"],

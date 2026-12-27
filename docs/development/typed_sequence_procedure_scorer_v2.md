@@ -74,3 +74,16 @@ runner request methods. This detects a returned child receipt that was omitted
 from checkpoint accumulation. It is not yet a protocol-derived expected-call
 inventory, and it does not account for supervisor, preflight, or other setup
 overhead. Oracle close receipts do not validate complete lifecycle costs.
+
+The typed fixture now includes a second, independently implemented minimum-
+depth replay in the reference scorer. It validates the answer-free qualified
+library inventory against the task's archive digest and source-skill allowlist,
+then enumerates the pinned typed-sequence grammar without calling the
+runner-facing candidate generator. It evaluates acquisition and qualification
+labels only and binds the resulting certificate into the answer-free
+prefreeze audit and roster depth status. A candidate-count bound fails closed.
+This closes the fixture's same-generator depth-check gap. It does not establish
+semantic novelty: the fixture still has two tasks per generation, one family
+ID across generations, and generation-zero predicates that overlap prior text
+families. The frozen lifecycle path does not yet persist and reload this
+certificate, so no real typed run is authorized by this fixture-only change.
