@@ -148,20 +148,26 @@ that endpoint.
   0 and 1, not six tasks per cell.
 
   The 1,454 saved process-cost records pass their record and request digest
-  checks. Four are duplicate generation-zero cumulative-policy requests: each
-  has the same request payload digest and saved response packet digest as its
-  corresponding canonical policy request. Excluding exactly these four
-  duplicate invocations leaves 1,450 records and 1,450 CPU and peak-memory
-  measurements. Their totals exactly match the v1 checkpoint: 376.000 CPU
-  seconds, 725.047557584 wall seconds, and 31,072,256 peak bytes. The v1
-  checkpoint does not list per-stage receipt digests, so this is an exact
-  aggregate reconciliation rather than a direct receipt-by-receipt checkpoint
-  binding. No frozen cohort or receipt was modified during this audit.
+  checks. Four are additional generation-zero cumulative-policy process
+  receipts: each has the same request payload digest and saved response packet
+  digest as its corresponding canonical policy request. They were recorded
+  after the canonical calls and before the lifecycle checkpoint was written.
+  Excluding those four records leaves 1,450 records and 1,450 CPU and
+  peak-memory measurements whose totals exactly match the v1 checkpoint:
+  376.000 CPU seconds, 725.047557584 wall seconds, and 31,072,256 peak bytes.
+  The v1 checkpoint has no per-stage receipt digests, so the matching aggregate
+  does not prove that these four process invocations were outside the completed
+  lifecycle. The regular and `.history` generation-close artifacts have
+  identical signed close digests; they do not bind these extra calls to either
+  lifecycle accounting interpretation. No frozen cohort or receipt was
+  modified during this audit.
 
-  The 1,224 nonduplicate target-generation records match their request payload
-  and saved runner or oracle response digests. They cover both task indices in
-  every generation-by-condition cell. Their receipt-derived costs, in CPU
-  seconds / wall seconds, are:
+  The 1,224 target-generation records remaining after excluding the four
+  unassigned calls match their request payload and saved runner or oracle
+  response digests. They cover both task indices in every
+  generation-by-condition cell. The table is the checkpoint-matching
+  reconstruction, in CPU seconds / wall seconds; it is not a certified
+  complete per-arm lifecycle ledger:
 
   | Generation | No library, no history | No library, static | No library, cumulative | Library, no history | Library, static | Library, cumulative | Ordinary exposure |
   | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -170,24 +176,36 @@ that endpoint.
   | 2 | 4.04 / 9.029 | 4.91 / 10.032 | 7.39 / 12.212 | 29.99 / 68.629 | 30.27 / 68.903 | 32.76 / 71.037 | 4.15 / 9.131 |
   | Total | 8.64 / 18.110 | 11.22 / 20.922 | 14.82 / 24.149 | 85.94 / 179.077 | 90.62 / 185.834 | 90.21 / 180.855 | 8.63 / 18.010 |
 
-  The 42 nonduplicate target-policy attestations contribute 31.260 CPU seconds
-  and 43.157466639 wall seconds and are included in the table.
+  The 42 canonical target-policy attestations contribute 31.260 CPU seconds
+  and 43.157466639 wall seconds and are included. If the four additional
+  policy calls are charged to acquisition, generation-zero no-library
+  cumulative cost increases by 1.60 CPU and 2.275073475 wall seconds, and
+  library cumulative cost increases by 1.47 CPU and 2.110403218 wall seconds.
+  The corresponding target total is 313.150 CPU and 631.342859194 wall
+  seconds; the full receipt population is 379.070 CPU and 729.433034277 wall
+  seconds. The saved evidence cannot determine which interpretation is the
+  completed lifecycle cost.
 
-  Thus cumulative history cost more than static history without the library
-  (+3.60 CPU seconds; +3.227 wall seconds), and cost slightly less with the
-  library (-0.41 CPU seconds; -4.979 wall seconds). Shared source, seed,
-  setup, and close work accounts for the remaining 65.920 CPU seconds and
-  98.090175083 wall seconds of the reconciled lifecycle total; it is common
-  work and is not arbitrarily apportioned to target arms. The exact reported
-  target table above replaces the earlier unreconcilable reconstruction.
+  In the checkpoint-matching reconstruction, cumulative history costs more
+  than static history without the library (+3.60 CPU seconds; +3.227 wall
+  seconds) and slightly less with it (-0.41 CPU seconds; -4.979 wall seconds).
+  If all four additional calls are charged, those comparisons become +5.20 CPU
+  / +5.502 wall seconds without the library and +1.06 CPU / -2.869 wall
+  seconds with it. Shared source, seed, setup, and close work accounts for the
+  remaining 65.920 CPU seconds and 98.090175083 wall seconds in either
+  aggregate. Because the four calls remain unassigned, no complete per-arm
+  lifecycle cost advantage is established. These receipt-derived
+  reconstructions replace the earlier impossible table but do not resolve
+  lifecycle membership.
 
   The accounting defect is also confirmed in the implementation: for
   non-batched policy attestations, receipts were added to the generation's
   overall process-cost list but not to the per-task `policy_costs` list used
   by the public summary. This affected the no-history and ordinary-exposure
-  summaries. PR #3986 corrected that per-task assignment. The policy receipts
-  are present in the reconciled ledger and are included in the target costs
-  above; the audit does not rely on the defective public per-task subtotals.
+  summaries. PR #3986 corrected that per-task assignment. The 42 canonical
+  policy receipts are included in the checkpoint-matching target costs above;
+  the four extra cumulative-policy calls remain unassigned. This audit does
+  not rely on the defective public per-task subtotals.
 
   The lifecycle runtime now fails closed if it finds a published runner or
   oracle response without its payload-bound process-cost receipt. A response
