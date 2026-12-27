@@ -318,7 +318,10 @@ def verify_text_rewrite_instance(*, instance: Mapping[str, Any],
             "stitch_template_acquisition_release_invalid") from exc
     program = instance.get("candidate_program")
     if (instance.get("schema_version") != INSTANCE_SCHEMA
-            or input_type not in {"text", "sequence_text"}
+            # This instance is a text -> text procedure. Sequence inputs need
+            # an explicit sequence-map wrapper and must not be accepted by
+            # this verifier as though the primitive ran on the sequence.
+            or input_type != "text"
             or not isinstance(program, list) or len(program) != 1
             or not isinstance(program[0], Mapping)
             or set(program[0]) != {"op", "preceding_token", "target_token",

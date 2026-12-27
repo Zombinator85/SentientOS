@@ -20,6 +20,7 @@ from tools.stitch_procedure_template import (
     instantiate_text_rewrite_template,
     propose_text_stitch_template_candidate,
     summarize_text_rewrite_instance,
+    verify_text_rewrite_instance,
     verify_text_rewrite_template,
 )
 
@@ -63,6 +64,23 @@ def _text_release():
             {"probe_id": "a", "input": "before target",
                 "expected_output": True},
             {"probe_id": "b", "input": "x before zz",
+                "expected_output": False},
+        ],
+        "qualification_answers_released": False,
+        "heldout_answers_released": False,
+        "authority": False,
+    }
+    return {**semantic, "release_digest": _digest(semantic)}
+
+
+def _sequence_release():
+    semantic = {
+        "schema_version": ACQUISITION_SCHEMA,
+        "task_digest": "sha256:" + "d" * 64,
+        "examples": [
+            {"probe_id": "a", "input": ["before target"],
+                "expected_output": True},
+            {"probe_id": "b", "input": ["before other"],
                 "expected_output": False},
         ],
         "qualification_answers_released": False,
@@ -127,6 +145,24 @@ def test_template_instance_is_typed_provenance_bound_and_unqualified():
         {"input": "before target", "expected_output": True},
         {"input": "x before zz", "expected_output": False},
     ], candidate_digest=instance["candidate_program_digest"])
+
+
+def test_text_rewrite_instance_cannot_be_rebound_to_sequence_input():
+    template = _template()
+    instance = instantiate_text_rewrite_template(template=template,
+        acquisition_release=_text_release(), preceding_token="before",
+        replacement="x")
+    sequence_release = _sequence_release()
+    rebound = {key: value for key, value in instance.items()
+        if key != "instance_digest"}
+    rebound["task_digest"] = sequence_release["task_digest"]
+    rebound["acquisition_release_digest"] = sequence_release["release_digest"]
+    rebound["instance_digest"] = _digest(rebound)
+
+    with pytest.raises(StitchProcedureTemplateError,
+            match="stitch_template_instance_invalid"):
+        verify_text_rewrite_instance(instance=rebound, template=template,
+            acquisition_release=sequence_release)
 
 
 def test_public_summary_omits_fixed_and_bound_literals():
