@@ -94,6 +94,23 @@ def test_protocol_plan_binds_typed_sequence_target_family():
             target_tasks_per_generation=3)
 
 
+def test_protocol_plan_binds_cycle_run_namespace(monkeypatch):
+    from tools.cognition_cycle_paths import RUN_ID_ENV
+
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.delenv(RUN_ID_ENV, raising=False)
+    legacy = build_lifecycle_protocol_plan(repository_root=root,
+        target_family="sequence-procedure-typed-v1")
+    monkeypatch.setenv(RUN_ID_ENV, "sequence-grammar-20261227")
+    namespaced = build_lifecycle_protocol_plan(repository_root=root,
+        target_family="sequence-procedure-typed-v1")
+
+    assert legacy["manifest"]["run_namespace_id"] is None
+    assert namespaced["manifest"]["run_namespace_id"] == (
+        "sequence-grammar-20261227")
+    assert namespaced["protocol_digest"] != legacy["protocol_digest"]
+
+
 def test_module_entrypoint_runs_after_all_coordinator_definitions():
     source = Path(__file__).resolve().parents[1] / (
         "tools/cognition_cycle_lifecycle_supervisor.py")

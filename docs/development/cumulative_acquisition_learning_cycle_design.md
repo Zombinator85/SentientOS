@@ -536,6 +536,11 @@ acquired competence survives restart.
   answers, digests, or score calls. The fixed procedure source archive is
   owned by the custodian and readable only by the three `library-*` arm
   identities; the disposable preflight verifies denial for all other arms.
+  The existing `/var/lib/sentient-cycle` root remains the default for legacy
+  runs. New runs set a validated `SENTIENT_CYCLE_RUN_ID`, which selects a
+  separate run directory and is bound into the frozen protocol digest. The
+  provisioner creates that namespace additively and refuses unexpected owner
+  or mode state; never reuse a run ID for a new cohort.
   The custodian can read the `no-library-no-history` response channel to
   rebuild the procedure archive from the independently closed source cohort.
   It is denied response access for the other six arms; the independent oracle

@@ -14,8 +14,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Sequence
 
+from tools.cognition_cycle_paths import cycle_root
 
-ROOT = Path("/var/lib/sentient-cycle")
+
+ROOT = cycle_root()
 PRIVATE = ROOT / "private"
 CUSTODIAN = "sentient-custodian"
 SEALED_GROUP = "sentient-cycle-sealed"

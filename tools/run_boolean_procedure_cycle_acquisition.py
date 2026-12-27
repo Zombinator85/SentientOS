@@ -20,6 +20,8 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from tools.cognition_cycle_paths import cycle_root
+
 from tools.score_boolean_procedure_cycle_independent import (
     ATTESTATION_SCHEMA,
     CYCLE_CONDITIONS,
@@ -56,7 +58,7 @@ _STATE_FIELDS = {
     "retained_candidate", "rejected_candidates", "search_work",
     "state_digest",
 }
-_ROOT = Path("/var/lib/sentient-cycle")
+_ROOT = cycle_root()
 _ARM_SLUGS = {
     "no-library-no-history": "nolib-none",
     "library-no-history": "lib-none",

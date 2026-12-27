@@ -21,8 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from tools.cognition_cycle_paths import cycle_root, cycle_run_environment
 
-_ROOT = Path("/var/lib/sentient-cycle")
+_ROOT = cycle_root()
 _ARM_SLUGS = {
     "no-library-no-history": "nolib-none",
     "library-no-history": "lib-none",
@@ -104,6 +105,7 @@ def _request_command(*, role: str, arm_condition: str | None,
             "PYTHONUNBUFFERED": "1", "LC_ALL": "C",
             "CUDA_VISIBLE_DEVICES": "", "NVIDIA_VISIBLE_DEVICES": "void",
         }
+        environment.update(cycle_run_environment())
         command = ["unshare", "--net", "/usr/sbin/runuser", "-u", identity,
             "--", "/usr/bin/env", "-i"]
         command.extend(f"{key}={value}" for key, value in environment.items())
@@ -152,6 +154,7 @@ def _request_command(*, role: str, arm_condition: str | None,
         "CUDA_VISIBLE_DEVICES": "",
         "NVIDIA_VISIBLE_DEVICES": "void",
     }
+    environment.update(cycle_run_environment())
     command = ["unshare", "--net", "/usr/sbin/runuser", "-u", identity, "--",
         "/usr/bin/env", "-i"]
     command.extend(f"{key}={value}" for key, value in environment.items())

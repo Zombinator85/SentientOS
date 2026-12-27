@@ -21,6 +21,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from tools.cognition_cycle_paths import cycle_root
+
 from tools.score_boolean_procedure_cycle_independent import (
     CYCLE_CONDITIONS,
     MAX_TARGET_TASKS_PER_GENERATION,
@@ -59,7 +61,7 @@ from work.acquisition_strategy_history_ablation import (
 )
 
 
-ROOT = Path("/var/lib/sentient-cycle")
+ROOT = cycle_root()
 PRIVATE = ROOT / "private"
 RESPONSES = ROOT / "responses"
 SCORES = ROOT / "scores"
@@ -136,7 +138,8 @@ _IMPLEMENTATION_FILES = tuple(dict.fromkeys((*_SCORER_FILES,
     "sentientos/durable_learning_cost_ledger.py",
     "tools/provision_cognition_cycle_os_boundary.py",
     "tools/cognition_cycle_os_boundary_contract.py",
-    "tools/preflight_cognition_cycle_os_boundary.py")))
+    "tools/preflight_cognition_cycle_os_boundary.py",
+    "tools/cognition_cycle_paths.py")))
 
 
 class CycleOraclePacketError(ValueError):

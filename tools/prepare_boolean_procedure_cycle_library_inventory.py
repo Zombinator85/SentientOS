@@ -24,11 +24,12 @@ from tools.boolean_procedure_cycle_library import (
     build_cycle_library_candidate_inventory,
     write_cycle_library_candidate_inventory,
 )
+from tools.cognition_cycle_paths import cycle_root
 
 CUSTODIAN = "sentient-custodian"
 LIBRARY_GROUP = "sentient-cycle-library"
 SEALED_GROUP = "sentient-cycle-sealed"
-ROOT = Path("/var/lib/sentient-cycle")
+ROOT = cycle_root()
 PRIVATE = ROOT / "private"
 SOURCE_ARCHIVE = PRIVATE / "qualified-source-archive.json"
 SOURCE_DIRECTORY = ROOT / "source-archive"

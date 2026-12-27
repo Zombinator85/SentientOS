@@ -30,9 +30,10 @@ from tools.prepare_cognition_cycle_cohort import (
     prepare_cycle_seed_cohort,
     prepare_sequence_cycle_cohort,
 )
+from tools.cognition_cycle_paths import cycle_root
 
 
-ROOT = Path("/var/lib/sentient-cycle")
+ROOT = cycle_root()
 PRIVATE = ROOT / "private"
 CUSTODIAN = "sentient-custodian"
 SEALED_GROUP = "sentient-cycle-sealed"
