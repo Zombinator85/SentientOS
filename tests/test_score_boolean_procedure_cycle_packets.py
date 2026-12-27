@@ -38,8 +38,20 @@ from tools.boolean_procedure_cycle_strategy_policy import (
     create_cycle_strategy_policy_attestation,
     verify_cycle_strategy_policy_attestation,
 )
-from tools.search_boolean_procedure_cycle_candidates import DEFAULT_STRATEGY_ORDER
-from tools.search_boolean_procedure_cycle_candidates import CycleSearchEventCapture
+from tools.boolean_procedure_cycle_treatment_binding import (
+    build_cycle_treatment_binding,
+    create_cycle_treatment_attestation,
+    verify_cycle_treatment_attestation,
+)
+from tools.boolean_procedure_cycle_treatment_runner import (
+    current_treatment_search_implementation_digest,
+)
+from tools.search_boolean_procedure_cycle_candidates import (
+    DEFAULT_STRATEGY_ORDER,
+    CycleSearchEventCapture,
+    as_program_response,
+    propose_next_cycle_candidate,
+)
 
 
 pytestmark = pytest.mark.no_legacy_skip
@@ -276,6 +288,47 @@ def test_oracle_attests_roster_bound_no_history_policy(signed_cohort):
             seed_cohort=seed_cohort, key=key,
             public_key=public, key_id=KEY_ID,
             expected_source_archive_digest="sha256:" + "0" * 64)
+
+
+def test_oracle_attests_treatment_binding_only_for_frozen_roster_task(
+        signed_cohort):
+    cohort, key, public = signed_cohort
+    seed_cohort = {"fixture": "seed"}
+    condition = "no-library-no-history"
+    task = cohort["generations"][0]["tasks_by_condition"][condition][0]
+    binding = build_cycle_treatment_binding(
+        treatment_id="primitive",
+        task_digest=boolean_procedure_task_digest(task=task),
+        protocol_digest=PROTOCOL_DIGEST,
+        source_archive_digest=ARCHIVE_DIGEST,
+        search_implementation_digest=SCORER_DIGEST,
+        max_candidate_evaluations=100)
+    request = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_request:v1",
+        "action": "treatment_binding_attestation",
+        "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
+        "generation_index": 0, "arm_condition": condition,
+        "protocol_digest": PROTOCOL_DIGEST,
+        "scorer_software_digest": SCORER_DIGEST,
+        "signing_key_id": KEY_ID, "treatment_binding": binding}
+    packet = _process_request(request=request, cohort=cohort,
+        seed_cohort=seed_cohort, key=key, public_key=public, key_id=KEY_ID)
+    assert packet["action"] == "treatment_binding_attestation"
+    assert packet["treatment_binding"] == binding
+    assert packet["answer_values_revealed"] is False
+    assert verify_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, public_key=public,
+        attestation=packet["attestation"])
+
+    request["treatment_binding"] = {**binding,
+        "task_digest": "sha256:" + "0" * 64}
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_treatment_binding_invalid"):
+        _process_request(request=request, cohort=cohort,
+            seed_cohort=seed_cohort, key=key, public_key=public, key_id=KEY_ID)
 
 
 def test_oracle_rejects_no_history_policy_with_wrong_task_profile(signed_cohort):
@@ -1424,3 +1477,68 @@ def test_generation_close_rejects_missing_matched_arm_response(signed_cohort):
             public_key=key.public_key().public_bytes(
                 serialization.Encoding.Raw, serialization.PublicFormat.Raw),
             signer=key.sign)
+
+
+def test_oracle_scores_treatment_response_under_its_bound_frozen_task():
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "7" * 64)
+    arm = "no-library-no-history"
+    task = cohort["generations"][0]["tasks_by_condition"][arm][0]
+    task_digest = boolean_procedure_task_digest(task=task)
+    release = release_boolean_procedure_acquisition_examples(task=task)
+    protocol_digest = "sha256:" + "8" * 64
+    scorer_digest = "sha256:" + "9" * 64
+    key_id = "cycle-oracle-treatment-test"
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    binding = build_cycle_treatment_binding(
+        treatment_id="primitive", task_digest=task_digest,
+        protocol_digest=protocol_digest,
+        source_archive_digest="sha256:" + "a" * 64,
+        search_implementation_digest=(
+            current_treatment_search_implementation_digest()),
+        max_candidate_evaluations=500)
+    binding_attestation = create_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=scorer_digest,
+        signing_key_id=key_id, signer=private_key.sign)
+    search = propose_next_cycle_candidate(acquisition_release=release,
+        max_candidate_evaluations=500)
+    response = as_program_response(search_result=search)
+    runner_packet = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_treatment_output:v1",
+        "action": "propose", "treatment_id": "primitive",
+        "task_digest": task_digest, "state_digest": "sha256:" + "b" * 64,
+        "status": "qualification_pending", "search_status": search["status"],
+        "program_response": response,
+        "proposal_digest": search["search_digest"],
+        "candidate_program_digest": search["candidate_program_digest"],
+        "candidate_evaluations": search["candidate_evaluations"],
+        "candidate_example_evaluations": search[
+            "candidate_example_evaluations"], "authority": False,
+    }
+    packet = cycle_packets.score_treatment_qualification_packet(
+        cohort=cohort, generation_index=0, arm_condition=arm,
+        task_digest=task_digest, treatment_binding=binding,
+        treatment_binding_attestation=binding_attestation,
+        runner_packet=runner_packet, protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        public_key=public_key, signer=private_key.sign)
+    assert packet["action"] == "treatment_qualification_feedback"
+    assert packet["treatment_binding_digest"] == binding["binding_digest"]
+    assert packet["score"]["heldout_evaluated"] is False
+    assert packet["score"]["heldout_answers_accessed"] is False
+    assert packet["answer_values_revealed"] is False
+
+    altered_packet = {**runner_packet, "candidate_program_digest":
+        "sha256:" + "c" * 64}
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_treatment_candidate_digest_invalid"):
+        cycle_packets.score_treatment_qualification_packet(
+            cohort=cohort, generation_index=0, arm_condition=arm,
+            task_digest=task_digest, treatment_binding=binding,
+            treatment_binding_attestation=binding_attestation,
+            runner_packet=altered_packet, protocol_digest=protocol_digest,
+            scorer_software_digest=scorer_digest, signing_key_id=key_id,
+            public_key=public_key, signer=private_key.sign)

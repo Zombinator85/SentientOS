@@ -67,13 +67,11 @@ pools are used for scalar non-text slots; unsupported structures fail closed.
 Results remain unqualified and record candidate and candidate-example
 evaluations.
 
-The interchange was exercised against the pinned `stitch_core` 0.1.29 Linux
-wheel in a temporary WSL target. Stitch parsed three synthetically generated,
-target-validated archive procedures, found one two-argument abstraction, and
-rewrote all three. The returned definitions expanded back to each exact
-archived program, with all results still marked unqualified. This checks
-archive binding, Stitch parsing, and expansion on fixture procedures; it does
-not measure acquisition benefit or transfer.
+The interchange was first exercised against the pinned `stitch_core` 0.1.29
+Linux wheel with three synthetic fixture procedures. Stitch found one
+two-argument abstraction, and all three rewrites expanded back to their exact
+source programs. That fixture check did not measure acquisition benefit or
+transfer.
 
 The local tests establish that the serializer preserves supported JSON
 program values, the runner contract accounts for Stitch outputs, and malformed
@@ -86,9 +84,9 @@ while charging discovery, translation, and qualification costs. Every target
 still needs ordinary independent qualification; no source qualification
 transfers to the candidate.
 
-The source-only output from the actual Stitch run was also passed through the
+The source-only output from that fixture run was also passed through the
 typed-template extractor: it produced one unqualified template from the
-synthetic source procedures. This validates extraction against an actual
+synthetic source procedures. This validated extraction against an actual
 Stitch definition, not target qualification or transfer.
 
 In a separate synthetic support-only smoke check, the extracted template
@@ -101,3 +99,21 @@ qualification result.
 The candidate search adapter is not yet wired into the three-generation
 lifecycle's fixed strategy policy. A versioned protocol and runner integration
 are still required before a confirmatory cycle can use this arm.
+
+## Read-only audit on the qualified source archive
+
+A later custodian-side, CPU-only audit used the existing 18-member qualified
+source archive and the checksum-verified `stitch_core` 0.1.29 Linux wheel.
+Stitch found one abstraction; all 18 rewritten programs expanded exactly to
+their archived source programs. The typed-template extractor produced two
+unqualified template candidates, with source-use counts of two and four and
+arity three for each. No task answers or held-out answers were accessed, and
+no target task was evaluated. The archive and generated source terms remain in
+private custody; only this aggregate summary is public.
+
+Stitch's reported source-term cost changed from 67,248 to 30,484 (ratio
+2.206). This is a representation cost from Stitch's summary, not a full
+computational or acquisition cost: it excludes archive preparation, template
+extraction, template validation, target search, scoring, and qualification.
+The extracted candidates still need fresh-task transfer and independent
+qualification before they can be treated as usable procedures.

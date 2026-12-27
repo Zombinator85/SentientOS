@@ -5,10 +5,16 @@ import os
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tools import cognition_cycle_lifecycle_supervisor as supervisor
 
 from tools.boolean_procedure_cycle_strategy_policy import (
     SOURCE_BOOTSTRAP_ARCHIVE_DIGEST,
+)
+from tools.boolean_procedure_cycle_treatment_binding import (
+    build_cycle_treatment_binding,
+    create_cycle_treatment_attestation,
 )
 from tools.prepare_cognition_cycle_cohort import (
     CYCLE_CONDITIONS,
@@ -31,6 +37,7 @@ from tools.cognition_cycle_lifecycle_supervisor import (
     strategy_revision_digests,
     _valid_runtime_request_name,
     _validate_runner_request_payload,
+    _validate_treatment_runner_request_payload,
     _validate_binary_runner_output_packet,
     CycleLifecycleRuntime,
     acquire_seed_roster,
@@ -567,6 +574,70 @@ def test_history_policy_batch_runtime_binds_every_task_attestation(monkeypatch):
             seed_close_result_name="cycle-score-seed-close.result.json")
 
 
+def test_runtime_verifies_treatment_attestation_packet(monkeypatch):
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    treatment_binding = build_cycle_treatment_binding(
+        treatment_id="primitive", task_digest="sha256:" + "1" * 64,
+        protocol_digest="sha256:" + "c" * 64,
+        source_archive_digest="sha256:" + "d" * 64,
+        search_implementation_digest="sha256:" + "e" * 64,
+        max_candidate_evaluations=100)
+    attestation = create_cycle_treatment_attestation(
+        binding=treatment_binding, scorer_software_digest="sha256:" + "f" * 64,
+        signing_key_id="cycle-oracle-test", signer=key.sign)
+    semantic = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_oracle_packet:v1",
+        "action": "treatment_binding_attestation",
+        "cohort_digest": "sha256:" + "a" * 64,
+        "seed_cohort_digest": "sha256:" + "b" * 64,
+        "generation_index": 0,
+        "arm_condition": "no-library-no-history",
+        "protocol_digest": treatment_binding["protocol_digest"],
+        "scorer_software_digest": "sha256:" + "f" * 64,
+        "signing_key_id": "cycle-oracle-test",
+        "task_digest": treatment_binding["task_digest"],
+        "treatment_binding": treatment_binding,
+        "attestation": attestation,
+        "answer_values_revealed": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    packet = {**semantic, "packet_digest": _digest(semantic),
+        "oracle_public_key_hex": public.hex()}
+    monkeypatch.setattr(CycleLifecycleRuntime, "oracle_request",
+        lambda self, *, request_name, payload: (packet, None))
+    runtime = object.__new__(CycleLifecycleRuntime)
+    checked, measurement = runtime.attest_treatment_binding(
+        request_name="cycle-score-test-treatment.json",
+        treatment_binding=treatment_binding,
+        cohort_digest=semantic["cohort_digest"],
+        seed_cohort_digest=semantic["seed_cohort_digest"],
+        generation_index=0, arm_condition=semantic["arm_condition"],
+        protocol_digest=semantic["protocol_digest"],
+        scorer_software_digest=semantic["scorer_software_digest"],
+        signing_key_id=semantic["signing_key_id"], oracle_public_key=public)
+    assert checked["treatment_binding"] == treatment_binding
+    assert measurement is None
+
+    tampered = {**packet, "task_digest": "sha256:" + "2" * 64}
+    monkeypatch.setattr(CycleLifecycleRuntime, "oracle_request",
+        lambda self, *, request_name, payload: (tampered, None))
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_treatment_attestation_invalid"):
+        runtime.attest_treatment_binding(
+            request_name="cycle-score-test-treatment.json",
+            treatment_binding=treatment_binding,
+            cohort_digest=semantic["cohort_digest"],
+            seed_cohort_digest=semantic["seed_cohort_digest"],
+            generation_index=0, arm_condition=semantic["arm_condition"],
+            protocol_digest=semantic["protocol_digest"],
+            scorer_software_digest=semantic["scorer_software_digest"],
+            signing_key_id=semantic["signing_key_id"], oracle_public_key=public)
+
+
 def test_lifecycle_checkpoint_rejects_skipped_or_out_of_order_closes():
     checkpoint = new_lifecycle_checkpoint(
         protocol_digest="sha256:" + "a" * 64)
@@ -1087,8 +1158,176 @@ def test_runtime_request_names_are_role_specific_and_path_safe():
         request_name="runner-request.json")
     assert _valid_runtime_request_name(role="runner",
         request_name="task-0-attempt-0.json")
+    assert _valid_runtime_request_name(role="treatment-runner",
+        request_name="treatment-task.json")
     assert not _valid_runtime_request_name(role="runner",
         request_name="../task.json")
+
+
+@pytest.mark.parametrize(("treatment_id", "material_field"), [
+    ("primitive", None),
+    ("retained_procedure", "library_inventory"),
+    ("stitch_abstraction", "stitch_template"),
+])
+def test_treatment_runner_boundary_accepts_only_bound_packet_shape(
+        treatment_id, material_field):
+    payload = {"schema_version":
+            "sentientos.boolean_procedure_cycle_treatment_request:v1",
+        "action": "propose", "treatment_id": treatment_id,
+        "protocol_digest": "sha256:" + "a" * 64,
+        "scorer_software_digest": "sha256:" + "b" * 64,
+        "signing_key_id": "cycle-oracle-test",
+        "acquisition_release_digest": "sha256:" + "c" * 64,
+        "treatment_binding": {}, "treatment_attestation": {},
+        "oracle_public_key_hex": "d" * 64,
+        "acquisition_release": {}, "max_candidate_evaluations": 100}
+    if material_field is not None:
+        payload[material_field] = {}
+    _validate_treatment_runner_request_payload(treatment_id=treatment_id,
+        payload=payload)
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_treatment_runner_request_fields_invalid"):
+        _validate_treatment_runner_request_payload(
+            treatment_id=treatment_id,
+            payload={**payload, "unexpected": "answer-material"})
+
+
+def test_runtime_launches_treatment_request_and_binds_response_digest(
+        tmp_path, monkeypatch):
+    import tools.cognition_cycle_runner_process as process_adapter
+
+    payload = {"schema_version":
+            "sentientos.boolean_procedure_cycle_treatment_request:v1",
+        "action": "propose", "treatment_id": "primitive",
+        "protocol_digest": "sha256:" + "a" * 64,
+        "scorer_software_digest": "sha256:" + "b" * 64,
+        "signing_key_id": "cycle-oracle-test",
+        "acquisition_release_digest": "sha256:" + "c" * 64,
+        "treatment_binding": {}, "treatment_attestation": {},
+        "oracle_public_key_hex": "d" * 64,
+        "acquisition_release": {}, "max_candidate_evaluations": 100}
+    response_name = "treat-p0.response.json"
+    packet = {"schema_version":
+            "sentientos.boolean_procedure_cycle_treatment_output:v1",
+        "action": "propose", "treatment_id": "primitive",
+        "task_digest": "sha256:" + "e" * 64,
+        "state_digest": "sha256:" + "f" * 64,
+        "status": "qualification_pending", "search_status": "search_exhausted",
+        "program_response": {},
+        "proposal_digest": "sha256:" + "1" * 64,
+        "candidate_program_digest": None, "candidate_evaluations": 0,
+        "candidate_example_evaluations": 0, "authority": False}
+    digest = _digest(packet)
+    response = {"response_name": response_name,
+        "response_digest": digest, "status": "qualification_pending"}
+    from tools.cognition_cycle_runner_process import CycleProcessMeasurement
+    measurement = CycleProcessMeasurement(role="treatment-runner",
+        identity="sc-runner-treat-primitive", termination_status="completed",
+        return_code=0, wall_clock_ns=10, cpu_time_ns=8,
+        peak_memory_bytes=1000, stdout_digest="sha256:" + "2" * 64,
+        stderr_digest="sha256:" + "3" * 64, response=response)
+    monkeypatch.setattr(process_adapter, "run_cycle_request",
+        lambda **kwargs: measurement)
+    monkeypatch.setattr(CycleLifecycleRuntime, "_publish_request",
+        lambda *args, **kwargs: "sha256:" + "4" * 64)
+    monkeypatch.setattr(CycleLifecycleRuntime, "_process_cost_record",
+        lambda *args, **kwargs: None)
+    monkeypatch.setattr(CycleLifecycleRuntime, "_read_existing_json",
+        lambda *args, **kwargs: None)
+    monkeypatch.setattr(CycleLifecycleRuntime, "_raise_for_prior_process_failure",
+        lambda *args, **kwargs: None)
+    monkeypatch.setattr(CycleLifecycleRuntime, "_complete_child_process",
+        lambda self, **kwargs: kwargs["measurement"].response)
+    monkeypatch.setattr(CycleLifecycleRuntime, "_read_json",
+        lambda *args, **kwargs: packet)
+    monkeypatch.setattr(CycleLifecycleRuntime, "_save_process_cost_record",
+        lambda *args, **kwargs: {"wall_clock_ns": 10})
+    monkeypatch.setattr(CycleLifecycleRuntime,
+        "_record_observed_process_cost_receipt", lambda *args: None)
+
+    runtime = object.__new__(CycleLifecycleRuntime)
+    runtime._treatment_slugs = {"primitive": "treat-primitive"}
+    runtime._uid = {"sentient-custodian": 11, "primitive": 12}
+    runtime._gid = {"sc-in-treat-primitive": 21,
+        "sc-out-treat-primitive": 22}
+    runtime.repository_root = tmp_path
+    actual, cost = runtime.treatment_runner_request(
+        treatment_id="primitive", request_name="treat-p0.json",
+        payload=payload)
+    assert actual == packet
+    assert cost["wall_clock_ns"] == 10
+
+
+def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch):
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    protocol_digest = "sha256:" + "a" * 64
+    scorer_digest = "sha256:" + "b" * 64
+    key_id = "cycle-oracle-test"
+    task_digest = "sha256:" + "c" * 64
+    release_semantic = {
+        "schema_version": "sentientos.boolean_procedure_acquisition_examples:v1",
+        "task_digest": task_digest,
+        "examples": [{"probe_id": "p1", "input": ["a"],
+            "expected_output": True}],
+        "qualification_answers_released": False,
+        "heldout_answers_released": False, "authority": False}
+    release = {**release_semantic,
+        "release_digest": _digest(release_semantic)}
+    binding = build_cycle_treatment_binding(
+        treatment_id="primitive", task_digest=task_digest,
+        protocol_digest=protocol_digest,
+        source_archive_digest="sha256:" + "d" * 64,
+        search_implementation_digest="sha256:" + "e" * 64,
+        max_candidate_evaluations=100)
+    binding_attestation = create_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=scorer_digest,
+        signing_key_id=key_id, signer=key.sign)
+    candidate = {"schema_version":
+            "sentientos.boolean_procedure_cycle_program_response:v1",
+        "task_digest": task_digest, "status": "candidate",
+        "candidate_program": []}
+    proposal = {"action": "propose", "treatment_id": "primitive",
+        "task_digest": task_digest, "status": "qualification_pending",
+        "search_status": "candidate_found", "program_response": candidate}
+    feedback = {"action": "qualification_feedback",
+        "treatment_id": "primitive", "task_digest": task_digest,
+        "status": "qualified"}
+    score_packet = {"score": {"candidate_qualified": True},
+        "attestation": {"signature": "synthetic"}}
+    requests = []
+
+    def runner_request(self, *, treatment_id, request_name, payload):
+        requests.append((treatment_id, request_name, payload))
+        return ((proposal if payload["action"] == "propose" else feedback),
+            {"wall_clock_ns": 1, "cpu_time_ns": 1,
+                "peak_memory_bytes": 100})
+
+    def score_request(self, **kwargs):
+        assert kwargs["response_name"] == "treat-p0.response.json"
+        assert kwargs["seed_cohort_digest"] == "sha256:" + "f" * 64
+        return score_packet, {"wall_clock_ns": 2, "cpu_time_ns": 2,
+            "peak_memory_bytes": 200}
+
+    monkeypatch.setattr(CycleLifecycleRuntime, "treatment_runner_request",
+        runner_request)
+    monkeypatch.setattr(CycleLifecycleRuntime, "score_treatment_proposal",
+        score_request)
+    runtime = object.__new__(CycleLifecycleRuntime)
+    runtime._treatment_slugs = {"primitive": "treat-primitive"}
+    result, costs = runtime.acquire_treatment_task(
+        request_prefix="treat", cohort_digest="sha256:" + "1" * 64,
+        seed_cohort_digest="sha256:" + "f" * 64, generation_index=0,
+        arm_condition="no-library-no-history", treatment_binding=binding,
+        treatment_binding_attestation=binding_attestation,
+        acquisition_release=release, protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        oracle_public_key=public)
+    assert result["status"] == "qualified"
+    assert [item[2]["action"] for item in requests] == [
+        "propose", "qualification_feedback"]
+    assert len(costs) == 3
 
 
 def test_runner_boundary_accepts_only_fixed_answer_free_request_shapes():

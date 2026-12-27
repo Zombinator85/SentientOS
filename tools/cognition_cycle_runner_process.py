@@ -37,6 +37,11 @@ _ARM_SLUGS = {
     "cumulative-relevant": "baseline-cumulative",
     "irrelevant-history": "baseline-irrelevant",
 }
+_TREATMENT_SLUGS = {
+    "primitive": "treat-primitive",
+    "retained_procedure": "lib-treat-retained",
+    "stitch_abstraction": "treat-stitch",
+}
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.json\Z")
 _ORACLE_REQUEST_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
 _ORACLE_RESULT_NAME = re.compile(
@@ -46,7 +51,7 @@ _SOURCE_SEED_CLOSE_RESULT_NAME = "source-seed-close.result.json"
 _MAX_OUTPUT_BYTES = 65_536
 _MAX_TIMEOUT_SECONDS = 900
 _SAFE_FAILURE_CODE = re.compile(
-    r"(?:cycle_oracle|cycle_custodian|binary_runner|baseline|"
+    r"(?:cycle_oracle|cycle_custodian|cycle_treatment|binary_runner|baseline|"
     r"binary_history_freeze|binary_history_overlap)_[a-z0-9_]+"
     r"(?::sha256:[0-9a-f]{64})?\Z")
 
@@ -134,6 +139,11 @@ def _request_command(*, role: str, arm_condition: str | None,
             if arm_condition in {"no-history", "static-relevant",
                 "cumulative-relevant", "irrelevant-history"}
             else "tools.run_boolean_procedure_cycle_acquisition")
+    elif role == "treatment-runner":
+        if arm_condition not in _TREATMENT_SLUGS:
+            raise CycleRunnerProcessError("cycle_process_arm_invalid")
+        identity = "sc-runner-" + _TREATMENT_SLUGS[arm_condition]
+        module = "tools.run_boolean_procedure_cycle_treatment_runner"
     elif role == "oracle":
         if arm_condition is not None:
             raise CycleRunnerProcessError("cycle_process_arm_invalid")
@@ -209,7 +219,7 @@ def _parse_response(*, role: str, output: bytes) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         raise CycleRunnerProcessError("cycle_process_response_invalid")
     expected = ({"response_name", "response_digest", "status"}
-        if role == "runner" else
+        if role in {"runner", "treatment-runner"} else
         {"result_name", "packet_digest", "authority"}
         if role == "oracle" else
         {"signing_key_id", "oracle_public_key_hex", "authority"}
@@ -217,13 +227,14 @@ def _parse_response(*, role: str, output: bytes) -> dict[str, Any]:
         {"action", "result_summary", "result_digest", "authority"})
     if set(value) != expected:
         raise CycleRunnerProcessError("cycle_process_response_invalid")
-    if role == "runner":
+    if role in {"runner", "treatment-runner"}:
         if (not isinstance(value.get("response_name"), str)
                 or not _NAME.fullmatch(value["response_name"])
                 or not isinstance(value.get("response_digest"), str)
                 or not re.fullmatch(r"sha256:[0-9a-f]{64}",
                     value["response_digest"])
                 or value.get("status") not in {"proposal_pending", "qualified",
+                    "qualification_pending",
                     "search_exhausted", "search_budget_exceeded",
                     "rejected_and_excluded", "feedback_pending", "candidate",
                     "abstained"}):

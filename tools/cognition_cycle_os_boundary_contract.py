@@ -12,6 +12,16 @@ BASELINE_ARMS = {
     "irrelevant-history": "baseline-irrelevant",
 }
 
+# The Stitch transfer comparison uses separate identities and learner state
+# from both the original cycle and the four-arm baseline. The retained arm is
+# the only one that can read the qualified procedure archive; the Stitch arm
+# receives its exact template packet through its own request inbox.
+TREATMENT_ARMS = {
+    "primitive": "treat-primitive",
+    "retained_procedure": "lib-treat-retained",
+    "stitch_abstraction": "treat-stitch",
+}
+
 
 def valid_custodian_response_group_membership(groups: set[str]) -> bool:
     """Allow custodian reads from the source archive response channel only."""

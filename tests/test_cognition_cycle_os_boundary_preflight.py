@@ -1,6 +1,7 @@
 from tools.cognition_cycle_os_boundary_contract import (
     BASELINE_ARMS,
     SOURCE_RESPONSE_GROUP,
+    TREATMENT_ARMS,
     valid_custodian_response_group_membership,
 )
 
@@ -25,3 +26,15 @@ def test_four_arm_baseline_uses_distinct_isolated_runner_slugs() -> None:
         "nolib-cum", "lib-cum", "exposure"})
     assert all(slug.startswith("baseline-")
         for slug in BASELINE_ARMS.values())
+
+
+def test_stitch_treatments_use_distinct_runner_identities_and_library_scope():
+    assert set(TREATMENT_ARMS) == {
+        "primitive", "retained_procedure", "stitch_abstraction"}
+    assert len(set(TREATMENT_ARMS.values())) == 3
+    assert not set(TREATMENT_ARMS.values()).intersection({
+        "nolib-none", "lib-none", "nolib-static", "lib-static",
+        "nolib-cum", "lib-cum", "exposure", *BASELINE_ARMS.values()})
+    assert (TREATMENT_ARMS["retained_procedure"].startswith("lib-")
+        and not TREATMENT_ARMS["primitive"].startswith("lib-")
+        and not TREATMENT_ARMS["stitch_abstraction"].startswith("lib-"))

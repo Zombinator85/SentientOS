@@ -47,6 +47,15 @@ from tools.boolean_procedure_cycle_strategy_policy import (
     verify_cycle_strategy_policy,
     verify_cycle_strategy_policy_attestation,
 )
+from tools.boolean_procedure_cycle_treatment_binding import (
+    create_cycle_treatment_attestation,
+    verify_cycle_treatment_binding,
+    verify_cycle_treatment_attestation,
+)
+from tools.boolean_procedure_cycle_treatment_runner import (
+    TREATMENT_ARM_CONDITION,
+    current_treatment_search_implementation_digest,
+)
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
     verify_cycle_search_event_payload,
@@ -111,8 +120,15 @@ _ARM_SLUGS = {
     "cumulative-relevant": "baseline-cumulative",
     "irrelevant-history": "baseline-irrelevant",
 }
+_TREATMENT_SLUGS = {
+    "primitive": "treat-primitive",
+    "retained_procedure": "lib-treat-retained",
+    "stitch_abstraction": "treat-stitch",
+}
 _SCORER_FILES = (
     "tools/boolean_procedure_cycle_strategy_policy.py",
+    "tools/boolean_procedure_cycle_treatment_binding.py",
+    "tools/boolean_procedure_cycle_treatment_runner.py",
     "tools/score_boolean_procedure_cycle_packets.py",
     "tools/score_boolean_procedure_cycle_independent.py",
     "work/binary_policy_history_baseline_scorer.py",
@@ -122,6 +138,8 @@ _IMPLEMENTATION_FILES = tuple(dict.fromkeys((*_SCORER_FILES,
     "tools/prepare_cognition_cycle_frozen_cohorts.py",
     "tools/prepare_boolean_procedure_cycle_seed_archive.py",
     "tools/run_boolean_procedure_cycle_acquisition.py",
+    "tools/run_boolean_procedure_cycle_treatment_runner.py",
+    "tools/boolean_procedure_cycle_treatment_lifecycle.py",
     "tools/run_binary_policy_history_acquisition.py",
     "tools/binary_policy_history_lifecycle.py",
     "tools/audit_binary_policy_history_roster_overlap.py",
@@ -473,6 +491,110 @@ def score_qualification_packet(*, cohort: Mapping[str, Any],
         "signing_key_id": signing_key_id,
         "score": score,
         "attestation": attestation,
+        "answer_values_revealed": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    return {**semantic, "packet_digest": _digest(semantic)}
+
+
+def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
+        generation_index: int, arm_condition: str, task_digest: str,
+        treatment_binding: Mapping[str, Any],
+        treatment_binding_attestation: Mapping[str, Any],
+        runner_packet: Mapping[str, Any], protocol_digest: str,
+        scorer_software_digest: str, signing_key_id: str,
+        public_key: bytes, signer: Any) -> dict[str, Any]:
+    """Independently qualify one treatment response against its frozen task."""
+    if arm_condition not in CYCLE_CONDITIONS:
+        raise CycleOraclePacketError("cycle_oracle_treatment_scope_invalid")
+    try:
+        binding = verify_cycle_treatment_binding(binding=treatment_binding)
+    except (TypeError, ValueError) as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_treatment_binding_invalid") from exc
+    treatment_id = binding["treatment_id"]
+    if (TREATMENT_ARM_CONDITION.get(treatment_id) != arm_condition
+            or binding["task_digest"] != task_digest
+            or binding["protocol_digest"] != protocol_digest
+            or binding["search_implementation_digest"]
+                != current_treatment_search_implementation_digest()
+            or not verify_cycle_treatment_attestation(
+                binding=binding, scorer_software_digest=scorer_software_digest,
+                signing_key_id=signing_key_id, public_key=public_key,
+                attestation=treatment_binding_attestation)):
+        raise CycleOraclePacketError(
+            "cycle_oracle_treatment_binding_scope_invalid")
+    task = _find_task(cohort=cohort, generation_index=generation_index,
+        arm_condition=arm_condition, task_digest=task_digest)
+    if (not isinstance(runner_packet, Mapping)
+            or set(runner_packet) != {"schema_version", "action", "treatment_id",
+                "task_digest", "state_digest", "status", "search_status",
+                "program_response",
+                "proposal_digest", "candidate_program_digest",
+                "candidate_evaluations", "candidate_example_evaluations",
+                "authority"}
+            or runner_packet.get("schema_version")
+                != "sentientos.boolean_procedure_cycle_treatment_output:v1"
+            or runner_packet.get("action") != "propose"
+            or runner_packet.get("treatment_id") != treatment_id
+            or runner_packet.get("task_digest") != task_digest
+            or runner_packet.get("status") != "qualification_pending"
+            or runner_packet.get("search_status") not in {
+                "candidate_found", "search_exhausted"}
+            or not _valid_digest(runner_packet.get("state_digest"))
+            or not _valid_digest(runner_packet.get("proposal_digest"))
+            or type(runner_packet.get("candidate_evaluations")) is not int
+            or runner_packet["candidate_evaluations"] < 0
+            or runner_packet["candidate_evaluations"]
+                > binding["max_candidate_evaluations"]
+            or type(runner_packet.get("candidate_example_evaluations")) is not int
+            or runner_packet["candidate_example_evaluations"] < 0
+            or runner_packet.get("authority") is not False):
+        raise CycleOraclePacketError(
+            "cycle_oracle_treatment_runner_packet_invalid")
+    response = runner_packet.get("program_response")
+    if (not isinstance(response, Mapping)
+            or set(response) != {"schema_version", "task_digest", "status",
+                "candidate_program"}
+            or response.get("schema_version") != PROGRAM_RESPONSE_SCHEMA
+            or response.get("task_digest") != task_digest
+            or response.get("status") not in {"candidate", "abstained"}
+            or (response.get("status") == "candidate"
+                and not isinstance(response.get("candidate_program"), list))
+            or (response.get("status") == "abstained"
+                and response.get("candidate_program") is not None)):
+        raise CycleOraclePacketError(
+            "cycle_oracle_treatment_program_response_invalid")
+    candidate_digest = (_digest(response["candidate_program"])
+        if response["status"] == "candidate" else None)
+    if runner_packet.get("candidate_program_digest") != candidate_digest:
+        raise CycleOraclePacketError(
+            "cycle_oracle_treatment_candidate_digest_invalid")
+    if ((runner_packet["search_status"] == "candidate_found"
+            and response["status"] != "candidate")
+            or (runner_packet["search_status"] == "search_exhausted"
+                and response["status"] != "abstained")):
+        raise CycleOraclePacketError(
+            "cycle_oracle_treatment_search_status_invalid")
+    score = score_boolean_procedure_cycle_qualification(task=task,
+        response=response)
+    attestation = create_boolean_procedure_score_attestation(
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_software_digest,
+        signing_key_id=signing_key_id, score=score, signer=signer)
+    semantic = {
+        "schema_version": PACKET_SCHEMA,
+        "action": "treatment_qualification_feedback",
+        "cohort_digest": _digest(cohort),
+        "generation_index": generation_index,
+        "arm_condition": arm_condition,
+        "treatment_id": treatment_id,
+        "task_digest": task_digest,
+        "treatment_binding_digest": binding["binding_digest"],
+        "runner_state_digest": runner_packet["state_digest"],
+        "proposal_digest": runner_packet["proposal_digest"],
+        "score": score, "attestation": attestation,
         "answer_values_revealed": False,
         "heldout_answers_accessed": False,
         "authority": False,
@@ -3551,6 +3673,20 @@ def _response_path(*, arm_condition: str, response_name: str) -> Path:
     return RESPONSES / _ARM_SLUGS[arm_condition] / response_name
 
 
+def _read_treatment_runner_response(*, treatment_id: str,
+        response_name: str) -> dict[str, Any]:
+    slug = _TREATMENT_SLUGS.get(treatment_id)
+    if (slug is None or not isinstance(response_name, str)
+            or _RESPONSE_NAME.fullmatch(response_name) is None):
+        raise CycleOraclePacketError(
+            "cycle_oracle_treatment_response_name_invalid")
+    path = RESPONSES / slug / response_name
+    _check_directory(path=path.parent, owner=f"sc-runner-{slug}",
+        group=f"sc-out-{slug}", mode=0o2770)
+    return _read_json(path=path, owner=f"sc-runner-{slug}",
+        group=f"sc-out-{slug}", mode=0o640)
+
+
 def _read_runner_response(*, arm_condition: str,
         response_name: str) -> dict[str, Any]:
     path = _response_path(arm_condition=arm_condition,
@@ -3807,6 +3943,82 @@ def _process_request(*, request: Mapping[str, Any],
             scorer_software_digest=request["scorer_software_digest"],
             signing_key_id=key_id, public_key=public_key, signer=key.sign)
         return {**packet, "oracle_public_key_hex": public_key.hex()}
+    if request.get("action") == "treatment_qualification":
+        expected = common | {"generation_index", "arm_condition", "task_digest",
+            "response_name", "treatment_binding",
+            "treatment_binding_attestation"}
+        if (set(request) != expected
+                or type(request.get("generation_index")) is not int
+                or request.get("arm_condition") not in CYCLE_CONDITIONS):
+            raise CycleOraclePacketError("cycle_oracle_request_fields_invalid")
+        try:
+            binding = verify_cycle_treatment_binding(
+                binding=request["treatment_binding"])
+        except (TypeError, ValueError) as exc:
+            raise CycleOraclePacketError(
+                "cycle_oracle_treatment_binding_invalid") from exc
+        if (binding["protocol_digest"] != request["protocol_digest"]
+                or binding["task_digest"] != request["task_digest"]):
+            raise CycleOraclePacketError(
+                "cycle_oracle_treatment_binding_scope_invalid")
+        runner_packet = _read_treatment_runner_response(
+            treatment_id=binding["treatment_id"],
+            response_name=request["response_name"])
+        packet = score_treatment_qualification_packet(
+            cohort=cohort, generation_index=request["generation_index"],
+            arm_condition=request["arm_condition"],
+            task_digest=request["task_digest"],
+            treatment_binding=binding,
+            treatment_binding_attestation=request[
+                "treatment_binding_attestation"],
+            runner_packet=runner_packet,
+            protocol_digest=request["protocol_digest"],
+            scorer_software_digest=request["scorer_software_digest"],
+            signing_key_id=key_id, public_key=public_key, signer=key.sign)
+        return {**packet, "oracle_public_key_hex": public_key.hex()}
+    if request.get("action") == "treatment_binding_attestation":
+        expected = common | {"generation_index", "arm_condition",
+            "treatment_binding"}
+        if (set(request) != expected
+                or type(request.get("generation_index")) is not int
+                or request.get("arm_condition") not in CYCLE_CONDITIONS):
+            raise CycleOraclePacketError("cycle_oracle_request_fields_invalid")
+        try:
+            binding = verify_cycle_treatment_binding(
+                binding=request["treatment_binding"])
+        except ValueError as exc:
+            raise CycleOraclePacketError(
+                "cycle_oracle_treatment_binding_invalid") from exc
+        if binding["protocol_digest"] != request["protocol_digest"]:
+            raise CycleOraclePacketError(
+                "cycle_oracle_treatment_binding_scope_invalid")
+        task = _find_task(cohort=cohort,
+            generation_index=request["generation_index"],
+            arm_condition=request["arm_condition"],
+            task_digest=binding["task_digest"])
+        attestation = create_cycle_treatment_attestation(
+            binding=binding,
+            scorer_software_digest=request["scorer_software_digest"],
+            signing_key_id=key_id, signer=key.sign)
+        semantic = {
+            "schema_version": PACKET_SCHEMA,
+            "action": "treatment_binding_attestation",
+            "cohort_digest": request["cohort_digest"],
+            "seed_cohort_digest": request["seed_cohort_digest"],
+            "generation_index": request["generation_index"],
+            "arm_condition": request["arm_condition"],
+            "protocol_digest": request["protocol_digest"],
+            "scorer_software_digest": request["scorer_software_digest"],
+            "signing_key_id": key_id,
+            "task_digest": boolean_procedure_task_digest(task=task),
+            "treatment_binding": binding,
+            "attestation": attestation,
+            "answer_values_revealed": False,
+            "heldout_answers_accessed": False,
+            "authority": False,
+        }
+        return {**semantic, "packet_digest": _digest(semantic),
+            "oracle_public_key_hex": public_key.hex()}
     if request.get("action") == "policy_attestation":
         expected = common | {"generation_index", "strategy_policy"}
         if set(request) != expected:

@@ -29,7 +29,10 @@ from tools.stitch_program_candidate_search import (
     extract_stitch_program_templates,
     propose_stitch_program_template_candidate,
 )
-from tools.search_boolean_procedure_cycle_candidates import ACQUISITION_SCHEMA
+from tools.search_boolean_procedure_cycle_candidates import (
+    ACQUISITION_SCHEMA,
+    as_program_response,
+)
 
 
 pytestmark = pytest.mark.no_legacy_skip
@@ -174,6 +177,29 @@ def test_stitch_abstraction_expansion_restores_source_program():
     assert expanded == program
 
 
+def test_stitch_abstraction_expansion_supports_overapplied_function_results():
+    program = [{"op": "fixture_operation", "value": "x"}]
+    source = encode_stitch_program(program=program)
+    constructor = "sentientos_json_array_cons"
+    rewritten = source.replace("(" + constructor + " ",
+        "(fn_1 " + constructor + " ", 1)
+    abstractions = [
+        {"name": "fn_0", "arity": 1, "body": "#0"},
+        {"name": "fn_1", "arity": 1, "body": "(fn_0 #0)"},
+    ]
+
+    expanded = expand_stitch_program(expression=rewritten,
+        abstractions=abstractions)
+
+    assert expanded == program
+
+    malformed = rewritten[:-1] + " " + _scalar("extra") + ")"
+    with pytest.raises(StitchInterchangeError,
+            match="stitch_program_constructor_invalid"):
+        expand_stitch_program(expression=malformed,
+            abstractions=abstractions)
+
+
 def test_stitch_hierarchical_abstractions_expand_in_dependency_order():
     program = [{"op": "fixture_operation", "value": "x"}]
     value = _scalar("x")
@@ -285,6 +311,13 @@ def test_extracted_stitch_template_builds_input_only_unqualified_candidate():
     assert candidate["candidate_qualification_status"] == "unqualified"
     assert candidate["qualification_answers_accessed"] is False
     assert candidate["heldout_answers_accessed"] is False
+
+    response = as_program_response(search_result=candidate)
+
+    assert response["schema_version"] == (
+        "sentientos.boolean_procedure_cycle_program_response:v1")
+    assert response["task_digest"] == candidate["task_digest"]
+    assert response["candidate_program"] == candidate["candidate_program"]
 
 
 def test_extracted_stitch_template_preserves_context_around_nested_abstraction():
