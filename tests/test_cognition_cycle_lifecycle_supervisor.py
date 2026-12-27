@@ -906,6 +906,15 @@ def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
             "fixture_task_digest": f"g{generation}-t{task_index}"}
             for task_index in range(2)] for condition in CYCLE_CONDITIONS}}
         for generation in range(3)], "target_tasks_per_generation": 2}
+    depth_audit_digest = "sha256:" + "c" * 64
+    freeze = {"cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed),
+        "protocol_digest": plan["protocol_digest"],
+        "sequence_depth_audit": {"audit_digest": depth_audit_digest,
+            "cohort_digest": _digest(cohort),
+            "generation_depth_verified": True,
+            "answer_values_recorded": False,
+            "task_certificates": []}}
     monkeypatch.setattr(supervisor, "boolean_procedure_task_digest",
         lambda *, task: "sha256:" + supervisor.hashlib.sha256(
             task["fixture_task_digest"].encode()).hexdigest())
@@ -945,6 +954,9 @@ def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
         def load_private_roster(self, *, roster_kind):
             return {"seed": seed, "target": cohort}[roster_kind]
 
+        def load_private_freeze(self):
+            return freeze
+
         def load_checkpoint_process_cost_receipts(self, *, checkpoint):
             return []
 
@@ -980,6 +992,7 @@ def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
                     "cycle_task_count": 6, "seed_task_count": 12,
                     "target_tasks_per_generation": 2,
                     "target_family": "sequence-procedure-typed-v1",
+                    "sequence_depth_audit_digest": depth_audit_digest,
                     "source_close_digest": None,
                     "external_source_evidence_digest": evidence_digest,
                     "answer_values_recorded": False}

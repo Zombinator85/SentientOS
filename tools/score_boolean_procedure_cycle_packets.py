@@ -510,7 +510,9 @@ def close_generation_packet(*, cohort: Mapping[str, Any],
         runner_packets: Mapping[str, Mapping[str, Mapping[str, Any]]],
         policy_bindings: Mapping[str, Mapping[str, Mapping[str, Any]]],
         protocol_digest: str, scorer_software_digest: str,
-        signing_key_id: str, public_key: bytes, signer: Any) -> dict[str, Any]:
+        signing_key_id: str, public_key: bytes, signer: Any,
+        sequence_minimum_depth_certificates: Mapping[str,
+            Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """Close a complete matched generation and emit signed final scores.
 
     No final score packet is constructed until the scorer's batch close
@@ -577,7 +579,9 @@ def close_generation_packet(*, cohort: Mapping[str, Any],
                     arm_condition=condition, task_digest=task_digest))
 
     close = close_boolean_procedure_cycle_generation(cohort=cohort,
-        generation_index=generation_index, accepted_responses=accepted)
+        generation_index=generation_index, accepted_responses=accepted,
+        sequence_minimum_depth_certificates=(
+            sequence_minimum_depth_certificates))
     cohort_digest = _digest(cohort)
     final_packets: dict[str, dict[str, dict[str, Any]]] = {}
     for condition in CYCLE_CONDITIONS:
@@ -3731,7 +3735,9 @@ def _process_request(*, request: Mapping[str, Any],
         cohort: Mapping[str, Any], seed_cohort: Mapping[str, Any],
         key: Any, public_key: bytes,
         key_id: str,
-        expected_source_archive_digest: str | None = None
+        expected_source_archive_digest: str | None = None,
+        sequence_minimum_depth_certificates: Mapping[str,
+            Mapping[str, Any]] | None = None
         ) -> dict[str, Any]:
     common = {"schema_version", "action", "cohort_digest",
         "seed_cohort_digest",
@@ -4333,7 +4339,9 @@ def _process_request(*, request: Mapping[str, Any],
             policy_bindings=policy_bindings,
             protocol_digest=request["protocol_digest"],
             scorer_software_digest=request["scorer_software_digest"],
-            signing_key_id=key_id, public_key=public_key, signer=key.sign)
+            signing_key_id=key_id, public_key=public_key, signer=key.sign,
+            sequence_minimum_depth_certificates=(
+                sequence_minimum_depth_certificates))
     raise CycleOraclePacketError("cycle_oracle_action_invalid")
 
 
@@ -4485,7 +4493,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         packet = _process_request(request=request, cohort=cohort,
             seed_cohort=seed_cohort, key=key, public_key=public_key,
             key_id=key_id,
-            expected_source_archive_digest=expected_archive_digest)
+            expected_source_archive_digest=expected_archive_digest,
+            sequence_minimum_depth_certificates=(
+                {row["task_digest"]: row["certificate"]
+                    for row in freeze["sequence_depth_audit"][
+                        "task_certificates"]}
+                if freeze.get("sequence_depth_audit") is not None else None))
         output_path = SCORES / (args.request_name[:-5] + ".result.json")
         packet_digest = _atomic_publish(path=output_path, payload=packet)
         print(json.dumps({"result_name": output_path.name,

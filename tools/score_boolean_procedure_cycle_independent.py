@@ -1380,8 +1380,9 @@ def score_boolean_procedure_cycle_qualification(*, task: Mapping[str, Any],
 
 def close_boolean_procedure_cycle_generation(*, cohort: Mapping[str, Any],
         generation_index: int,
-        accepted_responses: Mapping[str, Mapping[str, Mapping[str, Any]]]
-        ) -> dict[str, Any]:
+        accepted_responses: Mapping[str, Mapping[str, Mapping[str, Any]]],
+        sequence_minimum_depth_certificates: Mapping[str,
+            Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """Close one complete matched generation after a qualification barrier.
 
     ``accepted_responses`` is keyed by condition and nonce-bound task digest.
@@ -1399,7 +1400,9 @@ def close_boolean_procedure_cycle_generation(*, cohort: Mapping[str, Any],
     if (type(generation_index) is not int or generation_index < 0
             or not isinstance(accepted_responses, Mapping)):
         raise BooleanProcedureScoreError("boolean_cycle_generation_close_input_invalid")
-    roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
+    roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort,
+        sequence_minimum_depth_certificates=(
+            sequence_minimum_depth_certificates))
     generations = cohort["generations"]
     if generation_index >= len(generations):
         raise BooleanProcedureScoreError("boolean_cycle_generation_index_invalid")

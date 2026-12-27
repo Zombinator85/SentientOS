@@ -121,7 +121,6 @@ def build_cycle_freeze_record(*, cohort: Mapping[str, Any],
                     or not _DIGEST.fullmatch(
                         external_source_evidence_digest)))):
         raise ValueError("cycle_freeze_input_invalid")
-    roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
     sequence_tasks = [task for generation in cohort["generations"]
         for task in generation["tasks_by_condition"][cohort["conditions"][0]]
         if task.get("input_type") == "sequence_text"]
@@ -142,6 +141,7 @@ def build_cycle_freeze_record(*, cohort: Mapping[str, Any],
                 for row in roster_audit["generation_rows"]):
             raise ValueError("cycle_sequence_depth_roster_incomplete")
     else:
+        roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
         sequence_depth_audit = None
     if external_source_evidence_digest is not None and not sequence_tasks:
         raise ValueError("cycle_external_source_requires_sequence_tasks")
@@ -286,7 +286,9 @@ def _verify_external_source_archive(*, expected_evidence_digest: str,
 
 
 def _audit_confirmatory_nonoverlap(*, source_seed_cohort: Mapping[str, Any] | None,
-        seed_cohort: Mapping[str, Any], cohort: Mapping[str, Any]) -> dict[str, int]:
+        seed_cohort: Mapping[str, Any], cohort: Mapping[str, Any],
+        sequence_minimum_depth_certificates: Mapping[str, Mapping[str, Any]]
+        | None = None) -> dict[str, int]:
     """Reject reused tasks, contexts, or input strings across experiment stages."""
     from tools.prepare_cognition_cycle_cohort import (
         audit_boolean_procedure_cycle_roster,
@@ -295,7 +297,9 @@ def _audit_confirmatory_nonoverlap(*, source_seed_cohort: Mapping[str, Any] | No
     if source_seed_cohort is not None:
         audit_cycle_seed_cohort(cohort=source_seed_cohort)
     audit_cycle_seed_cohort(cohort=seed_cohort)
-    audit_boolean_procedure_cycle_roster(cohort=cohort)
+    audit_boolean_procedure_cycle_roster(cohort=cohort,
+        sequence_minimum_depth_certificates=(
+            sequence_minimum_depth_certificates))
 
     def collect(seed: Mapping[str, Any] | None = None,
             cycle: Mapping[str, Any] | None = None):
@@ -441,7 +445,12 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
             else None))
     separation = _audit_confirmatory_nonoverlap(
         source_seed_cohort=source_seed_cohort, seed_cohort=seed_cohort,
-        cohort=cohort)
+        cohort=cohort,
+        sequence_minimum_depth_certificates=(
+            {item["task_digest"]:
+                item["independent_minimum_depth_certificate"]
+                for item in sequence_audit["task_prefreeze_audits"]}
+            if sequence_audit is not None else None))
     freeze = build_cycle_freeze_record(cohort=cohort,
         seed_cohort=seed_cohort, protocol_digest=protocol_digest,
         signing_key_id=signing_key_id,
