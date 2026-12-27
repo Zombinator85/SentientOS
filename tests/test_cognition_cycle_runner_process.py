@@ -159,6 +159,9 @@ def test_failure_code_extraction_never_returns_freeform_child_output():
     assert _safe_failure_code(stderr=b"baseline_feedback_request_invalid\n") == (
         "baseline_feedback_request_invalid")
     assert _safe_failure_code(stderr=(
+        b"binary_history_freeze_private_directory_invalid\n")) == (
+            "binary_history_freeze_private_directory_invalid")
+    assert _safe_failure_code(stderr=(
         b"Traceback (most recent call last):\n"
         b"ValueError: hidden input value 101\n")) is None
     assert _safe_failure_code(stderr=(
