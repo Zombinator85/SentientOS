@@ -417,19 +417,48 @@ def test_extracted_stitch_template_builds_input_only_unqualified_candidate():
     assert candidate["qualification_answers_accessed"] is False
     assert candidate["heldout_answers_accessed"] is False
 
+    budget_semantic = {
+        "schema_version": ACQUISITION_SCHEMA,
+        "task_digest": "sha256:" + "b" * 64,
+        "examples": [
+            {"probe_id": "support-1", "input": "a_wrong",
+                "expected_output": False},
+            {"probe_id": "support-2", "input": "z_hit",
+                "expected_output": True},
+            {"probe_id": "support-3", "input": "b_other",
+                "expected_output": False},
+        ],
+        "qualification_answers_released": False,
+        "heldout_answers_released": False,
+        "authority": False,
+    }
+    budget_release = {**budget_semantic,
+        "release_digest": _digest(budget_semantic)}
+
     budgeted = propose_stitch_program_template_candidate(
-        template=template, acquisition_release=_target_release(),
-        max_candidate_evaluations=1)
+        template=template, acquisition_release=budget_release,
+        max_candidate_evaluations=2)
 
     assert budgeted["status"] == "search_budget_exceeded"
     assert budgeted["candidate_program"] is None
-    assert budgeted["candidate_evaluations"] == 0
-    assert budgeted["candidate_programs_enumerated"] == 0
+    assert budgeted["candidate_evaluations"] == 2
+    assert budgeted["candidate_example_evaluations"] == 6
+    assert budgeted["candidate_programs_enumerated"] == 2
     assert budgeted["qualification_answers_accessed"] is False
     assert budgeted["heldout_answers_accessed"] is False
     assert budgeted["answer_values_recorded"] is False
     assert budgeted["search_digest"] == _digest({key: value
         for key, value in budgeted.items() if key != "search_digest"})
+
+    within_budget = propose_stitch_program_template_candidate(
+        template=template, acquisition_release=budget_release,
+        max_candidate_evaluations=3)
+
+    assert within_budget["status"] == "candidate_found"
+    assert within_budget["candidate_program"] == [{
+        "op": "text_contains_literal", "value": "z_hit"}]
+    assert within_budget["candidate_evaluations"] == 3
+    assert within_budget["candidate_programs_enumerated"] == 3
 
     response = as_program_response(search_result=candidate)
 

@@ -564,35 +564,13 @@ def propose_stitch_program_template_candidate(*,
     if any(not pool for pool in pools):
         raise StitchCandidateSearchError("stitch_template_slot_pool_empty")
     candidate_count = math.prod(len(pool) for pool in pools) if pools else 1
-    if candidate_count > max_candidate_evaluations:
-        semantic = {
-            "schema_version": SEARCH_SCHEMA,
-            "grammar_id": TEMPLATE_SEARCH_GRAMMAR,
-            "strategy_id": "stitch_abstraction_template",
-            "template_digest": checked["template_digest"],
-            "abstraction_digest": checked["abstraction_digest"],
-            "source_archive_digest": checked["source_archive_digest"],
-            "source_skill_digests": checked["source_skill_digests"],
-            "task_digest": task_digest,
-            "acquisition_release_digest": release_digest,
-            "status": "search_budget_exceeded",
-            "candidate_program": None,
-            "candidate_program_digest": None,
-            "candidate_qualification_status": "unqualified",
-            "candidate_evaluations": 0,
-            "candidate_example_evaluations": 0,
-            "candidate_programs_enumerated": 0,
-            "support_label_count": len(examples),
-            "qualification_answers_accessed": False,
-            "heldout_answers_accessed": False,
-            "answer_values_recorded": False,
-            "authority": False,
-        }
-        return {**semantic, "search_digest": _digest(semantic)}
+    budget_exceeded = candidate_count > max_candidate_evaluations
 
     enumerated = 0
     evaluated = 0
     for arguments in itertools.product(*pools):
+        if enumerated >= max_candidate_evaluations:
+            break
         enumerated += 1
         program = _instantiate(checked["program_template"], arguments)
         if (not isinstance(program, list) or not program
@@ -642,7 +620,8 @@ def propose_stitch_program_template_candidate(*,
         "source_skill_digests": checked["source_skill_digests"],
         "task_digest": task_digest,
         "acquisition_release_digest": release_digest,
-        "status": "search_exhausted",
+        "status": ("search_budget_exceeded" if budget_exceeded
+            else "search_exhausted"),
         "candidate_program": None,
         "candidate_program_digest": None,
         "candidate_qualification_status": "unqualified",
