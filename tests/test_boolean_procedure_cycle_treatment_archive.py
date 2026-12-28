@@ -28,6 +28,7 @@ from tools.boolean_procedure_cycle_treatment_runner import (
 )
 from tools.prepare_boolean_procedure_cycle_treatment_archive import (
     CycleTreatmentArchiveError,
+    build_cycle_cumulative_generation_material,
     build_cycle_procedure_inventory_pair,
     build_cycle_treatment_procedure_archive,
     extend_cycle_procedure_archive,
@@ -57,11 +58,11 @@ def _digest(value):
     return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
-def _closed_generation():
+def _closed_generation(generation_index=1,
+        source_archive_digest=SOURCE_ARCHIVE):
     cohort, _ = prepare_cognition_cycle_cohort(
         cycle_design_digest="sha256:" + "d" * 64,
         target_tasks_per_generation=6)
-    generation_index = 1
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw)
@@ -82,7 +83,7 @@ def _closed_generation():
             binding = build_cycle_treatment_binding(
                 treatment_id=treatment_id, task_digest=task_digest,
                 protocol_digest=PROTOCOL,
-                source_archive_digest=SOURCE_ARCHIVE,
+                source_archive_digest=source_archive_digest,
                 search_implementation_digest=search_digest,
                 max_candidate_evaluations=100,
                 authorized_material_digest=material)
@@ -315,6 +316,102 @@ def test_inventory_pair_preserves_zero_growth_as_matched_null_result():
     assert pair["procedures_added"] == 0
     assert pair["candidate_growth"] == 0
     assert pair["growth_observed"] is False
+
+
+def test_cumulative_generation_material_chains_two_closed_generations():
+    seed_skill = _qualified_seed_procedure()
+    seed_archive = build_experimental_procedure_archive(
+        archive_id="seed-archive", procedures=[seed_skill],
+        source_protocol_digest=PROTOCOL)
+    cumulative = seed_archive
+    receipts = []
+
+    for generation_index in (1, 2):
+        cohort, _, _, public, runner_packets, close = _closed_generation(
+            generation_index, cumulative["archive_digest"])
+        cumulative, static_inventory, cumulative_inventory, receipt = (
+            build_cycle_cumulative_generation_material(
+                seed_archive=seed_archive,
+                prior_cumulative_archive=cumulative, cohort=cohort,
+                generation_index=generation_index, close_packet=close,
+                runner_packets=runner_packets["retained_procedure"],
+                protocol_digest=PROTOCOL,
+                scorer_software_digest=SCORER, signing_key_id=KEY_ID,
+                oracle_public_key=public))
+        assert static_inventory["procedure_archive_digest"] == \
+            cumulative_inventory["procedure_archive_digest"] == \
+            cumulative["archive_digest"]
+        assert [row["source_skill_id"] for row in
+            static_inventory["candidates"]] == [seed_skill["skill_id"]]
+        assert len(cumulative_inventory["candidates"]) == \
+            1 + 6 * (len(receipts) + 1)
+        assert receipt["generation_index"] == generation_index
+        assert receipt["qualified_procedure_count"] == 6
+        assert receipt["archive_advanced"] is True
+        assert receipt["candidate_growth"] == 6 * (len(receipts) + 1)
+        assert receipt["answer_values_recorded"] is False
+        assert receipt["authority"] is False
+        assert receipt["material_digest"] == _digest({
+            key: value for key, value in receipt.items()
+            if key != "material_digest"})
+        receipts.append(receipt)
+
+    assert receipts[1]["prior_cumulative_archive_digest"] == \
+        receipts[0]["cumulative_archive_digest"]
+
+
+def test_cumulative_generation_material_rejects_unbound_prior_archive():
+    cohort, generation_index, _, public, runner_packets, close = (
+        _closed_generation())
+    seed_archive = build_experimental_procedure_archive(
+        archive_id="seed-archive", procedures=[_qualified_seed_procedure()],
+        source_protocol_digest=PROTOCOL)
+
+    with pytest.raises(CycleTreatmentArchiveError,
+            match="cycle_treatment_archive_generation_binding_invalid"):
+        build_cycle_cumulative_generation_material(
+            seed_archive=seed_archive, prior_cumulative_archive=seed_archive,
+            cohort=cohort, generation_index=generation_index,
+            close_packet=close,
+            runner_packets=runner_packets["retained_procedure"],
+            protocol_digest=PROTOCOL,
+            scorer_software_digest=SCORER, signing_key_id=KEY_ID,
+            oracle_public_key=public)
+
+
+def test_cumulative_generation_material_preserves_no_qualified_null(
+        monkeypatch):
+    seed_archive = build_experimental_procedure_archive(
+        archive_id="seed-archive", procedures=[_qualified_seed_procedure()],
+        source_protocol_digest=PROTOCOL)
+    cohort, generation_index, _, public, runner_packets, close = (
+        _closed_generation(1, seed_archive["archive_digest"]))
+
+    def no_qualified_generation(**_kwargs):
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_no_qualified_candidates")
+
+    monkeypatch.setattr(
+        "tools.prepare_boolean_procedure_cycle_treatment_archive."
+        "build_cycle_treatment_procedure_archive", no_qualified_generation)
+    cumulative, static_inventory, cumulative_inventory, receipt = (
+        build_cycle_cumulative_generation_material(
+            seed_archive=seed_archive, prior_cumulative_archive=seed_archive,
+            cohort=cohort, generation_index=generation_index,
+            close_packet=close,
+            runner_packets=runner_packets["retained_procedure"],
+            protocol_digest=PROTOCOL, scorer_software_digest=SCORER,
+            signing_key_id=KEY_ID, oracle_public_key=public))
+
+    assert cumulative["archive_digest"] == seed_archive["archive_digest"]
+    assert [row["source_skill_id"] for row in
+        static_inventory["candidates"]] == [row["source_skill_id"] for row in
+            cumulative_inventory["candidates"]]
+    assert receipt["generation_archive_digest"] is None
+    assert receipt["extension_digest"] is None
+    assert receipt["qualified_procedure_count"] == 0
+    assert receipt["archive_advanced"] is False
+    assert receipt["candidate_growth"] == 0
 
 
 def _qualified_seed_procedure():
