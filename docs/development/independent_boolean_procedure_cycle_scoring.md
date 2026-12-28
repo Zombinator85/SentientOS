@@ -114,6 +114,16 @@ signed selection and replay. Deeper targets in that generation are still
 acquired, qualified, and scored in their assigned arms; they do not expand the
 initial seed cohort.
 
+For later generations, history scope is bounded by completed earlier stages,
+not by requiring a different abstract task profile. The profile deliberately
+omits concrete inputs, recurrence contexts, and private program parameters;
+therefore a prior outcome with the same reusable task shape may guide a fresh
+task. The roster audit separately requires distinct concrete tasks, programs,
+inputs, and recurrence contexts across generations. Static history remains
+seed-only, while cumulative history may additionally include completed prior
+target generations. The selected profile scope is included in the signed
+history selection.
+
 Each task must declare distinct acquisition, qualification, and held-out
 inputs. The scorer checks disjointness within that task. The roster audit
 checks non-overlap across tasks and generations before any answers are

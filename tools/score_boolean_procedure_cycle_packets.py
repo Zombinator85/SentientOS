@@ -1502,15 +1502,17 @@ def _cycle_history_profile_scope(*, seed_cohort: Mapping[str, Any],
         cohort: Mapping[str, Any] | None = None,
         arm_condition: str | None = None
         ) -> list[str] | None:
-    """Select only frozen profiles from earlier composition depths.
+    """Select frozen profiles from the authorized earlier history prefix.
 
     Generation zero uses its exact-profile seed when present. A novel,
     deeper generation-zero profile may use the frozen seed profiles as
-    lower-depth evidence. Later generations use seed profiles at lower
-    generation indexes. Cumulative history may also include profiles from
-    its own completed target-arm prefix; static history calls this without a
-    target cohort and remains seed-only. The signed selection binds this
-    exact list.
+    lower-depth evidence. Later generations may use any seed profile and,
+    for cumulative history, any profile from its own completed target-arm
+    prefix, including a profile equal to the current task's abstract shape.
+    Roster validation independently prevents reuse of concrete tasks,
+    recurrence contexts, programs, and inputs across generations. Static
+    history calls this without a target cohort and remains seed-only. The
+    signed selection binds this exact list.
     """
     if (type(target_generation_index) is not int
             or not 0 <= target_generation_index <= 2):
@@ -1561,7 +1563,7 @@ def _cycle_history_profile_scope(*, seed_cohort: Mapping[str, Any],
                     "cycle_oracle_generation_history_profile_scope_invalid")
             profiles.update(cycle_task_profile_digest(task=task)
                 for task in generation["tasks_by_condition"][arm_condition])
-    if (not profiles or task_profile_digest in profiles):
+    if not profiles:
         raise CycleOraclePacketError(
             "cycle_oracle_history_profile_scope_invalid")
     return sorted(profiles)
@@ -1574,8 +1576,7 @@ def _filter_cycle_history_records(*, records: Sequence[Mapping[str, Any]],
     """Keep only records authorized by this target's frozen profile scope."""
     allowed = ({task_profile_digest} if history_profile_scope is None
         else set(history_profile_scope))
-    if (not allowed or (history_profile_scope is not None
-            and task_profile_digest in allowed)):
+    if not allowed:
         raise CycleOraclePacketError(
             "cycle_oracle_history_profile_scope_invalid")
     return [record for record in records
