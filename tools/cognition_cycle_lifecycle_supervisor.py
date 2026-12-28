@@ -822,6 +822,30 @@ class CycleLifecycleRuntime:
             owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
             mode=0o440)
 
+    def load_private_stitch_template_inventory(self, *,
+            expected_archive_digest: str) -> dict[str, Any]:
+        """Load only the verified template projection for the bound archive."""
+        from tools.prepare_stitch_program_template_inventory import (
+            stitch_inventory_name,
+        )
+        from tools.stitch_program_candidate_search import (
+            StitchCandidateSearchError,
+            verify_stitch_program_template_inventory,
+        )
+
+        try:
+            name = stitch_inventory_name(
+                archive_digest=expected_archive_digest)
+            inventory = self._read_json(path=PRIVATE / name,
+                owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
+                mode=0o440)
+            return verify_stitch_program_template_inventory(
+                inventory=inventory,
+                expected_archive_digest=expected_archive_digest)
+        except (StitchCandidateSearchError, TypeError, ValueError) as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_stitch_template_inventory_invalid") from exc
+
     def load_binary_history_bundle(self, *, bundle_name: str =
             "binary-history-baseline-bundle.json") -> dict[str, Any]:
         """Load the sealed binary baseline only inside the trusted supervisor."""

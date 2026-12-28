@@ -26,8 +26,10 @@ from tools.stitch_program_interchange import (
     _scalar,
 )
 from tools.stitch_program_candidate_search import (
+    build_stitch_program_template_inventory,
     extract_stitch_program_templates,
     propose_stitch_program_template_candidate,
+    verify_stitch_program_template_inventory,
 )
 from tools.search_boolean_procedure_cycle_candidates import (
     ACQUISITION_SCHEMA,
@@ -216,6 +218,23 @@ def test_stitch_hierarchical_abstractions_expand_in_dependency_order():
     assert expanded == program
 
 
+def test_stitch_expansion_accepts_bounded_deeper_abstraction_chains():
+    program = [{"op": "text_contains_literal", "value": "fixture"}]
+    depth = 80
+    abstractions = [
+        {"name": f"fn_{index}", "arity": 0,
+            "body": f"(fn_{index + 1})"}
+        for index in range(depth)
+    ]
+    abstractions.append({"name": f"fn_{depth}", "arity": 0,
+        "body": encode_stitch_program(program=program)})
+
+    expanded = expand_stitch_program(expression="(fn_0)",
+        abstractions=abstractions)
+
+    assert expanded == program
+
+
 def test_packet_verifier_accepts_only_exactly_expanded_archived_program():
     archive = _verified_archive()
     skill = archive["procedures"][0]
@@ -291,11 +310,17 @@ def test_extracted_stitch_template_builds_input_only_unqualified_candidate():
 
     search_result = run_stitch_program_abstraction_search(packets=packets,
         stitch_compress=fake_compress, stitch_version="fixture-1")
-    templates = extract_stitch_program_templates(result=search_result,
+    inventory = build_stitch_program_template_inventory(result=search_result,
         source_packets=packets)
+    inventory = verify_stitch_program_template_inventory(
+        inventory=inventory,
+        expected_archive_digest=archive["archive_digest"],
+        expected_source_result_digest=search_result["result_digest"])
 
-    assert len(templates) == 1
-    template = templates[0]
+    assert inventory["template_count"] == 1
+    assert inventory["qualification_inherited"] is False
+    assert inventory["qualification_answers_accessed"] is False
+    template = inventory["templates"][0]
     assert template["program_template"] == [{"op": "text_contains_literal",
         "value": {"sentientos_stitch_slot": 0}}]
     assert template["slot_value_types"] == [["text"]]
@@ -318,6 +343,13 @@ def test_extracted_stitch_template_builds_input_only_unqualified_candidate():
         "sentientos.boolean_procedure_cycle_program_response:v1")
     assert response["task_digest"] == candidate["task_digest"]
     assert response["candidate_program"] == candidate["candidate_program"]
+
+    tampered = copy.deepcopy(inventory)
+    tampered["templates"][0]["source_use_count"] += 1
+    with pytest.raises(ValueError,
+            match="stitch_template_invalid|stitch_template_inventory"):
+        verify_stitch_program_template_inventory(inventory=tampered,
+            expected_archive_digest=archive["archive_digest"])
 
 
 def test_extracted_stitch_template_preserves_context_around_nested_abstraction():
@@ -351,6 +383,31 @@ def test_extracted_stitch_template_preserves_context_around_nested_abstraction()
         "op": "text_contains_literal",
         "value": {"sentientos_stitch_slot": 0}}]
     assert templates[0]["source_use_count"] == len(packets)
+
+
+def test_stitch_template_inventory_preserves_a_verified_null_result():
+    archive = _verified_archive()
+    packets = [build_stitch_program_packet(source_archive=archive,
+        source_skill_digest=skill["skill_digest"])
+        for skill in archive["procedures"]]
+
+    def fake_compress(programs, *, iterations, max_arity, silent,
+            rewritten_intermediates):
+        return SimpleNamespace(abstractions=[], rewritten=list(programs),
+            json={"original_cost": 10, "final_cost": 10,
+                "compression_ratio": 1.0})
+
+    result = run_stitch_program_abstraction_search(packets=packets,
+        stitch_compress=fake_compress, stitch_version="fixture-1")
+    inventory = build_stitch_program_template_inventory(result=result,
+        source_packets=packets)
+    checked = verify_stitch_program_template_inventory(inventory=inventory,
+        expected_archive_digest=archive["archive_digest"])
+
+    assert checked["template_count"] == 0
+    assert checked["templates"] == []
+    assert checked["all_source_round_trips_verified"] is True
+    assert checked["qualification_inherited"] is False
 
 
 @pytest.mark.parametrize("expression,abstractions,error", [

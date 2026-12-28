@@ -31,6 +31,8 @@ from tools.stitch_program_interchange import (
 
 
 TEMPLATE_SCHEMA = "sentientos.stitch_executable_program_template:v1"
+TEMPLATE_INVENTORY_SCHEMA = (
+    "sentientos.stitch_executable_program_template_inventory:v1")
 TEMPLATE_SEARCH_GRAMMAR = (
     "sentientos.boolean_procedure_candidate_search:"
     "stitch-executable-template-v1")
@@ -347,6 +349,115 @@ def verify_stitch_program_template(*, template: Mapping[str, Any]
             template["abstraction_arity"])):
         raise StitchCandidateSearchError("stitch_template_slots_invalid")
     return dict(template)
+
+
+def build_stitch_program_template_inventory(*, result: Mapping[str, Any],
+        source_packets: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Seal every typed template extracted from one verified Stitch result.
+
+    The inventory contains no source program, task example, or answer. It may
+    validly contain zero templates so the custodian can preserve a null result
+    without turning it into a runner input.
+    """
+    packets, _ = _verify_search_result(result=result,
+        source_packets=source_packets)
+    templates = extract_stitch_program_templates(result=result,
+        source_packets=source_packets)
+    checked_templates = [verify_stitch_program_template(template=template)
+        for template in templates]
+    checked_templates.sort(key=lambda template: template["template_digest"])
+    source_skill_digests = [packet["source_skill_digest"] for packet in packets]
+    semantic = {
+        "schema_version": TEMPLATE_INVENTORY_SCHEMA,
+        "source_archive_digest": result["source_archive_digest"],
+        "source_result_digest": result["result_digest"],
+        "source_input_type": result["input_type"],
+        "source_output_type": result["output_type"],
+        "source_skill_digests": source_skill_digests,
+        "stitch_version": result["stitch_version"],
+        "iterations_requested": result["iterations_requested"],
+        "max_arity": result["max_arity"],
+        "all_source_round_trips_verified": True,
+        "template_count": len(checked_templates),
+        "templates": checked_templates,
+        "qualification_inherited": False,
+        "target_qualification_status": "unqualified",
+        "qualification_answers_accessed": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    return {**semantic, "inventory_digest": _digest(semantic)}
+
+
+def verify_stitch_program_template_inventory(*,
+        inventory: Mapping[str, Any], expected_archive_digest: str,
+        expected_source_result_digest: str | None = None
+        ) -> dict[str, Any]:
+    """Verify a custodian-published, answer-free template inventory."""
+    fields = {"schema_version", "source_archive_digest",
+        "source_result_digest", "source_input_type", "source_output_type",
+        "source_skill_digests", "stitch_version", "iterations_requested",
+        "max_arity", "all_source_round_trips_verified", "template_count",
+        "templates", "qualification_inherited", "target_qualification_status",
+        "qualification_answers_accessed", "heldout_answers_accessed",
+        "authority", "inventory_digest"}
+    if (not isinstance(inventory, Mapping) or set(inventory) != fields
+            or inventory.get("schema_version") != TEMPLATE_INVENTORY_SCHEMA
+            or inventory.get("source_archive_digest") != expected_archive_digest
+            or not isinstance(expected_archive_digest, str)
+            or _DIGEST.fullmatch(expected_archive_digest) is None
+            or (expected_source_result_digest is not None
+                and inventory.get("source_result_digest")
+                    != expected_source_result_digest)
+            or not isinstance(inventory.get("source_result_digest"), str)
+            or _DIGEST.fullmatch(inventory["source_result_digest"]) is None
+            or inventory.get("source_input_type") not in {"text", "sequence_text"}
+            or inventory.get("source_output_type") != "boolean"
+            or not isinstance(inventory.get("source_skill_digests"), list)
+            or len(inventory["source_skill_digests"]) < 2
+            or any(not isinstance(item, str) or _DIGEST.fullmatch(item) is None
+                for item in inventory["source_skill_digests"])
+            or len(set(inventory["source_skill_digests"]))
+                != len(inventory["source_skill_digests"])
+            or not isinstance(inventory.get("stitch_version"), str)
+            or not inventory["stitch_version"]
+            or type(inventory.get("iterations_requested")) is not int
+            or not 1 <= inventory["iterations_requested"] <= 16
+            or type(inventory.get("max_arity")) is not int
+            or not 0 <= inventory["max_arity"] <= 8
+            or inventory.get("all_source_round_trips_verified") is not True
+            or type(inventory.get("template_count")) is not int
+            or inventory["template_count"] < 0
+            or not isinstance(inventory.get("templates"), list)
+            or len(inventory["templates"]) != inventory["template_count"]
+            or inventory.get("qualification_inherited") is not False
+            or inventory.get("target_qualification_status") != "unqualified"
+            or inventory.get("qualification_answers_accessed") is not False
+            or inventory.get("heldout_answers_accessed") is not False
+            or inventory.get("authority") is not False
+            or not isinstance(inventory.get("inventory_digest"), str)
+            or _DIGEST.fullmatch(inventory["inventory_digest"]) is None):
+        raise StitchCandidateSearchError("stitch_template_inventory_invalid")
+    checked_templates = [verify_stitch_program_template(template=template)
+        for template in inventory["templates"]]
+    template_digests = [template["template_digest"]
+        for template in checked_templates]
+    if (template_digests != sorted(set(template_digests))
+            or any(template["source_archive_digest"] != expected_archive_digest
+                or template["source_input_type"]
+                    != inventory["source_input_type"]
+                or template["source_output_type"]
+                    != inventory["source_output_type"]
+                or template["stitch_version"] != inventory["stitch_version"]
+                or not set(template["source_skill_digests"]).issubset(
+                    inventory["source_skill_digests"])
+                for template in checked_templates)):
+        raise StitchCandidateSearchError("stitch_template_inventory_binding_invalid")
+    semantic = {key: value for key, value in inventory.items()
+        if key != "inventory_digest"}
+    if inventory["inventory_digest"] != _digest(semantic):
+        raise StitchCandidateSearchError("stitch_template_inventory_digest_mismatch")
+    return dict(inventory)
 
 
 def _slot_values(types: Sequence[str], *, words: Sequence[str],

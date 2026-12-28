@@ -100,6 +100,40 @@ The candidate search adapter is not yet wired into the three-generation
 lifecycle's fixed strategy policy. A versioned protocol and runner integration
 are still required before a confirmatory cycle can use this arm.
 
+## Text-to-Boolean treatment runner compatibility
+
+The bounded treatment proposal path now accepts answer-free text-to-Boolean
+acquisition releases. Its retained-procedure arm verifies a text-to-Boolean
+inventory and tries those exact source-qualified programs before its primitive
+search. Its Stitch arm accepts a matching text-to-Boolean template. Each
+proposal remains unqualified; the independent target scorer retains authority.
+Focused fixture tests cover both paths and their type binding.
+
+This closes a runner-level type mismatch only. The treatment proposal path is
+still not called by the three-generation lifecycle coordinator, so the change
+does not constitute a cumulative comparison or establish transfer. A fresh,
+matched, independently scored cycle and full lifecycle cost accounting remain
+necessary.
+
+The custodian now has a `publish_stitch_templates` action and a fixed CPU
+entrypoint that runs the pinned `stitch-core` 0.1.29 runtime over typed,
+qualified source-program packets. It exact-checks source round trips and
+atomically publishes an answer-free, digest-bound template inventory in the
+private custodian area. On restart it re-verifies and reuses the archive-bound
+inventory instead of rerunning Stitch. The inventory can preserve zero
+extracted templates as a null result. The optional `.[stitch]` dependency
+pins the runtime without adding it to the default SentientOS installation.
+
+The lifecycle runtime now has a private loader that derives the inventory
+filename from the expected source-archive digest, reads it under the sealed
+custodian ownership and mode contract, and verifies the inventory digest and
+source binding. The three-generation coordinator still does not invoke the
+publication action or this loader, and it does not bind a selected template to
+target treatment requests. The source-only aggregate audit is still not a
+runner input. Coordinator invocation and treatment consumption remain the next
+integration dependency; this publication and loading path alone does not
+establish transfer or cumulative learning.
+
 ## Read-only audit on the qualified source archive
 
 A later custodian-side, CPU-only audit used the existing 18-member qualified
@@ -117,3 +151,68 @@ computational or acquisition cost: it excludes archive preparation, template
 extraction, template validation, target search, scoring, and qualification.
 The extracted candidates still need fresh-task transfer and independent
 qualification before they can be treated as usable procedures.
+
+The 18-member source bank in that audit is text-to-Boolean. Its two templates
+therefore do not directly satisfy the current sequence-to-Boolean treatment
+runner's material contract. The separate 16-member text-to-text bank has the
+right mapper type for sequence tasks, but the extractor produced no template
+from it, even in the bounded parameter sweep below. A confirmatory comparison
+must either use a fresh text-to-Boolean target cohort with a matching runner
+contract, or obtain a separately qualified sequence-compatible template bank.
+
+## Sealed template inventory publication check
+
+The fixed isolated custodian action was then run against the existing private
+18-member text-to-Boolean source archive. The PyPI `stitch-core` 0.1.29
+CPython 3.12 manylinux wheel was checked against its published SHA-256
+`850d0f29acda59011e25acf3f05060eb51f3aff371a5307838ad53d12e8e8adf` before
+use. The action verified exact source round trips and published an answer-free
+inventory with source archive digest
+`sha256:1241e858383fafd77076a6bf43579f5ef7c6596dd9deabe072ea2a0936393ef8`,
+source result digest
+`sha256:f8cade05231c36dbe43d2e4d73858b448929e482830aa898c76e18071777153a`,
+and inventory digest
+`sha256:f081d8e73aa779071456324f66881a2b3608a373dfaee071451d2e8e6c2a8ad8`.
+It retained 18/18 exact round trips and two templates. Qualification was not
+inherited; no target or held-out answers, model inference, or CUDA were used.
+
+A separate supervisor process loaded the inventory through the sealed
+archive-bound loader and verified its digest and permissions. A second fresh
+custodian process reported reuse with the identical inventory digest. Both
+process-cost receipts are saved in private custody. The initial publication
+used 220 ms CPU, 370 ms wall time, and 26,042,368 bytes peak memory; the reuse
+check used 90 ms CPU, 217 ms wall time, and 22,544,384 bytes peak memory. These
+measurements cover publication and reuse only; they do not include source
+acquisition, target search, qualification, or held-out scoring. This verifies
+the private source inventory lifecycle, not template transfer or cumulative
+learning.
+
+## Follow-up source-only audit on a text-to-text archive
+
+A separate saved 16-member qualified text-to-text archive was audited with
+the PyPI `stitch-core` 0.1.29 Linux wheel after verifying its SHA-256 against
+the release metadata. At the interchange's original expansion-depth limit of
+64, only 8 of 16 source rewrites expanded exactly; the other 8 failed closed
+at the depth limit. Raising only that bounded limit to 256, while retaining
+the 20,000-node limit, restored exact expansion for all 16 procedures. The
+focused regression covers an 80-abstraction chain.
+
+Stitch found one abstraction. Its reported source-term cost changed from
+371,664 to 287,632 (ratio 1.292). The typed-template extractor produced zero
+templates from this archive. No target task was evaluated, no candidate was
+qualified, and no held-out answers were accessed. This is a null result for
+template extraction on this source bank; it does not establish transfer or
+acquisition-cost benefit. The archive and source programs remain in private
+custody.
+
+An exploratory source-only sweep over iterations 1–3 and maximum arity 1–4
+also produced exact round trips in all 12 settings and zero typed templates.
+The best reported source-term ratio was 2.110 (371,664 to 176,128) at three
+iterations and arity four, but the extractor still found no reusable template.
+In that setting each discovered abstraction was used at multiple call sites
+within every source program where it appeared. The current extractor
+intentionally skips repeated call sites because it has no call-site
+unification policy. This explains the null extraction result; more Stitch
+search alone did not solve it. The sweep was exploratory, not a confirmatory
+target comparison, and its source-term metric excludes all acquisition and
+qualification costs.

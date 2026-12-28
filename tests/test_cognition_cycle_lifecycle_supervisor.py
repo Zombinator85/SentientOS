@@ -872,13 +872,70 @@ def test_lifecycle_checkpoint_rejects_tampering_and_invalid_costs():
             match="cycle_supervisor_checkpoint_invalid"):
         advance_lifecycle_checkpoint(checkpoint=tampered,
             stage=LIFECYCLE_STAGES[0], evidence_digest="sha256:" + "c" * 64)
-
     with pytest.raises(CognitionCycleLifecycleError,
             match="cycle_supervisor_process_measurement_invalid"):
         advance_lifecycle_checkpoint(checkpoint=checkpoint,
             stage=LIFECYCLE_STAGES[0], evidence_digest="sha256:" + "b" * 64,
             process_measurements=[{"wall_clock_ns": -1,
                 "cpu_time_ns": None, "peak_memory_bytes": None}])
+
+
+def test_private_stitch_template_inventory_loader_binds_archive_and_path(
+        tmp_path, monkeypatch):
+    from tools.stitch_program_candidate_search import (
+        TEMPLATE_INVENTORY_SCHEMA,
+    )
+    from tools.prepare_stitch_program_template_inventory import (
+        stitch_inventory_name,
+    )
+
+    archive_digest = "sha256:" + "1" * 64
+    semantic = {
+        "schema_version": TEMPLATE_INVENTORY_SCHEMA,
+        "source_archive_digest": archive_digest,
+        "source_result_digest": "sha256:" + "2" * 64,
+        "source_input_type": "text",
+        "source_output_type": "boolean",
+        "source_skill_digests": ["sha256:" + "3" * 64,
+            "sha256:" + "4" * 64],
+        "stitch_version": "0.1.29",
+        "iterations_requested": 1,
+        "max_arity": 3,
+        "all_source_round_trips_verified": True,
+        "template_count": 0,
+        "templates": [],
+        "qualification_inherited": False,
+        "target_qualification_status": "unqualified",
+        "qualification_answers_accessed": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    inventory = {**semantic, "inventory_digest": _digest(semantic)}
+    runtime = object.__new__(CycleLifecycleRuntime)
+    monkeypatch.setattr(supervisor, "PRIVATE", tmp_path / "private")
+    runtime._uid = {supervisor.CUSTODIAN: 101}
+    runtime._gid = {supervisor.SEALED_GROUP: 202}
+    calls = []
+
+    def read_json(**kwargs):
+        calls.append(kwargs)
+        return inventory
+
+    monkeypatch.setattr(runtime, "_read_json", read_json)
+
+    assert runtime.load_private_stitch_template_inventory(
+        expected_archive_digest=archive_digest) == inventory
+    assert calls == [{
+        "path": tmp_path / "private" / stitch_inventory_name(
+            archive_digest=archive_digest),
+        "owner": 101,
+        "group": 202,
+        "mode": 0o440,
+    }]
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_stitch_template_inventory_invalid"):
+        runtime.load_private_stitch_template_inventory(
+            expected_archive_digest="sha256:" + "5" * 64)
 
 
 @pytest.mark.parametrize("target_count", [2, 6])

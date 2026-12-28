@@ -7,6 +7,7 @@ answer. Qualification is performed by the separate oracle API.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -20,6 +21,8 @@ SEARCH_SCHEMA = "sentientos.boolean_procedure_candidate_search:v1"
 SEARCH_GRAMMAR = "sentientos.boolean_procedure_candidate_search:after-token-modulo-v2"
 SEQUENCE_SEARCH_GRAMMAR = (
     "sentientos.boolean_procedure_candidate_search:typed-sequence-v1")
+TEXT_RETAINED_SEARCH_GRAMMAR = (
+    "sentientos.boolean_procedure_candidate_search:text-retained-v1")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 DEFAULT_STRATEGY_ORDER = (
@@ -513,12 +516,18 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                     != "target_validated"
                 or candidate.get("target_applicability_established") is not False):
             raise ValueError("cycle_candidate_library_invalid")
-    candidates = (_candidate_programs(words, strategy_order)
-        if input_type == "text" else _sequence_candidate_programs(
+    if input_type == "text":
+        retained_candidates = (("retained_procedure",
+            candidate["candidate_program"]) for candidate in library_candidates)
+        candidates = itertools.chain(retained_candidates,
+            _candidate_programs(words, strategy_order))
+    else:
+        candidates = _sequence_candidate_programs(
             words=words, examples=examples, strategy_order=strategy_order,
-            library_candidates=library_candidates))
-    grammar_id = (SEARCH_GRAMMAR if input_type == "text"
-        else SEQUENCE_SEARCH_GRAMMAR)
+            library_candidates=library_candidates)
+    grammar_id = (TEXT_RETAINED_SEARCH_GRAMMAR
+        if input_type == "text" and library_candidates else
+        SEARCH_GRAMMAR if input_type == "text" else SEQUENCE_SEARCH_GRAMMAR)
     for strategy_id, program in candidates:
         enumerated += 1
         if evaluated >= max_candidate_evaluations:

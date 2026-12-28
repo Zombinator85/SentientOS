@@ -115,6 +115,7 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
         "prepare_binary_history_baseline": {"action", "protocol_digest",
             "signing_key_id"},
         "publish_library_inventory": {"action"},
+        "publish_stitch_templates": {"action"},
         "import_external_source": {"action", "expected_evidence_digest",
             "target_family"},
         "verify_external_source": {"action"},
@@ -479,6 +480,61 @@ def _prepare_library_inventory(*, output_type: str = "boolean") -> dict[str, Any
         "output_type": output_type}
 
 
+def _prepare_stitch_templates() -> dict[str, Any]:
+    from tools import prepare_stitch_program_template_inventory
+
+    captured = io.StringIO()
+    with contextlib.redirect_stdout(captured):
+        status = prepare_stitch_program_template_inventory.main(["--publish"])
+    if status != 0:
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_stitch_template_inventory_failed")
+    try:
+        result = json.loads(captured.getvalue())
+    except (ValueError, TypeError) as exc:
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_stitch_template_inventory_result_invalid") from exc
+    expected = {"status", "source_archive_digest", "source_result_digest",
+        "inventory_digest", "source_procedure_count", "template_count",
+        "stitch_version", "iterations_requested", "max_arity",
+        "all_source_round_trips_verified", "qualification_inherited",
+        "qualification_answers_accessed", "heldout_answers_accessed",
+        "inventory_file_published", "model_inference", "cuda_used",
+        "authority"}
+    if (not isinstance(result, Mapping) or set(result) != expected
+            or result.get("status") not in {
+                "stitch_template_inventory_published",
+                "stitch_template_inventory_published_no_templates",
+                "stitch_template_inventory_reused",
+                "stitch_template_inventory_reused_no_templates"}
+            or any(not isinstance(result.get(key), str)
+                or _DIGEST.fullmatch(result[key]) is None for key in (
+                    "source_archive_digest", "source_result_digest",
+                    "inventory_digest"))
+            or type(result.get("source_procedure_count")) is not int
+            or result["source_procedure_count"] < 2
+            or type(result.get("template_count")) is not int
+            or result["template_count"] < 0
+            or (result["status"].endswith("no_templates")
+                != (result["template_count"] == 0))
+            or result.get("stitch_version") != "0.1.29"
+            or result.get("iterations_requested") != 1
+            or result.get("max_arity") != 3
+            or result.get("inventory_file_published") !=
+                "stitch-template-inventory-"
+                    + result.get("source_archive_digest", "")[7:] + ".json"
+            or result.get("all_source_round_trips_verified") is not True
+            or result.get("qualification_inherited") is not False
+            or result.get("qualification_answers_accessed") is not False
+            or result.get("heldout_answers_accessed") is not False
+            or result.get("model_inference") is not False
+            or result.get("cuda_used") is not False
+            or result.get("authority") is not False):
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_stitch_template_inventory_result_invalid")
+    return dict(result)
+
+
 def _import_external_source(*, request: Mapping[str, Any]) -> dict[str, Any]:
     """Reverify and install one external text-to-text source archive."""
     from sentientos.experimental_procedural_skill_archive import (
@@ -576,6 +632,8 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
     if action == "publish_library_inventory":
         return _prepare_library_inventory(
             output_type=request.get("output_type", "boolean"))
+    if action == "publish_stitch_templates":
+        return _prepare_stitch_templates()
     if action == "verify_external_source":
         return _verify_external_source()
     if action == "import_external_source":

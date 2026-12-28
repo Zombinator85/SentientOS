@@ -260,6 +260,37 @@ def test_custodian_response_accepts_binary_history_freeze_summary():
             "prepare_binary_history_baseline")
 
 
+def test_custodian_response_accepts_stitch_template_publication_summary():
+    from tools.cognition_cycle_custodian_action import _canonical, _digest
+
+    semantic = {"action": "publish_stitch_templates",
+        "result_summary": {
+            "status": "stitch_template_inventory_published_no_templates",
+            "source_archive_digest": "sha256:" + "a" * 64,
+            "source_result_digest": "sha256:" + "b" * 64,
+            "inventory_digest": "sha256:" + "c" * 64,
+            "source_procedure_count": 6, "template_count": 0,
+            "stitch_version": "0.1.29", "iterations_requested": 1,
+            "max_arity": 3, "all_source_round_trips_verified": True,
+            "qualification_inherited": False,
+            "qualification_answers_accessed": False,
+            "heldout_answers_accessed": False,
+            "inventory_file_published": "stitch-template-inventory-"
+                + "a" * 64 + ".json",
+            "model_inference": False, "cuda_used": False,
+            "authority": False},
+        "authority": False}
+    packet = {**semantic, "result_digest": _digest(semantic)}
+
+    assert _parse_response(role="custodian",
+        output=_canonical(packet))["action"] == "publish_stitch_templates"
+    changed = {**packet, "result_summary": {
+        **semantic["result_summary"], "authority": True}}
+    with pytest.raises(CycleRunnerProcessError,
+            match="cycle_process_response_invalid"):
+        _parse_response(role="custodian", output=_canonical(changed))
+
+
 def test_oracle_control_response_exposes_only_public_identity():
     packet = (b'{"signing_key_id":"cycle-oracle-0123456789abcdef",'
         b'"oracle_public_key_hex":"' + b"a" * 64 + b'",'

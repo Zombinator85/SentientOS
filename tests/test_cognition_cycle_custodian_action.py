@@ -214,6 +214,53 @@ def test_custodian_publishes_only_requested_typed_inventory(monkeypatch):
     assert observed == {"output_type": "text"}
 
 
+def test_custodian_routes_stitch_template_publication_without_template_data(
+        monkeypatch, capsys):
+    import json
+    from tools import prepare_stitch_program_template_inventory
+
+    expected = {"status": "stitch_template_inventory_published",
+        "source_archive_digest": "sha256:" + "a" * 64,
+        "source_result_digest": "sha256:" + "b" * 64,
+        "inventory_digest": "sha256:" + "c" * 64,
+        "source_procedure_count": 6, "template_count": 2,
+        "stitch_version": "0.1.29", "iterations_requested": 1,
+        "max_arity": 3, "all_source_round_trips_verified": True,
+        "qualification_inherited": False,
+        "qualification_answers_accessed": False,
+        "heldout_answers_accessed": False,
+        "inventory_file_published": "stitch-template-inventory-"
+            + "a" * 64 + ".json", "model_inference": False,
+        "cuda_used": False, "authority": False}
+
+    def publish(args):
+        assert args == ["--publish"]
+        print(json.dumps(expected))
+        return 0
+
+    monkeypatch.setattr(prepare_stitch_program_template_inventory,
+        "main", publish)
+    request = {"action": "publish_stitch_templates"}
+
+    assert _check_request(request=request) == "publish_stitch_templates"
+    assert _execute(request=request,
+        action="publish_stitch_templates") == expected
+    assert capsys.readouterr().out == ""
+
+
+def test_stitch_inventory_private_name_binds_exact_archive_digest():
+    from tools.prepare_stitch_program_template_inventory import (
+        stitch_inventory_name,
+    )
+
+    digest = "sha256:" + "a" * 64
+    assert stitch_inventory_name(archive_digest=digest) == (
+        "stitch-template-inventory-" + "a" * 64 + ".json")
+    with pytest.raises(ValueError,
+            match="stitch_template_inventory_archive_digest_invalid"):
+        stitch_inventory_name(archive_digest="sha256:short")
+
+
 def test_custodian_action_routes_binary_history_baseline_freeze(monkeypatch):
     observed = {}
 
