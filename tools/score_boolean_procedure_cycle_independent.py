@@ -453,8 +453,14 @@ def audit_boolean_procedure_cycle_roster(*,
             or type(target_count) is not int or not 1 <= target_count <= 16
             or ("target_depths_by_generation" in cohort
                 and (not isinstance(schedule, list) or len(schedule) != 3
-                    or any(type(depth) is not int or depth not in {1, 2, 3}
-                        for depth in schedule)))
+                    or not (
+                        all(type(depth) is int and depth in {1, 2, 3}
+                            for depth in schedule)
+                        or all(isinstance(depths, list)
+                            and len(depths) == target_count
+                            and all(type(depth) is int and depth in {1, 2, 3}
+                                for depth in depths)
+                            for depths in schedule))))
             or not isinstance(cohort.get("conditions"), list)
             or tuple(cohort["conditions"]) != CYCLE_CONDITIONS
             or any(not isinstance(condition, str)
@@ -584,7 +590,10 @@ def audit_boolean_procedure_cycle_roster(*,
                 raise BooleanProcedureScoreError(
                     "boolean_cycle_sequence_depth_balance_invalid")
         elif schedule is not None:
-            if any(depth != schedule[expected_index] for depth in depths):
+            scheduled_depths = schedule[expected_index]
+            if type(scheduled_depths) is int:
+                scheduled_depths = [scheduled_depths] * target_count
+            if depths != scheduled_depths:
                 raise BooleanProcedureScoreError(
                     "boolean_cycle_roster_depth_schedule_mismatch")
         else:
@@ -602,6 +611,9 @@ def audit_boolean_procedure_cycle_roster(*,
             "task_digests": reference_digests,
             "minimum_program_depth": minimum_depth,
             "maximum_program_depth": maximum_depth,
+            "task_depth_counts": [
+                {"depth": depth, "count": depths.count(depth)}
+                for depth in sorted(set(depths))],
             "minimum_candidate_depth_verified": (
                 len(depth_certificates) == len(reference_digests)),
             "candidate_grammar_id": (

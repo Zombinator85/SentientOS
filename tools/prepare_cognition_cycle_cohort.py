@@ -990,7 +990,7 @@ def _task(*, generation: int, task_index: int,
 
 def prepare_cognition_cycle_cohort(*, cycle_design_digest: str,
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
-        target_depths_by_generation: tuple[int, int, int] | list[int] | None = None
+        target_depths_by_generation: Sequence[Any] | None = None
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build a fresh matched 7-arm, 3-generation private roster in memory."""
     if (not isinstance(cycle_design_digest, str)
@@ -1003,19 +1003,29 @@ def prepare_cognition_cycle_cohort(*, cycle_design_digest: str,
         raise BooleanProcedureScoreError(
             "boolean_cycle_target_task_count_invalid")
     if target_depths_by_generation is None:
-        target_depths = [1, 2, 3]
+        target_depths: list[Any] = [1, 2, 3]
     elif (not isinstance(target_depths_by_generation, (tuple, list))
             or len(target_depths_by_generation) != 3
-            or any(type(depth) is not int or depth not in {1, 2, 3}
-                for depth in target_depths_by_generation)):
+            or not (
+                all(type(depth) is int and depth in {1, 2, 3}
+                    for depth in target_depths_by_generation)
+                or all(isinstance(depths, (tuple, list))
+                    and len(depths) == target_tasks_per_generation
+                    and all(type(depth) is int and depth in {1, 2, 3}
+                        for depth in depths)
+                    for depths in target_depths_by_generation))):
         raise BooleanProcedureScoreError(
             "boolean_cycle_target_depth_schedule_invalid")
     else:
-        target_depths = list(target_depths_by_generation)
+        target_depths = [list(depths) if isinstance(depths, (tuple, list))
+            else depths for depths in target_depths_by_generation]
     generations = []
     for index in range(3):
+        task_depths = (target_depths[index]
+            if isinstance(target_depths[index], list)
+            else [target_depths[index]] * target_tasks_per_generation)
         tasks = [_task(generation=index, task_index=task_index,
-            program_depth=target_depths[index])
+            program_depth=task_depths[task_index])
             for task_index in range(target_tasks_per_generation)]
         generations.append({"generation_index": index,
             "generation_id": f"generation-{index}",
