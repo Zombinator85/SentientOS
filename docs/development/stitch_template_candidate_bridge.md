@@ -228,9 +228,23 @@ also produced exact round trips in all 12 settings and zero typed templates.
 The best reported source-term ratio was 2.110 (371,664 to 176,128) at three
 iterations and arity four, but the extractor still found no reusable template.
 In that setting each discovered abstraction was used at multiple call sites
-within every source program where it appeared. The current extractor
-intentionally skips repeated call sites because it has no call-site
-unification policy. This explains the null extraction result; more Stitch
-search alone did not solve it. The sweep was exploratory, not a confirmatory
-target comparison, and its source-term metric excludes all acquisition and
+within every source program where it appeared. At the time of the sweep, the
+extractor skipped repeated call sites because it had no call-site binding
+representation. This explains the null extraction result; more Stitch search
+alone did not solve it. The sweep was exploratory, not a confirmatory target
+comparison, and its source-term metric excludes all acquisition and
 qualification costs.
+
+## Multi-call-site template representation
+
+New template packets use schema v2, which records call count separately from
+abstraction arity and assigns a distinct bounded slot to every argument at
+every call site. This preserves source bindings without assuming repeated
+calls share parameter values. Exact expansion and source matching remain
+required, and over-budget or incomplete slot bindings fail closed. The
+verifier continues to accept existing v1 inventories. This changes candidate
+representation only: source qualification is not inherited, target candidates
+remain unqualified, and the earlier text-to-text sweep stays a null result.
+CPU fixture coverage verifies extraction and proposal for a sequence-to-
+Boolean fixture with two call sites. It does not establish transfer on the
+saved source bank or reduce measured acquisition cost.

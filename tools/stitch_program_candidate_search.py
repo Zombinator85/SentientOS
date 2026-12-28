@@ -30,12 +30,13 @@ from tools.stitch_program_interchange import (
 )
 
 
-TEMPLATE_SCHEMA = "sentientos.stitch_executable_program_template:v1"
+LEGACY_TEMPLATE_SCHEMA = "sentientos.stitch_executable_program_template:v1"
+TEMPLATE_SCHEMA = "sentientos.stitch_executable_program_template:v2"
 TEMPLATE_INVENTORY_SCHEMA = (
     "sentientos.stitch_executable_program_template_inventory:v1")
 TEMPLATE_SEARCH_GRAMMAR = (
     "sentientos.boolean_procedure_candidate_search:"
-    "stitch-executable-template-v1")
+    "stitch-executable-template-v2")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _MAX_TEMPLATE_SLOTS = 16
 _MAX_CANDIDATE_EVALUATIONS = 100_000
@@ -228,32 +229,38 @@ def extract_stitch_program_templates(*, result: Mapping[str, Any],
         arity = definition["arity"]
         abstraction_digest = _digest(dict(definition))
         marker_prefix = "__sentientos_stitch_slot_" + abstraction_digest[7:23]
-        markers = {marker_prefix + "_" + str(index) + "__": index
-            for index in range(arity)}
-        if any(marker in _canonical([packet["program"] for packet in packets]).decode(
-                "utf-8") for marker in markers):
-            raise StitchCandidateSearchError("stitch_slot_marker_collision")
-        marker_arguments = [_scalar(marker) for marker in markers]
-        grouped: dict[bytes, dict[str, Any]] = {}
+        source_program_text = _canonical(
+            [packet["program"] for packet in packets]).decode("utf-8")
+        grouped: dict[tuple[bytes, int], dict[str, Any]] = {}
         for packet, expression in zip(packets, rewritten, strict=True):
             if not isinstance(expression, str):
                 raise StitchCandidateSearchError("stitch_rewrite_invalid")
             uses = _count_name(_parse_term(expression), name)
-            if uses != 1:
-                # Repeated uses need a unification policy for distinct call
-                # sites. Skip them rather than inventing shared bindings.
+            template_slot_count = arity * uses
+            if uses < 1 or template_slot_count > _MAX_TEMPLATE_SLOTS:
+                # Each call site gets independent slots. Over-budget source
+                # rewrites remain excluded instead of sharing bindings.
                 continue
             original_program = packet["program"]
             try:
+                markers = {marker_prefix + "_" + str(index) + "__": index
+                    for index in range(template_slot_count)}
+                if any(marker in source_program_text for marker in markers):
+                    raise StitchCandidateSearchError(
+                        "stitch_slot_marker_collision")
+                marker_argument_sets = [[_scalar(
+                    marker_prefix + "_" + str(use * arity + index) + "__")
+                    for index in range(arity)] for use in range(uses)]
                 expanded = _expand_stitch_json_term(expression=expression,
                     abstractions=abstractions, override_name=name,
-                    override_arguments=marker_arguments)
+                    override_argument_sets=marker_argument_sets)
                 source_template = _decode_stitch_json_term(expanded)
                 program_template, used_slots = _replace_markers(
                     source_template, markers)
-                if used_slots != set(range(arity)):
+                if used_slots != set(range(template_slot_count)):
                     continue
-                local_observations: list[list[Any]] = [[] for _ in range(arity)]
+                local_observations: list[list[Any]] = [
+                    [] for _ in range(template_slot_count)]
                 _match_template(program_template, original_program,
                     local_observations)
                 if any(not values or any(value != values[0]
@@ -265,9 +272,10 @@ def extract_stitch_program_templates(*, result: Mapping[str, Any],
                 raise StitchCandidateSearchError(
                     "stitch_abstraction_source_match_invalid") from exc
             canonical_template = _canonical(program_template)
-            group = grouped.setdefault(canonical_template, {
+            group = grouped.setdefault((canonical_template, uses), {
                 "program_template": program_template,
-                "slot_observations": [[] for _ in range(arity)],
+                    "slot_observations": [
+                        [] for _ in range(template_slot_count)],
                 "source_skill_digests": [], "source_use_count": 0})
             for index, values in enumerate(local_observations):
                 group["slot_observations"][index].append(values[0])
@@ -288,6 +296,8 @@ def extract_stitch_program_templates(*, result: Mapping[str, Any],
                 "abstraction_name": name,
                 "abstraction_digest": abstraction_digest,
                 "abstraction_arity": arity,
+                "abstraction_call_count": uses,
+                "template_slot_count": template_slot_count,
                 "program_template": group["program_template"],
                 "slot_value_types": slot_types,
                 "source_use_count": group["source_use_count"],
@@ -300,16 +310,22 @@ def extract_stitch_program_templates(*, result: Mapping[str, Any],
 
 def verify_stitch_program_template(*, template: Mapping[str, Any]
         ) -> dict[str, Any]:
-    fields = {"schema_version", "source_archive_digest", "source_skill_digests",
+    base_fields = {"schema_version", "source_archive_digest", "source_skill_digests",
         "source_input_type", "source_output_type", "stitch_version",
         "abstraction_name", "abstraction_digest", "abstraction_arity",
         "program_template", "slot_value_types", "source_use_count",
         "source_qualification_inherited", "authority", "template_digest"}
-    if not isinstance(template, Mapping) or set(template) != fields:
+    multi_call_fields = {"abstraction_call_count", "template_slot_count"}
+    if not isinstance(template, Mapping):
+        raise StitchCandidateSearchError("stitch_template_invalid")
+    legacy = template.get("schema_version") == LEGACY_TEMPLATE_SCHEMA
+    fields = base_fields if legacy else base_fields | multi_call_fields
+    if set(template) != fields:
         raise StitchCandidateSearchError("stitch_template_invalid")
     semantic = {key: value for key, value in template.items()
         if key != "template_digest"}
-    if (template.get("schema_version") != TEMPLATE_SCHEMA
+    if (template.get("schema_version") not in {
+                LEGACY_TEMPLATE_SCHEMA, TEMPLATE_SCHEMA}
             or not isinstance(template.get("source_archive_digest"), str)
             or _DIGEST.fullmatch(template["source_archive_digest"]) is None
             or not isinstance(template.get("source_skill_digests"), list)
@@ -331,7 +347,6 @@ def verify_stitch_program_template(*, template: Mapping[str, Any]
                 or not isinstance(operation.get("op"), str)
                 for operation in template["program_template"])
             or not isinstance(template.get("slot_value_types"), list)
-            or len(template["slot_value_types"]) != template["abstraction_arity"]
             or any(not isinstance(types, list) or not types
                 or any(item not in {"text", "integer", "number", "boolean",
                     "null", "array", "object"} for item in types)
@@ -345,8 +360,20 @@ def verify_stitch_program_template(*, template: Mapping[str, Any]
             or _DIGEST.fullmatch(template["template_digest"]) is None
             or template["template_digest"] != _digest(semantic)):
         raise StitchCandidateSearchError("stitch_template_invalid")
+    if legacy:
+        slot_count = template["abstraction_arity"]
+    else:
+        call_count = template["abstraction_call_count"]
+        slot_count = template["template_slot_count"]
+        if (type(call_count) is not int or call_count < 1
+                or type(slot_count) is not int
+                or not 0 <= slot_count <= _MAX_TEMPLATE_SLOTS
+                or slot_count != template["abstraction_arity"] * call_count):
+            raise StitchCandidateSearchError("stitch_template_invalid")
+    if len(template["slot_value_types"]) != slot_count:
+        raise StitchCandidateSearchError("stitch_template_invalid")
     if _template_slots(template["program_template"]) != set(range(
-            template["abstraction_arity"])):
+            slot_count)):
         raise StitchCandidateSearchError("stitch_template_slots_invalid")
     return dict(template)
 
