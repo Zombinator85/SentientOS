@@ -118,6 +118,14 @@ extraction, template validation, target search, scoring, and qualification.
 The extracted candidates still need fresh-task transfer and independent
 qualification before they can be treated as usable procedures.
 
+The 18-member source bank in that audit is text-to-Boolean. Its two templates
+therefore do not directly satisfy the current sequence-to-Boolean treatment
+runner's material contract. The separate 16-member text-to-text bank has the
+right mapper type for sequence tasks, but the extractor produced no template
+from it, even in the bounded parameter sweep below. A confirmatory comparison
+must either use a fresh text-to-Boolean target cohort with a matching runner
+contract, or obtain a separately qualified sequence-compatible template bank.
+
 ## Follow-up source-only audit on a text-to-text archive
 
 A separate saved 16-member qualified text-to-text archive was audited with
