@@ -812,6 +812,50 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         public_key=public, key_id=KEY_ID)
     assert cumulative_attested["strategy_policy"] == cumulative_policy
 
+    # Library-backed policies bind the inventory digest. The oracle must
+    # include that binding when it independently replays both single and
+    # batched policy attestations.
+    inventory_digest = "sha256:" + "d" * 64
+    library_tasks = cohort["generations"][0]["tasks_by_condition"][
+        "library-static-history"]
+    library_policies = []
+    for task in library_tasks:
+        task_profile = cycle_task_profile_digest(task=task)
+        task_selection = packets._select_seed_history(receipt=receipt,
+            seed_cohort=seed_cohort, task_profile_digest=task_profile,
+            procedure_archive_digest=ARCHIVE_DIGEST,
+            strategy_revision_digests=REVISIONS,
+            protocol_digest=PROTOCOL_DIGEST,
+            scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+            public_key=public, target_generation_index=0)
+        library_policies.append(build_cycle_strategy_policy(
+            arm_condition="library-static-history",
+            task_digest=boolean_procedure_task_digest(task=task),
+            task_profile_digest=task_profile, generation_index=0,
+            history_source_ids=["seed"],
+            history_closure_digests=[receipt["close_digest"]],
+            strategy_revision_digests=REVISIONS,
+            selection_record=task_selection,
+            procedure_archive_digest=ARCHIVE_DIGEST,
+            library_inventory_digest=inventory_digest))
+    library_request = {**history_request,
+        "generation_index": 0, "strategy_policy": library_policies[0]}
+    library_attested = _process_request(request=library_request,
+        cohort=cohort, seed_cohort=seed_cohort, key=key,
+        public_key=public, key_id=KEY_ID)
+    assert library_attested["strategy_policy"] == library_policies[0]
+    library_batch_request = {key: value
+        for key, value in library_request.items()
+        if key != "strategy_policy"}
+    library_batch_request.update({
+        "action": "history_policy_attestation_batch",
+        "strategy_policies": library_policies})
+    library_batch = _process_request(request=library_batch_request,
+        cohort=cohort, seed_cohort=seed_cohort, key=key,
+        public_key=public, key_id=KEY_ID)
+    assert [entry["strategy_policy"]
+        for entry in library_batch["policy_attestations"]] == library_policies
+
     generation_close_results = {}
     for condition in cohort["conditions"]:
         generation_close_results[condition] = {}

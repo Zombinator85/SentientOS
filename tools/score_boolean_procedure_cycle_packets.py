@@ -4553,7 +4553,9 @@ def _process_request(*, request: Mapping[str, Any],
                 "strategy_revision_digests"],
             selection_record=selection,
             procedure_archive_digest=supplied[
-                "procedure_archive_digest"])
+                "procedure_archive_digest"],
+            library_inventory_digest=supplied.get(
+                "library_inventory_digest"))
         if dict(supplied) != expected_policy:
             raise CycleOraclePacketError(
                 "cycle_oracle_history_policy_replay_mismatch")
@@ -4765,7 +4767,9 @@ def _process_request(*, request: Mapping[str, Any],
                     "strategy_revision_digests"],
                 selection_record=selection,
                 procedure_archive_digest=first[
-                    "procedure_archive_digest"])
+                    "procedure_archive_digest"],
+                library_inventory_digest=supplied.get(
+                    "library_inventory_digest"))
             if supplied != expected_policy:
                 raise CycleOraclePacketError(
                     "cycle_oracle_history_policy_replay_mismatch")
