@@ -92,6 +92,67 @@ three target generations; the total also includes seed and preparation stages.
 The external archive's original acquisition-process cost is unavailable, so
 these totals are not the full cost of creating and using the library.
 
+## Fresh-source CPU baseline in the Boolean-output family
+
+A separate frozen three-generation run acquired its source procedures in the
+same lifecycle and then evaluated 18 fresh target tasks in the existing
+`text-procedure-v1` family. Each generation had six tasks and all seven matched
+conditions. The source cohort contained 18 tasks and produced an archive of 18
+qualified candidates. The target roster had no task, context, or input overlap
+with either the source cohort or strategy-history seed.
+
+All seven conditions qualified 6/6 target tasks in every generation. Each
+scored 18/18 held-out cases in generations 0 and 1, and 17/18 in generation 2.
+The same one held-out miss occurred across every condition in generation 2.
+Candidate evaluations and held-out totals were:
+
+| Gen. | No library, no history | Library, no history | No library, static | Library, static | No library, cumulative | Library, cumulative | Ordinary exposure | Held-out per condition |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 72 | 72 | 106 | 106 | 106 | 106 | 72 | 18/18 |
+| 1 | 966 | 960 | 72 | 72 | 966 | 960 | 966 | 18/18 |
+| 2 | 13,634 | 13,625 | 14,026 | 14,017 | 14,026 | 14,017 | 13,634 | 17/18 |
+
+Static and cumulative history selected different strategies for all six tasks
+in generation 1, but selected the same strategies in generations 0 and 2.
+Generation 1 cumulative history used 966 evaluations without the library and
+960 with it, versus 72 for static history in each setting. This search increase
+did not improve qualification or held-out accuracy. By generation 2, static
+and cumulative histories tied on selected strategies and candidate counts.
+
+The full process ledger includes source acquisition, archive publication,
+strategy seeding, all target generations, and shared stage work:
+
+| Stage | Processes | CPU s | Child-wall s |
+| --- | ---: | ---: | ---: |
+| Source cohort preparation | 2 | 0.73 | 1.285 |
+| Source cohort close and qualification | 109 | 23.55 | 46.543 |
+| Qualified archive and library inventory publication | 2 | 0.54 | 1.036 |
+| Confirmatory cohort preparation | 1 | 1.93 | 2.322 |
+| Strategy-history seed close | 112 | 24.38 | 47.456 |
+
+Per-arm target costs are processes and CPU seconds. Shared generation-stage
+costs are reported separately.
+
+| Gen. | No-lib, no history | Library, no history | No-lib, static | Library, static | No-lib, cumulative | Library, cumulative | Exposure | Shared processes / CPU s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 30 / 5.59 | 354 / 64.63 | 25 / 4.15 | 349 / 63.80 | 25 / 4.19 | 349 / 64.05 | 30 / 5.57 | 1 / 0.59 |
+| 1 | 30 / 5.59 | 354 / 65.74 | 25 / 4.42 | 349 / 68.30 | 25 / 4.66 | 349 / 67.96 | 30 / 6.17 | 1 / 0.62 |
+| 2 | 42 / 9.19 | 366 / 70.50 | 37 / 7.75 | 361 / 70.34 | 37 / 8.10 | 361 / 70.69 | 42 / 9.35 | 1 / 0.69 |
+
+Across the complete fresh-source lifecycle, 3,799 bound receipts accounted for
+733.77 CPU seconds, 1,576.712 summed child-wall seconds, and 32.13 MiB peak
+memory. Receipt count and totals matched the checkpoint with no missing or
+unbound receipts. This is the first result here that includes measured source
+acquisition cost; it applies to the Boolean-output text-procedure family.
+
+The typed-sequence family still lacks a fresh-source path. A separate launch
+scored and closed its typed-sequence source cohort, then stopped at the
+archive-to-library compatibility check: the existing fresh-source archive
+contains Boolean-output procedures, while typed-sequence targets require
+text-output procedures. That namespace remains preserved and contributes no
+typed-sequence target result. Supporting typed-sequence fresh acquisition
+requires a concrete archive qualification path for text-output procedures.
+
 ## Interpretation and next step
 
 This pilot establishes that the retained archive can support reliable
@@ -102,12 +163,15 @@ improved, or that the result transfers beyond this task family. The observed
 library advantage is confounded with access to the retained archive, and its
 historical acquisition cost is missing.
 
-The next baseline should measure fresh source acquisition and target use under
-the same cost ledger, retaining the per-generation depth balance and matched
-static-versus-cumulative controls. Compare cost and success by depth, and
-measure whether history harms any stratum before investigating automatic
-abstraction discovery. This result alone does not justify expanding the
-architecture.
+The fresh-source text-family baseline shows the same cumulative-history
+limitation under a complete cost ledger: the history changed selection in one
+later generation and increased search, without improving outcomes. It does not
+establish a depth-specific cost curve because this family has no certified
+minimum-depth balance. The next baseline should extend fresh source acquisition
+to typed-sequence procedures through an independently qualified text-output
+archive path, then measure source-plus-target cost and success by certified
+depth. Preserve static and cumulative controls and test negative transfer
+before investigating automatic abstraction discovery.
 
 The cohort, private keys, task-level packets, raw receipts, and machine paths
 remain outside Git. The independent audit verified the frozen protocol and
@@ -121,3 +185,10 @@ Public-safe evidence bindings:
 - Protocol digest: `sha256:39d6e2e854687b93bab911bee3703cf64377323bc54732473ca9f54054e3fd0a`
 - Target cohort digest: `sha256:bebbe654489d02c569469d742a818e80059cb33763f2af5ba0e90b15c557ae59`
 - Strategy-history seed digest: `sha256:522b7a1ee2be7f5ab0614862d1075265d6da3ad2c9a1dcdd8a5c03af528bf089`
+
+Fresh-source baseline bindings:
+
+- Protocol digest: `sha256:2da5e3dde2c7e9ac0cea96c066c7d20d3689e338891e7f82571cdf404ea74821`
+- Target cohort digest: `sha256:ee8bece022b210fde9ae1e6a79a550726b308c0eb8810e93ae2f733fc16dd121`
+- Strategy-history seed digest: `sha256:4f6cc57fb8bbc07b51a3276338ddde9f9563e2eceaea99cabf1929137112a278`
+- Source close digest: `sha256:1442c18dabd55c44b7844ee101eabe7d9e5de06e57e133d049ed546a97e42f0f`
