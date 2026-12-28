@@ -1381,14 +1381,17 @@ def test_runtime_launches_treatment_request_and_binds_response_digest(
 
 
 @pytest.mark.parametrize(("search_status", "response_status",
-        "candidate_qualified", "feedback_status", "result_status"), [
-    ("candidate_found", "candidate", True, "qualified", "qualified"),
+        "candidate_qualified", "feedback_status", "result_status",
+        "max_attempts"), [
+    ("candidate_found", "candidate", True, "qualified", "qualified", 2),
     ("search_budget_exceeded", "abstained", False,
-        "rejected_and_excluded", "search_budget_exceeded"),
+        "rejected_and_excluded", "search_budget_exceeded", 2),
+    ("candidate_found", "candidate", False, "rejected_and_excluded",
+        "attempt_limit_reached", 2),
 ])
 def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
         search_status, response_status, candidate_qualified, feedback_status,
-        result_status):
+        result_status, max_attempts):
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw)
@@ -1435,7 +1438,8 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
                 "peak_memory_bytes": 100})
 
     def score_request(self, **kwargs):
-        assert kwargs["response_name"] == "treat-p0.response.json"
+        assert kwargs["response_name"].startswith("treat-p")
+        assert kwargs["response_name"].endswith(".response.json")
         assert kwargs["seed_cohort_digest"] == "sha256:" + "f" * 64
         return score_packet, {"wall_clock_ns": 2, "cpu_time_ns": 2,
             "peak_memory_bytes": 200}
@@ -1453,12 +1457,20 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
         treatment_binding_attestation=binding_attestation,
         acquisition_release=release, protocol_digest=protocol_digest,
         scorer_software_digest=scorer_digest, signing_key_id=key_id,
-        oracle_public_key=public)
+        oracle_public_key=public, max_attempts=max_attempts)
     assert result["status"] == result_status
-    assert result["runner_response_name"] == "treat-p0.response.json"
+    assert result["runner_response_name"] == (
+        f"treat-p{max_attempts - 1 if result_status == 'attempt_limit_reached' else 0}"
+        ".response.json")
+    expected_attempts = max_attempts if result_status == "attempt_limit_reached" else 1
     assert [item[2]["action"] for item in requests] == [
-        "propose", "qualification_feedback"]
-    assert len(costs) == 3
+        action for _ in range(expected_attempts)
+        for action in ("propose", "qualification_feedback")]
+    assert len(costs) == 3 * expected_attempts
+    if result_status == "attempt_limit_reached":
+        assert result["runner_packet"] == proposal
+        assert result["qualification_packet"] == score_packet
+        assert result["feedback_packet"] == feedback
 
 
 def test_treatment_generation_orchestrator_closes_all_matched_arms(
@@ -1523,7 +1535,10 @@ def test_treatment_generation_orchestrator_closes_all_matched_arms(
             response_name = kwargs["request_prefix"] + "-p0.response.json"
             packet = {"candidate_evaluations": 9,
                 "candidate_example_evaluations": 18}
-            return {"status": "qualified",
+            status = ("attempt_limit_reached" if len([
+                call for call in self.calls if call[0] == "acquire"]) == 1
+                else "qualified")
+            return {"status": status,
                 "runner_response_name": response_name,
                 "runner_packet": packet}, [{
                     "wall_clock_ns": 2, "cpu_time_ns": 1,
@@ -1552,6 +1567,8 @@ def test_treatment_generation_orchestrator_closes_all_matched_arms(
     assert packet["close_receipt"]["generation_index"] == 1
     assert set(results) == set(conditions)
     assert all(len(rows) == 2 for rows in results.values())
+    assert sum(row["acquisition_status"] == "attempt_limit_reached"
+        for rows in results.values() for row in rows) == 1
     assert len(costs) == 13
     assert close_cost == {"wall_clock_ns": 3, "cpu_time_ns": 2,
         "peak_memory_bytes": 3}
