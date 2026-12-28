@@ -17,26 +17,28 @@ from tools.boolean_procedure_cycle_library import (
     verify_cycle_library_candidate_inventory,
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
+    TREATMENT_ARM_CONDITION_V2,
+    TREATMENT_BINDING_SCHEMA_V2,
     CycleTreatmentBindingError,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
 )
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
+    _validate_acquisition_release,
     as_program_response,
     propose_next_cycle_candidate,
-    _validate_acquisition_release,
-)
-from tools.stitch_program_candidate_search import (
-    StitchCandidateSearchError,
-    propose_stitch_program_template_candidate,
-    verify_stitch_program_template,
 )
 from tools.stitch_procedure_template import (
     StitchProcedureTemplateError,
     propose_sequence_stitch_template_candidate,
     propose_text_stitch_template_candidate,
     verify_text_rewrite_template,
+)
+from tools.stitch_program_candidate_search import (
+    StitchCandidateSearchError,
+    propose_stitch_program_template_candidate,
+    verify_stitch_program_template,
 )
 
 TREATMENT_ARM_CONDITION = {
@@ -127,10 +129,15 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
         raise CycleTreatmentRunnerError(
             "cycle_treatment_runner_input_type_invalid")
     treatment_id = binding["treatment_id"]
-    if (treatment_id not in TREATMENT_ARM_CONDITION
+    arm_conditions = (TREATMENT_ARM_CONDITION_V2
+        if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V2 else
+        TREATMENT_ARM_CONDITION)
+    library_treatments = {"retained_procedure", "retained_static",
+        "retained_cumulative"}
+    if (treatment_id not in arm_conditions
             or (treatment_id == "primitive"
                 and (library_inventory is not None or stitch_template is not None))
-            or (treatment_id == "retained_procedure"
+            or (treatment_id in library_treatments
                 and (library_inventory is None or stitch_template is not None))
             or (treatment_id == "stitch_abstraction"
                 and (stitch_template is None or library_inventory is not None))):
@@ -146,7 +153,7 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
             strategy_order=DEFAULT_STRATEGY_ORDER,
             max_candidate_evaluations=max_candidate_evaluations,
             event_observer=event_observer)
-    elif treatment_id == "retained_procedure":
+    elif treatment_id in library_treatments:
         if library_inventory is None:
             raise CycleTreatmentRunnerError(
                 "cycle_treatment_runner_material_scope_invalid")
@@ -239,7 +246,7 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
             "cycle_treatment_runner_search_status_invalid")
     return {
         "treatment_id": treatment_id,
-        "arm_condition": TREATMENT_ARM_CONDITION[treatment_id],
+        "arm_condition": arm_conditions[treatment_id],
         "treatment_binding_digest": binding["binding_digest"],
         "task_digest": task_digest,
         "status": proposal["status"],

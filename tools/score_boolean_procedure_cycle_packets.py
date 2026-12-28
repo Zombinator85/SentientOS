@@ -48,6 +48,8 @@ from tools.boolean_procedure_cycle_strategy_policy import (
     verify_cycle_strategy_policy_attestation,
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
+    TREATMENT_ARM_CONDITION_V2,
+    TREATMENT_BINDING_SCHEMA_V2,
     create_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
     verify_cycle_treatment_attestation,
@@ -99,6 +101,8 @@ GENERATION_CLOSE_SCHEMA_V3 = (
     "sentientos.boolean_procedure_cycle_generation_close:v3")
 TREATMENT_GENERATION_CLOSE_SCHEMA_V1 = (
     "sentientos.boolean_procedure_cycle_treatment_generation_close:v1")
+TREATMENT_GENERATION_CLOSE_SCHEMA_V2 = (
+    "sentientos.boolean_procedure_cycle_treatment_generation_close:v2")
 FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v4"
 SEQUENCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v5"
 EXTERNAL_SEQUENCE_FREEZE_SCHEMA = (
@@ -139,6 +143,7 @@ _IMPLEMENTATION_FILES = tuple(dict.fromkeys((*_SCORER_FILES,
     "tools/prepare_cognition_cycle_cohort.py",
     "tools/prepare_cognition_cycle_frozen_cohorts.py",
     "tools/prepare_boolean_procedure_cycle_seed_archive.py",
+    "tools/prepare_boolean_procedure_cycle_treatment_archive.py",
     "tools/run_boolean_procedure_cycle_acquisition.py",
     "tools/run_boolean_procedure_cycle_treatment_runner.py",
     "tools/boolean_procedure_cycle_treatment_lifecycle.py",
@@ -516,7 +521,10 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
         raise CycleOraclePacketError(
             "cycle_oracle_treatment_binding_invalid") from exc
     treatment_id = binding["treatment_id"]
-    if (TREATMENT_ARM_CONDITION.get(treatment_id) != arm_condition
+    arm_condition_map = (TREATMENT_ARM_CONDITION_V2
+        if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V2 else
+        TREATMENT_ARM_CONDITION)
+    if (arm_condition_map.get(treatment_id) != arm_condition
             or binding["task_digest"] != task_digest
             or binding["protocol_digest"] != protocol_digest
             or binding["search_implementation_digest"]
@@ -613,8 +621,9 @@ def close_treatment_generation_packet(*, cohort: Mapping[str, Any],
         treatment_binding_attestations: Mapping[
             str, Mapping[str, Mapping[str, Any]]],
         protocol_digest: str, scorer_software_digest: str,
-        signing_key_id: str, public_key: bytes, signer: Any) -> dict[str, Any]:
-    """Close the three matched procedure treatments behind a qualification barrier.
+        signing_key_id: str, public_key: bytes, signer: Any,
+        treatment_version: str = "v1") -> dict[str, Any]:
+    """Close one matched treatment protocol behind a qualification barrier.
 
     The function validates and independently scores every acquisition and
     qualification response before evaluating any held-out input. Failed or
@@ -623,7 +632,19 @@ def close_treatment_generation_packet(*, cohort: Mapping[str, Any],
     scores. The legacy generation-close API and its frozen protocols are not
     changed.
     """
-    treatment_ids = ("primitive", "retained_procedure", "stitch_abstraction")
+    if treatment_version == "v1":
+        treatment_ids = ("primitive", "retained_procedure",
+            "stitch_abstraction")
+        arm_condition_map = TREATMENT_ARM_CONDITION
+        close_schema = TREATMENT_GENERATION_CLOSE_SCHEMA_V1
+    elif treatment_version == "v2":
+        treatment_ids = ("primitive", "retained_static",
+            "retained_cumulative")
+        arm_condition_map = TREATMENT_ARM_CONDITION_V2
+        close_schema = TREATMENT_GENERATION_CLOSE_SCHEMA_V2
+    else:
+        raise CycleOraclePacketError(
+            "cycle_oracle_treatment_generation_version_invalid")
     if (not isinstance(cohort, Mapping)
             or not _valid_digest(protocol_digest)
             or not _valid_digest(scorer_software_digest)
@@ -652,7 +673,7 @@ def close_treatment_generation_packet(*, cohort: Mapping[str, Any],
     task_digests_by_treatment: dict[str, set[str]] = {}
     source_archive_digests: set[str] = set()
     for treatment_id in treatment_ids:
-        arm_condition = TREATMENT_ARM_CONDITION[treatment_id]
+        arm_condition = arm_condition_map[treatment_id]
         tasks = tasks_by_condition.get(arm_condition)
         packets = runner_packets[treatment_id]
         bindings = treatment_bindings[treatment_id]
@@ -729,7 +750,7 @@ def close_treatment_generation_packet(*, cohort: Mapping[str, Any],
     # passed the complete schema, binding, and qualification validation above.
     final_score_packets: dict[str, dict[str, dict[str, Any]]] = {}
     for treatment_id in treatment_ids:
-        arm_condition = TREATMENT_ARM_CONDITION[treatment_id]
+        arm_condition = arm_condition_map[treatment_id]
         final_score_packets[treatment_id] = {}
         for task_digest in sorted(task_digests_by_treatment[treatment_id]):
             task = _find_task(cohort=cohort,
@@ -759,7 +780,7 @@ def close_treatment_generation_packet(*, cohort: Mapping[str, Any],
             }
 
     close_semantic = {
-        "schema_version": TREATMENT_GENERATION_CLOSE_SCHEMA_V1,
+        "schema_version": close_schema,
         "cohort_digest": _digest(cohort),
         "cohort_id": cohort.get("cohort_id"),
         "generation_index": generation_index,
@@ -985,10 +1006,20 @@ def verify_treatment_generation_close_attestation(*,
             "generation_index", "close_digest",
             "all_candidates_qualified_before_heldout_scoring", "authority",
             "signature"}
+        close_schema = (close_receipt.get("schema_version")
+            if isinstance(close_receipt, Mapping) else None)
+        expected_treatments = (
+            ["primitive", "retained_procedure", "stitch_abstraction"]
+            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V1 else
+            ["primitive", "retained_static", "retained_cumulative"]
+            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V2 else None)
         if (not isinstance(close_receipt, Mapping)
                 or set(close_receipt) != receipt_fields
-                or close_receipt.get("schema_version")
-                    != TREATMENT_GENERATION_CLOSE_SCHEMA_V1
+                or expected_treatments is None
+                or close_receipt.get("treatment_ids") != expected_treatments
+                or close_receipt.get("schema_version") not in {
+                    TREATMENT_GENERATION_CLOSE_SCHEMA_V1,
+                    TREATMENT_GENERATION_CLOSE_SCHEMA_V2}
                 or close_receipt.get("cohort_digest") != cohort_digest
                 or not _valid_digest(cohort_digest)
                 or not _valid_digest(protocol_digest)
@@ -4251,10 +4282,15 @@ def _process_request(*, request: Mapping[str, Any],
             scorer_software_digest=request["scorer_software_digest"],
             signing_key_id=key_id, public_key=public_key, signer=key.sign)
         return {**packet, "oracle_public_key_hex": public_key.hex()}
-    if request.get("action") == "treatment_generation_close":
+    if request.get("action") in {
+            "treatment_generation_close",
+            "procedure_history_generation_close_v2"}:
+        treatment_version = ("v2" if request.get("action")
+            == "procedure_history_generation_close_v2" else "v1")
+        treatment_arm_map = (TREATMENT_ARM_CONDITION_V2
+            if treatment_version == "v2" else TREATMENT_ARM_CONDITION)
         expected = common | {"generation_index", "treatment_results"}
-        treatment_ids = {"primitive", "retained_procedure",
-            "stitch_abstraction"}
+        treatment_ids = set(treatment_arm_map)
         if (set(request) != expected
                 or type(request.get("generation_index")) is not int
                 or not isinstance(request.get("treatment_results"), Mapping)
@@ -4272,7 +4308,7 @@ def _process_request(*, request: Mapping[str, Any],
         packets_by_treatment: dict[str, dict[str, Mapping[str, Any]]] = {}
         bindings_by_treatment: dict[str, dict[str, Mapping[str, Any]]] = {}
         attestations_by_treatment: dict[str, dict[str, Mapping[str, Any]]] = {}
-        for treatment_id, arm_condition in TREATMENT_ARM_CONDITION.items():
+        for treatment_id, arm_condition in treatment_arm_map.items():
             tasks = tasks_by_condition.get(arm_condition)
             rows = treatment_results[treatment_id]
             if not isinstance(tasks, list) or not isinstance(rows, Mapping):
@@ -4323,7 +4359,8 @@ def _process_request(*, request: Mapping[str, Any],
             treatment_binding_attestations=attestations_by_treatment,
             protocol_digest=request["protocol_digest"],
             scorer_software_digest=request["scorer_software_digest"],
-            signing_key_id=key_id, public_key=public_key, signer=key.sign)
+            signing_key_id=key_id, public_key=public_key, signer=key.sign,
+            treatment_version=treatment_version)
         return packet
     if request.get("action") == "treatment_binding_attestation":
         expected = common | {"generation_index", "arm_condition",

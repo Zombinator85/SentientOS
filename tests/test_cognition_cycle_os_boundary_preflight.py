@@ -1,6 +1,7 @@
 from tools.cognition_cycle_os_boundary_contract import (
     BASELINE_ARMS,
     LIBRARY_ARMS,
+    PROCEDURE_HISTORY_V2_ARMS,
     SOURCE_RESPONSE_GROUP,
     TREATMENT_ARMS,
     valid_custodian_response_group_membership,
@@ -39,6 +40,18 @@ def test_stitch_treatments_use_distinct_runner_identities_and_library_scope():
     assert (TREATMENT_ARMS["retained_procedure"].startswith("lib-")
         and not TREATMENT_ARMS["primitive"].startswith("lib-")
         and not TREATMENT_ARMS["stitch_abstraction"].startswith("lib-"))
+
+
+def test_v2_procedure_history_arms_have_distinct_isolated_identities():
+    assert PROCEDURE_HISTORY_V2_ARMS == {
+        "retained_static": "treat-static-v2",
+        "retained_cumulative": "treat-cumulative-v2",
+    }
+    assert len(set(PROCEDURE_HISTORY_V2_ARMS.values())) == 2
+    assert not set(PROCEDURE_HISTORY_V2_ARMS.values()).intersection({
+        *TREATMENT_ARMS.values(), *BASELINE_ARMS.values(),
+        *LIBRARY_ARMS.values(), "nolib-none", "nolib-static",
+        "nolib-cum", "exposure"})
 
 
 def test_main_library_arms_have_distinct_inventory_directories():

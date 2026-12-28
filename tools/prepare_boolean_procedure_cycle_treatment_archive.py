@@ -24,6 +24,8 @@ from sentientos.experimental_procedural_skill_archive import (
     verify_experimental_procedure_archive,
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
+    TREATMENT_ARM_CONDITION_V2,
+    TREATMENT_BINDING_SCHEMA_V2,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
 )
@@ -47,6 +49,7 @@ from tools.score_boolean_procedure_cycle_packets import (
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _PACKET_SCHEMA = "sentientos.boolean_procedure_cycle_oracle_packet:v1"
 _CLOSE_SCHEMA = "sentientos.boolean_procedure_cycle_treatment_generation_close:v1"
+_CLOSE_SCHEMA_V2 = "sentientos.boolean_procedure_cycle_treatment_generation_close:v2"
 
 
 class CycleTreatmentArchiveError(ValueError):
@@ -71,7 +74,8 @@ def build_cycle_treatment_procedure_archive(*, cohort: Mapping[str, Any],
         close_packet: Mapping[str, Any],
         runner_packets: Mapping[str, Mapping[str, Any]],
         protocol_digest: str, scorer_software_digest: str,
-        signing_key_id: str, oracle_public_key: bytes) -> dict[str, Any]:
+        signing_key_id: str, oracle_public_key: bytes,
+        treatment_version: str = "v1") -> dict[str, Any]:
     """Rebuild target-validated text procedures from one signed close.
 
     Only the selected treatment arm is projected. A candidate is included
@@ -80,10 +84,22 @@ def build_cycle_treatment_procedure_archive(*, cohort: Mapping[str, Any],
     the qualification barrier and held-out scoring, but held-out values are
     never used as procedure validation examples.
     """
+    if treatment_version == "v1":
+        arm_condition_map = TREATMENT_ARM_CONDITION
+        expected_treatment_ids = ["primitive", "retained_procedure",
+            "stitch_abstraction"]
+        close_schema = _CLOSE_SCHEMA
+    elif treatment_version == "v2":
+        arm_condition_map = TREATMENT_ARM_CONDITION_V2
+        expected_treatment_ids = ["primitive", "retained_static",
+            "retained_cumulative"]
+        close_schema = _CLOSE_SCHEMA_V2
+    else:
+        raise CycleTreatmentArchiveError("cycle_treatment_archive_input_invalid")
     if (not isinstance(cohort, Mapping)
             or type(generation_index) is not int
             or not 0 <= generation_index < 3
-            or treatment_id not in TREATMENT_ARM_CONDITION
+            or treatment_id not in arm_condition_map
             or not _valid_digest(protocol_digest)
             or not _valid_digest(scorer_software_digest)
             or not isinstance(signing_key_id, str) or not signing_key_id
@@ -126,7 +142,7 @@ def build_cycle_treatment_procedure_archive(*, cohort: Mapping[str, Any],
 
     close_receipt = close_packet.get("close_receipt")
     if (not isinstance(close_receipt, Mapping)
-            or close_receipt.get("schema_version") != _CLOSE_SCHEMA
+            or close_receipt.get("schema_version") != close_schema
             or close_receipt.get("cohort_id") != cohort.get("cohort_id")
             or close_receipt.get("generation_index") != generation_index
             or not verify_treatment_generation_close_attestation(
@@ -139,7 +155,7 @@ def build_cycle_treatment_procedure_archive(*, cohort: Mapping[str, Any],
             "cycle_treatment_archive_close_attestation_invalid")
 
     try:
-        arm_condition = TREATMENT_ARM_CONDITION[treatment_id]
+        arm_condition = arm_condition_map[treatment_id]
         tasks = cohort["generations"][generation_index][
             "tasks_by_condition"][arm_condition]
     except (IndexError, KeyError, TypeError) as exc:
@@ -151,8 +167,7 @@ def build_cycle_treatment_procedure_archive(*, cohort: Mapping[str, Any],
             or set(runner_packets) != set(tasks_by_digest)
             or close_receipt.get("treatment_task_digests")
                 != sorted(tasks_by_digest)
-            or close_receipt.get("treatment_ids") != [
-                "primitive", "retained_procedure", "stitch_abstraction"]):
+            or close_receipt.get("treatment_ids") != expected_treatment_ids):
         raise CycleTreatmentArchiveError(
             "cycle_treatment_archive_roster_mismatch")
     final_packets = close_packet.get("final_score_packets")
@@ -187,6 +202,9 @@ def build_cycle_treatment_procedure_archive(*, cohort: Mapping[str, Any],
             raise CycleTreatmentArchiveError(
                 "cycle_treatment_archive_binding_invalid") from exc
         if (binding.get("treatment_id") != treatment_id
+                or (treatment_version == "v2") != (
+                    binding.get("schema_version")
+                    == TREATMENT_BINDING_SCHEMA_V2)
                 or binding.get("task_digest") != task_digest
                 or binding.get("protocol_digest") != protocol_digest
                 or binding.get("source_archive_digest")
@@ -521,15 +539,17 @@ def build_cycle_cumulative_generation_material(*, seed_archive: Mapping[str, Any
         runner_packets: Mapping[str, Mapping[str, Any]],
         protocol_digest: str, scorer_software_digest: str,
         signing_key_id: str, oracle_public_key: bytes,
-        input_type: str = "text", output_type: str = "boolean"
+        input_type: str = "text", output_type: str = "boolean",
+        treatment_version: str = "v1"
         ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Project one signed generation and bind its next static/cumulative pair.
 
     The input archive must already descend from the frozen seed. Only the
-    retained-procedure arm's independently closed qualification rows are
-    projected. The returned cumulative archive appends those procedures, and
-    the static/cumulative inventories are both derived from that exact new
-    archive digest. A zero-growth generation remains a valid matched result.
+    retained-procedure arm in v1 or retained-cumulative arm in v2 is projected
+    from independently closed qualification rows. The returned cumulative
+    archive appends those procedures, and the static/cumulative inventories
+    are both derived from that exact new archive digest. A zero-growth
+    generation remains a valid matched result.
     """
     try:
         seed = verify_experimental_procedure_archive(seed_archive)
@@ -549,14 +569,21 @@ def build_cycle_cumulative_generation_material(*, seed_archive: Mapping[str, Any
         raise CycleTreatmentArchiveError(
             "cycle_treatment_archive_generation_binding_invalid")
 
+    generation_treatment_id = ("retained_procedure"
+        if treatment_version == "v1" else "retained_cumulative"
+        if treatment_version == "v2" else None)
+    if generation_treatment_id is None:
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_generation_version_invalid")
     generation_archive = None
     try:
         generation_archive = build_cycle_treatment_procedure_archive(
             cohort=cohort, generation_index=generation_index,
-            treatment_id="retained_procedure", close_packet=close_packet,
+            treatment_id=generation_treatment_id, close_packet=close_packet,
             runner_packets=runner_packets, protocol_digest=protocol_digest,
             scorer_software_digest=scorer_software_digest,
-            signing_key_id=signing_key_id, oracle_public_key=oracle_public_key)
+            signing_key_id=signing_key_id, oracle_public_key=oracle_public_key,
+            treatment_version=treatment_version)
     except CycleTreatmentArchiveError as exc:
         if str(exc) != "cycle_treatment_archive_no_qualified_candidates":
             raise
@@ -575,6 +602,8 @@ def build_cycle_cumulative_generation_material(*, seed_archive: Mapping[str, Any
     semantic = {
         "schema_version":
             "sentientos.boolean_procedure_cycle_generation_material:v1",
+        "treatment_version": treatment_version,
+        "generation_treatment_id": generation_treatment_id,
         "generation_index": generation_index,
         "seed_archive_digest": seed["archive_digest"],
         "prior_cumulative_archive_digest": prior["archive_digest"],

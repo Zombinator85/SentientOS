@@ -5,6 +5,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tools.boolean_procedure_cycle_treatment_binding import (
+    TREATMENT_BINDING_SCHEMA_V2,
     CycleTreatmentBindingError,
     build_cycle_treatment_binding,
     create_cycle_treatment_attestation,
@@ -105,3 +106,38 @@ def test_custodian_attestation_binds_exact_treatment_packet():
         binding=binding, scorer_software_digest=DIGEST_A,
         signing_key_id="pilot-custodian", public_key=public_key,
         attestation=attestation)
+
+
+@pytest.mark.parametrize("treatment,material", [
+    ("primitive", None),
+    ("retained_static", DIGEST_A),
+    ("retained_cumulative", DIGEST_B),
+])
+def test_v2_binding_and_attestation_are_versioned_and_isolated(
+        treatment, material):
+    binding = build_cycle_treatment_binding(
+        treatment_id=treatment, task_digest=DIGEST_A,
+        protocol_digest=DIGEST_B, source_archive_digest=DIGEST_C,
+        search_implementation_digest=DIGEST_A,
+        max_candidate_evaluations=100,
+        authorized_material_digest=material,
+        schema_version=TREATMENT_BINDING_SCHEMA_V2)
+    assert binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V2
+    assert verify_cycle_treatment_binding(binding=binding) == binding
+
+    key = Ed25519PrivateKey.generate()
+    public_key = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    attestation = create_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=DIGEST_B,
+        signing_key_id="pilot-v2-custodian", signer=key.sign)
+    assert verify_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=DIGEST_B,
+        signing_key_id="pilot-v2-custodian", public_key=public_key,
+        attestation=attestation)
+
+
+def test_v1_binding_contract_does_not_accept_v2_treatment_ids():
+    with pytest.raises(CycleTreatmentBindingError,
+            match="cycle_treatment_binding_input_invalid"):
+        _binding("retained_cumulative", DIGEST_A)

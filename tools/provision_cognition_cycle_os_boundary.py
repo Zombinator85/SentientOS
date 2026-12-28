@@ -1,8 +1,8 @@
 """Provision isolated WSL identities and directories for cognition arms.
 
 Run as root inside WSL after installing the custodian and oracle accounts.
-This provisions the seven cycle arms, four history-baseline arms, and three
-Stitch-comparison treatment arms.
+This provisions the seven cycle arms, four history-baseline arms, three
+Stitch-comparison treatment arms, and two v2 procedure-history library arms.
 The operation is additive and refuses to replace directories or accounts.
 """
 from __future__ import annotations
@@ -15,13 +15,23 @@ import subprocess
 from pathlib import Path
 
 try:
-    from .cognition_cycle_paths import BASE_ROOT, cycle_root, cycle_run_id
     from .cognition_cycle_os_boundary_contract import (
-        BASELINE_ARMS, LIBRARY_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS)
+        BASELINE_ARMS,
+        LIBRARY_ARMS,
+        PROCEDURE_HISTORY_V2_ARMS,
+        SOURCE_RESPONSE_GROUP,
+        TREATMENT_ARMS,
+    )
+    from .cognition_cycle_paths import BASE_ROOT, cycle_root, cycle_run_id
 except ImportError:  # direct `python tools/provision_...py` invocation
-    from cognition_cycle_paths import BASE_ROOT, cycle_root, cycle_run_id
     from cognition_cycle_os_boundary_contract import (
-        BASELINE_ARMS, LIBRARY_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS)
+        BASELINE_ARMS,
+        LIBRARY_ARMS,
+        PROCEDURE_HISTORY_V2_ARMS,
+        SOURCE_RESPONSE_GROUP,
+        TREATMENT_ARMS,
+    )
+    from cognition_cycle_paths import BASE_ROOT, cycle_root, cycle_run_id
 
 
 ROOT = cycle_root()
@@ -46,7 +56,8 @@ ARMS = {
     "library-cumulative-history": "lib-cum",
     "ordinary-exposure": "exposure",
 }
-RUNNER_ARMS = {**ARMS, **BASELINE_ARMS, **TREATMENT_ARMS}
+RUNNER_ARMS = {**ARMS, **BASELINE_ARMS, **TREATMENT_ARMS,
+    **PROCEDURE_HISTORY_V2_ARMS}
 
 
 def _command(*args: str) -> None:
@@ -233,7 +244,7 @@ def provision() -> None:
     os.chown(ARM_LIBRARY_INVENTORIES, custodian.pw_uid,
         grp.getgrnam(LIBRARY_GROUP).gr_gid)
     os.chmod(ARM_LIBRARY_INVENTORIES, 0o2750)
-    for _, slug in LIBRARY_ARMS.items():
+    for slug in LIBRARY_ARMS.values():
         arm_directory = ARM_LIBRARY_INVENTORIES / slug
         if not arm_directory.exists():
             arm_directory.mkdir(mode=0o2750)
@@ -271,7 +282,7 @@ def provision() -> None:
                 != grp.getgrnam(LIBRARY_GROUP).gr_gid
             or stat.S_IMODE(arm_inventory_root_stat.st_mode) != 0o2750):
         raise RuntimeError("arm_library_inventory_root_owner_or_mode_invalid")
-    for _, slug in LIBRARY_ARMS.items():
+    for slug in LIBRARY_ARMS.values():
         arm_directory = ARM_LIBRARY_INVENTORIES / slug
         arm_stat = os.stat(arm_directory)
         if (arm_stat.st_uid != custodian.pw_uid

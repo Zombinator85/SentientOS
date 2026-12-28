@@ -35,6 +35,9 @@ from tools.boolean_procedure_cycle_treatment_runner import (
     current_treatment_search_implementation_digest,
     propose_treatment_candidate,
 )
+from tools.cognition_cycle_os_boundary_contract import (
+    PROCEDURE_HISTORY_V2_ARMS,
+)
 from tools.cognition_cycle_paths import cycle_root
 
 _ROOT = cycle_root()
@@ -42,7 +45,10 @@ _SLUGS = {
     "primitive": "treat-primitive",
     "retained_procedure": "lib-treat-retained",
     "stitch_abstraction": "treat-stitch",
+    **PROCEDURE_HISTORY_V2_ARMS,
 }
+_LIBRARY_TREATMENT_IDS = {
+    "retained_procedure", "retained_static", "retained_cumulative"}
 _REQUEST_SCHEMA = "sentientos.boolean_procedure_cycle_treatment_request:v1"
 _OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_treatment_output:v1"
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.json\Z")
@@ -144,7 +150,7 @@ def _validate_request(*, request: Mapping[str, Any], treatment_id: str
         "treatment_binding", "treatment_attestation", "oracle_public_key_hex"}
     if action == "propose":
         expected = common | {"acquisition_release", "max_candidate_evaluations"}
-        if treatment_id == "retained_procedure":
+        if treatment_id in _LIBRARY_TREATMENT_IDS:
             expected.add("library_inventory")
         elif treatment_id == "stitch_abstraction":
             expected.add("stitch_template")
@@ -261,7 +267,7 @@ def run_treatment_request(*, request_name: str) -> dict[str, Any]:
                 acquisition_release=release)
         if state["status"] == "searching":
             material = ("library_inventory"
-                if treatment_id == "retained_procedure" else
+                if treatment_id in _LIBRARY_TREATMENT_IDS else
                 "stitch_template" if treatment_id == "stitch_abstraction"
                 else None)
             kwargs = {} if material is None else {material: request[material]}

@@ -19,6 +19,8 @@ from tools.boolean_procedure_cycle_library import (
     verify_cycle_library_candidate_inventory,
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
+    TREATMENT_ARM_CONDITION_V2,
+    TREATMENT_BINDING_SCHEMA_V2,
     build_cycle_treatment_binding,
     create_cycle_treatment_attestation,
 )
@@ -59,7 +61,7 @@ def _digest(value):
 
 
 def _closed_generation(generation_index=1,
-        source_archive_digest=SOURCE_ARCHIVE):
+        source_archive_digest=SOURCE_ARCHIVE, treatment_version="v1"):
     cohort, _ = prepare_cognition_cycle_cohort(
         cycle_design_digest="sha256:" + "d" * 64,
         target_tasks_per_generation=6)
@@ -71,7 +73,9 @@ def _closed_generation(generation_index=1,
     all_bindings = {}
     all_attestations = {}
 
-    for treatment_id, arm_condition in TREATMENT_ARM_CONDITION.items():
+    treatment_arm_map = (TREATMENT_ARM_CONDITION_V2
+        if treatment_version == "v2" else TREATMENT_ARM_CONDITION)
+    for treatment_id, arm_condition in treatment_arm_map.items():
         all_runner_packets[treatment_id] = {}
         all_bindings[treatment_id] = {}
         all_attestations[treatment_id] = {}
@@ -86,7 +90,9 @@ def _closed_generation(generation_index=1,
                 source_archive_digest=source_archive_digest,
                 search_implementation_digest=search_digest,
                 max_candidate_evaluations=100,
-                authorized_material_digest=material)
+                authorized_material_digest=material,
+                **({"schema_version": TREATMENT_BINDING_SCHEMA_V2}
+                    if treatment_version == "v2" else {}))
             binding_attestation = create_cycle_treatment_attestation(
                 binding=binding, scorer_software_digest=SCORER,
                 signing_key_id=KEY_ID, signer=key.sign)
@@ -118,7 +124,8 @@ def _closed_generation(generation_index=1,
         treatment_bindings=all_bindings,
         treatment_binding_attestations=all_attestations,
         protocol_digest=PROTOCOL, scorer_software_digest=SCORER,
-        signing_key_id=KEY_ID, public_key=public, signer=key.sign)
+        signing_key_id=KEY_ID, public_key=public, signer=key.sign,
+        treatment_version=treatment_version)
     return cohort, generation_index, key, public, all_runner_packets, close
 
 
@@ -328,16 +335,16 @@ def test_cumulative_generation_material_chains_two_closed_generations():
 
     for generation_index in (1, 2):
         cohort, _, _, public, runner_packets, close = _closed_generation(
-            generation_index, cumulative["archive_digest"])
+            generation_index, cumulative["archive_digest"], "v2")
         cumulative, static_inventory, cumulative_inventory, receipt = (
             build_cycle_cumulative_generation_material(
                 seed_archive=seed_archive,
                 prior_cumulative_archive=cumulative, cohort=cohort,
                 generation_index=generation_index, close_packet=close,
-                runner_packets=runner_packets["retained_procedure"],
+                runner_packets=runner_packets["retained_cumulative"],
                 protocol_digest=PROTOCOL,
                 scorer_software_digest=SCORER, signing_key_id=KEY_ID,
-                oracle_public_key=public))
+                oracle_public_key=public, treatment_version="v2"))
         assert static_inventory["procedure_archive_digest"] == \
             cumulative_inventory["procedure_archive_digest"] == \
             cumulative["archive_digest"]

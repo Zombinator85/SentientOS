@@ -1,22 +1,37 @@
-"""Closed, answer-free treatment bindings for the Stitch comparison pilot.
+"""Closed, answer-free bindings for matched procedure treatment arms.
 
 This module validates what a runner is authorized to use. It does not launch
-the runner, verify filesystem isolation, or authorize qualification.
+the runner, verify filesystem isolation, or authorize qualification. The v1
+contract keeps the primitive/retained-procedure/Stitch comparison fixed; v2
+binds primitive, static-seed, and cumulative-procedure arms separately.
 """
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import json
 import re
 from collections.abc import Mapping
 from typing import Any
 
+from cryptography.exceptions import InvalidSignature
+
 TREATMENT_BINDING_SCHEMA = (
     "sentientos.boolean_procedure_cycle_treatment_binding:v1")
 TREATMENT_ATTESTATION_SCHEMA = (
     "sentientos.boolean_procedure_cycle_treatment_attestation:v1")
 TREATMENTS = {"primitive", "retained_procedure", "stitch_abstraction"}
+TREATMENT_BINDING_SCHEMA_V2 = (
+    "sentientos.boolean_procedure_cycle_treatment_binding:v2")
+TREATMENT_ATTESTATION_SCHEMA_V2 = (
+    "sentientos.boolean_procedure_cycle_treatment_attestation:v2")
+TREATMENTS_V2 = {"primitive", "retained_static", "retained_cumulative"}
+TREATMENT_ARM_CONDITION_V2 = {
+    "primitive": "no-library-no-history",
+    "retained_static": "library-no-history",
+    "retained_cumulative": "ordinary-exposure",
+}
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 
@@ -41,7 +56,8 @@ def _valid_digest(value: Any) -> bool:
 def build_cycle_treatment_binding(*, treatment_id: str, task_digest: str,
         protocol_digest: str, source_archive_digest: str,
         search_implementation_digest: str, max_candidate_evaluations: int,
-        authorized_material_digest: str | None = None
+        authorized_material_digest: str | None = None,
+        schema_version: str = TREATMENT_BINDING_SCHEMA
         ) -> dict[str, Any]:
     """Bind one matched task to exactly one treatment's search material.
 
@@ -52,9 +68,18 @@ def build_cycle_treatment_binding(*, treatment_id: str, task_digest: str,
     """
     if not isinstance(treatment_id, str):
         raise CycleTreatmentBindingError("cycle_treatment_binding_input_invalid")
-    expected_material = treatment_id in {"retained_procedure",
-        "stitch_abstraction"}
-    if (treatment_id not in TREATMENTS
+    if schema_version == TREATMENT_BINDING_SCHEMA:
+        accepted_treatments = TREATMENTS
+        expected_material = treatment_id in {"retained_procedure",
+            "stitch_abstraction"}
+    elif schema_version == TREATMENT_BINDING_SCHEMA_V2:
+        accepted_treatments = TREATMENTS_V2
+        expected_material = treatment_id in {"retained_static",
+            "retained_cumulative"}
+    else:
+        raise CycleTreatmentBindingError(
+            "cycle_treatment_binding_input_invalid")
+    if (treatment_id not in accepted_treatments
             or not _valid_digest(task_digest)
             or not _valid_digest(protocol_digest)
             or not _valid_digest(source_archive_digest)
@@ -66,7 +91,7 @@ def build_cycle_treatment_binding(*, treatment_id: str, task_digest: str,
             or (not expected_material and authorized_material_digest is not None)):
         raise CycleTreatmentBindingError("cycle_treatment_binding_input_invalid")
     semantic = {
-        "schema_version": TREATMENT_BINDING_SCHEMA,
+        "schema_version": schema_version,
         "treatment_id": treatment_id,
         "task_digest": task_digest,
         "protocol_digest": protocol_digest,
@@ -94,11 +119,20 @@ def verify_cycle_treatment_binding(*, binding: Mapping[str, Any]
     semantic = {key: value for key, value in binding.items()
         if key != "binding_digest"}
     treatment = binding.get("treatment_id")
+    schema_version = binding.get("schema_version")
     material_digest = binding.get("authorized_material_digest")
-    expected_material = (isinstance(treatment, str) and treatment in {
-        "retained_procedure", "stitch_abstraction"})
-    if (binding.get("schema_version") != TREATMENT_BINDING_SCHEMA
-            or not isinstance(treatment, str) or treatment not in TREATMENTS
+    if schema_version == TREATMENT_BINDING_SCHEMA:
+        accepted_treatments = TREATMENTS
+        expected_material = (isinstance(treatment, str) and treatment in {
+            "retained_procedure", "stitch_abstraction"})
+    elif schema_version == TREATMENT_BINDING_SCHEMA_V2:
+        accepted_treatments = TREATMENTS_V2
+        expected_material = (isinstance(treatment, str) and treatment in {
+            "retained_static", "retained_cumulative"})
+    else:
+        accepted_treatments = set()
+        expected_material = False
+    if (not isinstance(treatment, str) or treatment not in accepted_treatments
             or not all(_valid_digest(binding.get(key)) for key in (
                 "task_digest", "protocol_digest", "source_archive_digest",
                 "search_implementation_digest"))
@@ -125,8 +159,11 @@ def create_cycle_treatment_attestation(*, binding: Mapping[str, Any],
             or _ID.fullmatch(signing_key_id) is None or not callable(signer)):
         raise CycleTreatmentBindingError(
             "cycle_treatment_attestation_input_invalid")
+    attestation_schema = (TREATMENT_ATTESTATION_SCHEMA
+        if checked["schema_version"] == TREATMENT_BINDING_SCHEMA else
+        TREATMENT_ATTESTATION_SCHEMA_V2)
     payload = {
-        "schema_version": TREATMENT_ATTESTATION_SCHEMA,
+        "schema_version": attestation_schema,
         "protocol_digest": checked["protocol_digest"],
         "scorer_software_digest": scorer_software_digest,
         "signing_key_id": signing_key_id,
@@ -159,6 +196,10 @@ def verify_cycle_treatment_attestation(*, binding: Mapping[str, Any],
         fields = {"schema_version", "protocol_digest", "scorer_software_digest",
             "signing_key_id", "treatment_id", "task_digest", "binding_digest",
             "authority", "signature"}
+        expected_attestation_schema = (
+            TREATMENT_ATTESTATION_SCHEMA
+            if checked["schema_version"] == TREATMENT_BINDING_SCHEMA else
+            TREATMENT_ATTESTATION_SCHEMA_V2)
         if (not _valid_digest(scorer_software_digest)
                 or not isinstance(signing_key_id, str)
                 or _ID.fullmatch(signing_key_id) is None
@@ -166,7 +207,7 @@ def verify_cycle_treatment_attestation(*, binding: Mapping[str, Any],
                 or not isinstance(attestation, Mapping)
                 or set(attestation) != fields
                 or attestation.get("schema_version")
-                    != TREATMENT_ATTESTATION_SCHEMA
+                    != expected_attestation_schema
                 or attestation.get("protocol_digest")
                     != checked["protocol_digest"]
                 or attestation.get("scorer_software_digest")
@@ -188,5 +229,5 @@ def verify_cycle_treatment_attestation(*, binding: Mapping[str, Any],
         Ed25519PublicKey.from_public_bytes(public_key).verify(
             signature, _canonical(payload))
         return True
-    except Exception:
+    except (binascii.Error, InvalidSignature, TypeError, ValueError):
         return False

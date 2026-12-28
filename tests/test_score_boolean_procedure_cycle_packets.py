@@ -3,10 +3,25 @@ from __future__ import annotations
 import json
 
 import pytest
-import tools.score_boolean_procedure_cycle_packets as cycle_packets
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+import tools.score_boolean_procedure_cycle_packets as cycle_packets
+from tools.boolean_procedure_cycle_strategy_policy import (
+    build_cycle_strategy_policy,
+    build_cycle_strategy_seed_policy,
+    create_cycle_strategy_policy_attestation,
+    verify_cycle_strategy_policy_attestation,
+)
+from tools.boolean_procedure_cycle_treatment_binding import (
+    TREATMENT_BINDING_SCHEMA_V2,
+    build_cycle_treatment_binding,
+    create_cycle_treatment_attestation,
+    verify_cycle_treatment_attestation,
+)
+from tools.boolean_procedure_cycle_treatment_runner import (
+    current_treatment_search_implementation_digest,
+)
 from tools.prepare_cognition_cycle_cohort import (
     cycle_task_profile_digest,
     prepare_cognition_cycle_cohort,
@@ -19,32 +34,18 @@ from tools.score_boolean_procedure_cycle_independent import (
     verify_boolean_procedure_score_attestation,
 )
 from tools.score_boolean_procedure_cycle_packets import (
-    _process_request,
-    _valid_oracle_request_name,
     FREEZE_SCHEMA,
     RUNNER_OUTPUT_SCHEMA,
     CycleOraclePacketError,
     _check_freeze,
     _digest,
+    _process_request,
+    _valid_oracle_request_name,
+    close_generation_packet,
     current_implementation_file_digests,
     current_scorer_software_digest,
-    close_generation_packet,
     score_qualification_packet,
     verify_generation_close_attestation,
-)
-from tools.boolean_procedure_cycle_strategy_policy import (
-    build_cycle_strategy_policy,
-    build_cycle_strategy_seed_policy,
-    create_cycle_strategy_policy_attestation,
-    verify_cycle_strategy_policy_attestation,
-)
-from tools.boolean_procedure_cycle_treatment_binding import (
-    build_cycle_treatment_binding,
-    create_cycle_treatment_attestation,
-    verify_cycle_treatment_attestation,
-)
-from tools.boolean_procedure_cycle_treatment_runner import (
-    current_treatment_search_implementation_digest,
 )
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
@@ -52,7 +53,6 @@ from tools.search_boolean_procedure_cycle_candidates import (
     as_program_response,
     propose_next_cycle_candidate,
 )
-
 
 pytestmark = pytest.mark.no_legacy_skip
 
@@ -1691,9 +1691,9 @@ def test_treatment_generation_close_scores_only_after_complete_qualification(
 
     runner_lookup = {}
     treatment_results = {}
-    for treatment_id in runner_packets:
+    for treatment_id, packets in runner_packets.items():
         treatment_results[treatment_id] = {}
-        for task_digest, packet in runner_packets[treatment_id].items():
+        for task_digest, packet in packets.items():
             response_name = (treatment_id + "-" + task_digest[-8:]
                 + ".response.json")
             runner_lookup[(treatment_id, response_name)] = packet
@@ -1743,3 +1743,116 @@ def test_treatment_generation_close_scores_only_after_complete_qualification(
                 public_key=public_key, signer=private_key.sign)
     finally:
         cycle_packets.score_boolean_procedure_cycle_program = original_score
+
+
+def test_v2_treatment_generation_close_scores_static_and_cumulative_arms(
+        monkeypatch):
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "4" * 64)
+    protocol_digest = "sha256:" + "5" * 64
+    scorer_digest = "sha256:" + "6" * 64
+    key_id = "cycle-oracle-treatment-v2-close-test"
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    arm_conditions = {
+        "primitive": "no-library-no-history",
+        "retained_static": "library-no-history",
+        "retained_cumulative": "ordinary-exposure",
+    }
+    runner_packets = {}
+    bindings = {}
+    attestations = {}
+    for treatment_id, arm in arm_conditions.items():
+        runner_packets[treatment_id] = {}
+        bindings[treatment_id] = {}
+        attestations[treatment_id] = {}
+        for task in cohort["generations"][0]["tasks_by_condition"][arm]:
+            task_digest = boolean_procedure_task_digest(task=task)
+            release = release_boolean_procedure_acquisition_examples(task=task)
+            search = propose_next_cycle_candidate(
+                acquisition_release=release, max_candidate_evaluations=500)
+            response = as_program_response(search_result=search)
+            material_digest = (_digest({"treatment_id": treatment_id})
+                if treatment_id != "primitive" else None)
+            binding = build_cycle_treatment_binding(
+                treatment_id=treatment_id, task_digest=task_digest,
+                protocol_digest=protocol_digest,
+                source_archive_digest="sha256:" + "a" * 64,
+                search_implementation_digest=(
+                    current_treatment_search_implementation_digest()),
+                authorized_material_digest=material_digest,
+                max_candidate_evaluations=500,
+                schema_version=TREATMENT_BINDING_SCHEMA_V2)
+            attestation = create_cycle_treatment_attestation(
+                binding=binding, scorer_software_digest=scorer_digest,
+                signing_key_id=key_id, signer=private_key.sign)
+            runner_packets[treatment_id][task_digest] = {
+                "schema_version":
+                    "sentientos.boolean_procedure_cycle_treatment_output:v1",
+                "action": "propose", "treatment_id": treatment_id,
+                "task_digest": task_digest,
+                "state_digest": "sha256:" + "b" * 64,
+                "status": "qualification_pending",
+                "search_status": search["status"],
+                "program_response": response,
+                "proposal_digest": search["search_digest"],
+                "candidate_program_digest": search[
+                    "candidate_program_digest"],
+                "candidate_evaluations": search["candidate_evaluations"],
+                "candidate_example_evaluations": search[
+                    "candidate_example_evaluations"],
+                "authority": False,
+            }
+            bindings[treatment_id][task_digest] = binding
+            attestations[treatment_id][task_digest] = attestation
+
+    close = cycle_packets.close_treatment_generation_packet(
+        cohort=cohort, generation_index=0, runner_packets=runner_packets,
+        treatment_bindings=bindings,
+        treatment_binding_attestations=attestations,
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        public_key=public_key, signer=private_key.sign,
+        treatment_version="v2")
+    assert close["close_receipt"]["schema_version"] == (
+        cycle_packets.TREATMENT_GENERATION_CLOSE_SCHEMA_V2)
+    assert close["close_receipt"]["treatment_ids"] == [
+        "primitive", "retained_static", "retained_cumulative"]
+    assert set(close["final_score_packets"]) == set(arm_conditions)
+    assert cycle_packets.verify_treatment_generation_close_attestation(
+        attestation=close["close_attestation"],
+        close_receipt=close["close_receipt"],
+        cohort_digest=_digest(cohort), protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        public_key=public_key)
+
+    runner_lookup = {}
+    treatment_results = {}
+    for treatment_id, packets in runner_packets.items():
+        treatment_results[treatment_id] = {}
+        for task_digest, packet in packets.items():
+            response_name = f"{treatment_id}-{task_digest[-8:]}.response.json"
+            runner_lookup[(treatment_id, response_name)] = packet
+            treatment_results[treatment_id][task_digest] = {
+                "response_name": response_name,
+                "treatment_binding": bindings[treatment_id][task_digest],
+                "treatment_binding_attestation":
+                    attestations[treatment_id][task_digest],
+            }
+    monkeypatch.setattr(cycle_packets, "_read_treatment_runner_response",
+        lambda *, treatment_id, response_name: runner_lookup[
+            (treatment_id, response_name)])
+    oracle_close = cycle_packets._process_request(
+        request={"schema_version": cycle_packets.REQUEST_SCHEMA,
+            "action": "procedure_history_generation_close_v2",
+            "cohort_digest": _digest(cohort),
+            "seed_cohort_digest": _digest({}),
+            "protocol_digest": protocol_digest,
+            "scorer_software_digest": scorer_digest,
+            "signing_key_id": key_id, "generation_index": 0,
+            "treatment_results": treatment_results},
+        cohort=cohort, seed_cohort={}, key=private_key,
+        public_key=public_key, key_id=key_id)
+    assert oracle_close["close_receipt"]["schema_version"] == (
+        cycle_packets.TREATMENT_GENERATION_CLOSE_SCHEMA_V2)
