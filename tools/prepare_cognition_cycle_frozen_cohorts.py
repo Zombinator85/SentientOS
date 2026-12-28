@@ -15,7 +15,7 @@ import re
 import stat
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -395,7 +395,7 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         signing_key_id: str, oracle_public_key_hex: str,
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
         target_family: str = TEXT_COHORT_FAMILY,
-        target_depths_by_generation: tuple[int, int, int] | list[int] | None = None,
+        target_depths_by_generation: Sequence[Any] | None = None,
         external_source_evidence_digest: str | None = None
         ) -> dict[str, Any]:
     """Generate disjoint confirmatory rosters bound to the source archive."""
@@ -406,9 +406,22 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
                     TARGET_TASKS_PER_GENERATION,
                     SEQUENCE_BALANCED_TASKS_PER_GENERATION})):
         raise ValueError("cycle_target_family_invalid")
-    if (target_depths_by_generation is not None
-            and target_family != TEXT_COHORT_FAMILY):
-        raise ValueError("cycle_target_depth_schedule_requires_text_family")
+    if target_depths_by_generation is not None:
+        schedule = target_depths_by_generation
+        flat_schedule = (isinstance(schedule, (tuple, list))
+            and len(schedule) == 3
+            and all(type(depth) is int and depth in {1, 2, 3}
+                for depth in schedule))
+        task_schedule = (isinstance(schedule, (tuple, list))
+            and len(schedule) == 3
+            and all(isinstance(depths, (tuple, list))
+                and len(depths) == target_tasks_per_generation
+                and all(type(depth) is int and depth in {1, 2, 3}
+                    for depth in depths) for depths in schedule))
+        if target_family != TEXT_COHORT_FAMILY:
+            raise ValueError("cycle_target_depth_schedule_requires_text_family")
+        if not (flat_schedule or task_schedule):
+            raise ValueError("cycle_target_depth_schedule_invalid")
     if (external_source_evidence_digest is not None
             and target_family != SEQUENCE_COHORT_FAMILY):
         raise ValueError("cycle_external_source_requires_sequence_family")

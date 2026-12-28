@@ -947,7 +947,7 @@ class CycleLifecycleRuntime:
     def run_os_boundary_preflight(self, *,
             target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
             target_family: str = TEXT_COHORT_FAMILY,
-            target_depths_by_generation: tuple[int, int, int] | list[int] | None = None,
+            target_depths_by_generation: Sequence[Any] | None = None,
             external_source_evidence_digest: str | None = None,
             include_stitch_treatment_comparison: bool = False,
             include_procedure_history_treatment: bool = False
@@ -3073,7 +3073,8 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
         request_prefix: str,
         sequence_minimum_depth_certificates: Mapping[str, Mapping[str, Any]]
             | None = None) -> tuple[Mapping[str, Any],
-            dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
+            dict[str, list[dict[str, Any]]], list[dict[str, Any]],
+            Mapping[str, Any] | None]:
     """Acquire all matched arms/tasks and close one target generation."""
     from tools.prepare_cognition_cycle_cohort import (
         audit_boolean_procedure_cycle_roster,
@@ -3186,10 +3187,12 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
                     "cycle_supervisor_target_policy_attestation_invalid")
             slug = _RUNNER_SLUGS[arm_condition]
             task_prefix = f"{request_prefix}-g{generation_index}-{slug}-t{task_index}"
-            policy_costs = list(policy_costs_by_task[task_index])
+            per_task_policy_costs = list(policy_costs_by_task[task_index])
+            shared_policy_costs: list[dict[str, Any]] = []
             if task_index == 0 and batch_policy_cost is not None:
                 # Charge shared selection replay exactly once in the arm total.
-                policy_costs.append(dict(batch_policy_cost))
+                shared_policy_costs.append(dict(batch_policy_cost))
+            policy_costs = [*per_task_policy_costs, *shared_policy_costs]
             release = release_boolean_procedure_acquisition_examples(task=task)
             acquired, acquisition_costs = runtime.acquire_one(
                 arm_condition=arm_condition, request_prefix=task_prefix,
@@ -3225,10 +3228,18 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
             condition_bindings[arm_condition][task_digest] = {
                 "policy": dict(policy), "attestation": dict(attestation)}
             task_results[arm_condition].append({"task_digest": task_digest,
+                "task_depth": cycle_scorer._recursive_program_cost(
+                    task["program"]),
                 "strategy_policy_digest": policy["policy_digest"],
                 "acquisition_status": acquired["status"],
                 "runner_response_name": response_name,
                 "search_work": dict(acquired.get("search_work", {})),
+                "per_task_policy_process_cost": summarize_process_costs(
+                    per_task_policy_costs),
+                "shared_policy_process_cost": summarize_process_costs(
+                    shared_policy_costs),
+                "acquisition_process_cost": summarize_process_costs(
+                    acquisition_costs),
                 "process_cost": summarize_process_costs(task_costs)})
     close_packet, measurement = runtime.close_cohort(
         request_name=f"cycle-score-generation-{generation_index}-close.json",
@@ -3240,11 +3251,12 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
         oracle_public_key_hex=oracle_public_key_hex,
         responses=condition_responses, policy_bindings=condition_bindings,
         generation_index=generation_index)
+    close_cost = None
     if measurement is not None:
-        cost = runtime.process_cost_record(measurement)
-        if cost is not None:
-            costs.append(cost)
-    return close_packet, task_results, costs
+        close_cost = runtime.process_cost_record(measurement)
+        if close_cost is not None:
+            costs.append(close_cost)
+    return close_packet, task_results, costs, close_cost
 
 
 def _select_stitch_treatment_template(*, inventory: Mapping[str, Any],
@@ -3472,6 +3484,8 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
             runner_packet = acquired["runner_packet"]
             task_results[treatment_id].append({
                 "task_digest": task_digest,
+                "task_depth": cycle_scorer._recursive_program_cost(
+                    task["program"]),
                 "acquisition_status": acquired["status"],
                 "treatment_binding_digest": binding["binding_digest"],
                 "runner_response_name": response_name,
@@ -3533,13 +3547,16 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
         qualified = heldout_numerator = heldout_denominator = 0
         candidate_evaluations = example_evaluations = 0
         task_costs = []
+        depth_rows: dict[int, dict[str, Any]] = {}
         for row in rows:
             if not isinstance(row, Mapping):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_treatment_summary_invalid")
             status = row.get("acquisition_status")
             task_digest = row.get("task_digest")
+            task_depth = row.get("task_depth")
             if (not isinstance(status, str) or not isinstance(task_digest, str)
+                    or type(task_depth) is not int or task_depth < 1
                     or task_digest not in scores):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_treatment_summary_invalid")
@@ -3556,6 +3573,22 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_treatment_summary_invalid")
             task_costs.append(process_cost)
+            depth_summary = depth_rows.setdefault(task_depth, {
+                "task_count": 0, "qualified_task_count": 0,
+                "acquisition_status_counts": {},
+                "heldout_accuracy_numerator": 0,
+                "heldout_accuracy_denominator": 0,
+                "candidate_evaluations": 0,
+                "candidate_example_evaluations": 0,
+                "task_process_costs": []})
+            depth_summary["task_count"] += 1
+            depth_summary["acquisition_status_counts"][status] = (
+                depth_summary["acquisition_status_counts"].get(status, 0) + 1)
+            depth_summary["candidate_evaluations"] += row[
+                "candidate_evaluations"]
+            depth_summary["candidate_example_evaluations"] += row[
+                "candidate_example_evaluations"]
+            depth_summary["task_process_costs"].append(process_cost)
             final_task = scores[task_digest]
             qualification = final_task.get("qualification_score")
             heldout = final_task.get("heldout_score")
@@ -3566,6 +3599,7 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
                     "cycle_supervisor_treatment_summary_invalid")
             if qualification["candidate_qualified"]:
                 qualified += 1
+                depth_summary["qualified_task_count"] += 1
                 if heldout is None:
                     raise CognitionCycleLifecycleError(
                         "cycle_supervisor_treatment_summary_invalid")
@@ -3577,9 +3611,18 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
                         "cycle_supervisor_treatment_summary_invalid")
                 heldout_numerator += top
                 heldout_denominator += bottom
+                depth_summary["heldout_accuracy_numerator"] += top
+                depth_summary["heldout_accuracy_denominator"] += bottom
             elif heldout is not None:
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_treatment_summary_invalid")
+        depth_summary_by_depth = {}
+        for task_depth, values in sorted(depth_rows.items()):
+            depth_summary_by_depth[str(task_depth)] = {
+                key: value for key, value in values.items()
+                if key != "task_process_costs"}
+            depth_summary_by_depth[str(task_depth)]["process_cost"] = (
+                summarize_process_costs(values["task_process_costs"]))
         summary[treatment_id] = {
             "task_count": len(rows), "qualified_task_count": qualified,
             "acquisition_status_counts": status_counts,
@@ -3588,6 +3631,7 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
             "heldout_accuracy_denominator": heldout_denominator,
             "candidate_evaluations": candidate_evaluations,
             "candidate_example_evaluations": example_evaluations,
+            "depth_summary": depth_summary_by_depth,
             "process_cost": summarize_process_costs(task_costs)}
     return {"generation_index": receipt.get("generation_index"),
         "close_digest": receipt.get("close_digest"),
@@ -3673,7 +3717,8 @@ def _without_process_costs(value: Any) -> Any:
 
 
 def _generation_public_summary(*, packet: Mapping[str, Any],
-        task_results: Mapping[str, Sequence[Mapping[str, Any]]]
+        task_results: Mapping[str, Sequence[Mapping[str, Any]]],
+        shared_close_process_cost: Mapping[str, Any] | None = None
         ) -> dict[str, Any]:
     """Reduce a signed close to answer-free scores, work, and process cost."""
     receipt = packet.get("close_receipt") if isinstance(packet, Mapping) else None
@@ -3703,14 +3748,33 @@ def _generation_public_summary(*, packet: Mapping[str, Any],
                     "cycle_supervisor_generation_summary_invalid")
             numerator += top
             denominator += bottom
+        score_by_task = {row.get("task_digest"): row for row in rows
+            if isinstance(row, Mapping)}
+        if len(score_by_task) != len(rows):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_generation_summary_invalid")
         work_totals: dict[str, int] = {}
         task_cost_rows = task_results.get(condition, ())
         acquisition_status_counts: dict[str, int] = {}
+        depth_rows: dict[int, dict[str, Any]] = {}
+        policy_process_costs = []
+        shared_policy_process_costs = []
+        task_digests: set[str] = set()
         for task_result in task_cost_rows:
-            acquisition_status = task_result.get("acquisition_status")
-            if not isinstance(acquisition_status, str):
+            if not isinstance(task_result, Mapping):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_generation_summary_invalid")
+            task_digest = task_result.get("task_digest")
+            task_depth = task_result.get("task_depth")
+            acquisition_status = task_result.get("acquisition_status")
+            if (not isinstance(acquisition_status, str)
+                    or not isinstance(task_digest, str)
+                    or task_digest not in score_by_task
+                    or task_digest in task_digests
+                    or type(task_depth) is not int or task_depth < 1):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_generation_summary_invalid")
+            task_digests.add(task_digest)
             acquisition_status_counts[acquisition_status] = (
                 acquisition_status_counts.get(acquisition_status, 0) + 1)
             work = task_result.get("search_work")
@@ -3722,11 +3786,67 @@ def _generation_public_summary(*, packet: Mapping[str, Any],
                     raise CognitionCycleLifecycleError(
                         "cycle_supervisor_generation_summary_invalid")
                 work_totals[key] = work_totals.get(key, 0) + value
+            acquisition_cost = task_result.get("acquisition_process_cost")
+            per_task_policy_cost = task_result.get(
+                "per_task_policy_process_cost")
+            shared_policy_cost = task_result.get("shared_policy_process_cost")
+            if not all(isinstance(cost, Mapping) for cost in (
+                    acquisition_cost, per_task_policy_cost, shared_policy_cost)):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_generation_summary_invalid")
+            policy_process_costs.append(per_task_policy_cost)
+            shared_policy_process_costs.append(shared_policy_cost)
+            depth_summary = depth_rows.setdefault(task_depth, {
+                "task_count": 0, "acquisition_status_counts": {},
+                "heldout_accuracy_numerator": 0,
+                "heldout_accuracy_denominator": 0,
+                "search_work": {}, "acquisition_process_costs": [],
+                "per_task_policy_process_costs": []})
+            depth_summary["task_count"] += 1
+            depth_summary["acquisition_status_counts"][acquisition_status] = (
+                depth_summary["acquisition_status_counts"].get(
+                    acquisition_status, 0) + 1)
+            for key, value in work.items():
+                depth_summary["search_work"][key] = (
+                    depth_summary["search_work"].get(key, 0) + value)
+            score = score_by_task[task_digest]
+            top = score.get("heldout_accuracy_numerator")
+            bottom = score.get("heldout_accuracy_denominator")
+            if (type(top) is not int or type(bottom) is not int
+                    or bottom < 1 or not 0 <= top <= bottom):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_generation_summary_invalid")
+            depth_summary["heldout_accuracy_numerator"] += top
+            depth_summary["heldout_accuracy_denominator"] += bottom
+            depth_summary["acquisition_process_costs"].append(
+                acquisition_cost)
+            depth_summary["per_task_policy_process_costs"].append(
+                per_task_policy_cost)
+        if len(task_digests) != len(rows):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_generation_summary_invalid")
+        depth_summary_by_depth = {}
+        for task_depth, values in sorted(depth_rows.items()):
+            depth_summary_by_depth[str(task_depth)] = {
+                key: value for key, value in values.items()
+                if key not in {"acquisition_process_costs",
+                    "per_task_policy_process_costs"}}
+            depth_summary_by_depth[str(task_depth)][
+                "acquisition_process_cost"] = summarize_process_costs(
+                    values["acquisition_process_costs"])
+            depth_summary_by_depth[str(task_depth)][
+                "per_task_policy_process_cost"] = summarize_process_costs(
+                    values["per_task_policy_process_costs"])
         condition_summary[condition] = {
             "task_count": len(rows), "heldout_accuracy_numerator": numerator,
             "heldout_accuracy_denominator": denominator,
             "acquisition_status_counts": acquisition_status_counts,
             "search_work": work_totals,
+            "depth_summary": depth_summary_by_depth,
+            "per_task_policy_process_cost": summarize_process_costs(
+                policy_process_costs),
+            "shared_policy_process_cost": summarize_process_costs(
+                shared_policy_process_costs),
             "process_cost": summarize_process_costs([
                 task_result["process_cost"] for task_result in task_cost_rows]),
         }
@@ -3737,6 +3857,8 @@ def _generation_public_summary(*, packet: Mapping[str, Any],
         "all_acquisition_attempts_resolved_before_heldout_scoring": receipt.get(
             "all_acquisition_attempts_resolved_before_heldout_scoring"),
         "condition_summary": condition_summary,
+        "shared_close_process_cost": (dict(shared_close_process_cost)
+            if shared_close_process_cost is not None else None),
         "answer_values_revealed": False, "authority": False}
 
 
@@ -3786,7 +3908,7 @@ def _confirmatory_roster_counts_match(*, summary: Mapping[str, Any],
 def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None = None,
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
         target_family: str = TEXT_COHORT_FAMILY,
-        target_depths_by_generation: tuple[int, int, int] | list[int] | None = None,
+        target_depths_by_generation: Sequence[Any] | None = None,
         external_source: bool = False,
         external_source_directory: str | Path | None = None,
         include_stitch_treatment_comparison: bool = False,
@@ -4215,20 +4337,24 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     treatment_generation_summaries: list[dict[str, Any]] = []
     procedure_history_generation_summaries: list[dict[str, Any]] = []
     for generation_index in range(3):
-        close_packet, task_results, generation_costs = acquire_target_generation(
-            runtime=runtime, cohort=cohort, seed_cohort=seed_cohort,
-            sequence_minimum_depth_certificates=(
-                sequence_depth_certificates),
-            generation_index=generation_index, seed_close_receipt=seed_close,
-            generation_close_results=close_results,
-            procedure_archive_digest=archive_summary["archive_digest"],
-            strategy_revisions=revisions, protocol_digest=protocol,
-            scorer_software_digest=scorer, signing_key_id=signing_key_id,
-            oracle_public_key=public_key, oracle_public_key_hex=public_hex,
-            request_prefix="target")
+        close_packet, task_results, generation_costs, close_cost = (
+            acquire_target_generation(
+                runtime=runtime, cohort=cohort, seed_cohort=seed_cohort,
+                sequence_minimum_depth_certificates=(
+                    sequence_depth_certificates),
+                generation_index=generation_index,
+                seed_close_receipt=seed_close,
+                generation_close_results=close_results,
+                procedure_archive_digest=archive_summary["archive_digest"],
+                strategy_revisions=revisions, protocol_digest=protocol,
+                scorer_software_digest=scorer, signing_key_id=signing_key_id,
+                oracle_public_key=public_key,
+                oracle_public_key_hex=public_hex,
+                request_prefix="target"))
         close_results.append(close_packet)
         public_summary = _generation_public_summary(packet=close_packet,
-            task_results=task_results)
+            task_results=task_results,
+            shared_close_process_cost=close_cost)
         generation_summaries.append(public_summary)
         checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
             stage=f"generation_{generation_index}_closed",
@@ -4454,6 +4580,8 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
             seed_close.get("close_digest"),
         "target_tasks_per_generation": target_tasks_per_generation,
         "target_family": target_family,
+        "target_task_depth_counts_by_generation": plan["manifest"][
+            "target_task_depth_counts_by_generation"],
         "generations": generation_summaries,
         "source_mode": ("external_retained_archive"
             if external_evidence is not None else "fresh_acquisition"),
@@ -4506,7 +4634,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=TEXT_COHORT_FAMILY,
         help="select the frozen target task family")
     parser.add_argument("--target-depths-by-generation",
-        help="optional comma-separated frozen text depth schedule, e.g. 2,2,2")
+        help=("optional frozen text depth schedule: three scalar depths "
+            "(2,2,2), or three semicolon-separated per-task rows "
+            "(1,1,2,2,3,3;1,1,2,2,3,3;1,1,2,2,3,3)"))
     parser.add_argument("--external-source", action="store_true",
         help="use a custodian-verified prior typed-sequence archive")
     parser.add_argument("--external-source-directory", type=Path,
@@ -4519,9 +4649,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="add primitive, static-seed, and cumulative-procedure arms")
     args = parser.parse_args(argv)
     try:
-        depth_schedule = (None if args.target_depths_by_generation is None
-            else [int(value) for value in
-                args.target_depths_by_generation.split(",")])
+        if args.target_depths_by_generation is None:
+            depth_schedule = None
+        elif ";" in args.target_depths_by_generation:
+            depth_schedule = [[int(value) for value in row.split(",")]
+                for row in args.target_depths_by_generation.split(";")]
+        else:
+            depth_schedule = [int(value) for value in
+                args.target_depths_by_generation.split(",")]
         result = run_cumulative_acquisition_lifecycle(
             repository_root=args.repository_root,
             target_tasks_per_generation=(args.target_tasks_per_generation),
@@ -4555,7 +4690,7 @@ def _digest(value: Any) -> str:
 def build_lifecycle_protocol_plan(*, repository_root: str | Path,
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
         target_family: str = TEXT_COHORT_FAMILY,
-        target_depths_by_generation: tuple[int, int, int] | list[int] | None = None,
+        target_depths_by_generation: Sequence[Any] | None = None,
         external_source_evidence_digest: str | None = None,
         include_stitch_treatment_comparison: bool = False,
         include_procedure_history_treatment: bool = False
@@ -4579,14 +4714,22 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
                     SEQUENCE_BALANCED_TASKS_PER_GENERATION})):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_target_family_invalid")
-    if target_depths_by_generation is not None and (
-            target_family != TEXT_COHORT_FAMILY
-            or not isinstance(target_depths_by_generation, (tuple, list))
-            or len(target_depths_by_generation) != 3
-            or any(type(depth) is not int or depth not in {1, 2, 3}
-                for depth in target_depths_by_generation)):
-        raise CognitionCycleLifecycleError(
-            "cycle_supervisor_target_depth_schedule_invalid")
+    if target_depths_by_generation is not None:
+        schedule = target_depths_by_generation
+        flat_schedule = (isinstance(schedule, (tuple, list))
+            and len(schedule) == 3
+            and all(type(depth) is int and depth in {1, 2, 3}
+                for depth in schedule))
+        task_schedule = (isinstance(schedule, (tuple, list))
+            and len(schedule) == 3
+            and all(isinstance(depths, (tuple, list))
+                and len(depths) == target_tasks_per_generation
+                and all(type(depth) is int and depth in {1, 2, 3}
+                    for depth in depths) for depths in schedule))
+        if target_family != TEXT_COHORT_FAMILY or not (
+                flat_schedule or task_schedule):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_target_depth_schedule_invalid")
     if (external_source_evidence_digest is not None
             and (target_family != SEQUENCE_COHORT_FAMILY
                 or not isinstance(external_source_evidence_digest, str)
@@ -4621,9 +4764,14 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
     else:
         text_depths = (list(target_depths_by_generation)
             if target_depths_by_generation is not None else [1, 2, 3])
-        target_task_depth_counts = [[
-            {"depth": depth, "count": target_tasks_per_generation}]
-            for depth in text_depths]
+        target_task_depth_counts = []
+        for depths in text_depths:
+            per_task_depths = (list(depths)
+                if isinstance(depths, (tuple, list))
+                else [depths] * target_tasks_per_generation)
+            target_task_depth_counts.append([
+                {"depth": depth, "count": per_task_depths.count(depth)}
+                for depth in sorted(set(per_task_depths))])
         default_generation_depths = text_depths
 
     design = {

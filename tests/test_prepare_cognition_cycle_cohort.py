@@ -212,6 +212,42 @@ def test_prepared_roster_binds_a_same_depth_schedule():
                 target_depths_by_generation=schedule)
 
 
+def test_prepared_roster_binds_per_task_depths_within_each_generation():
+    design_digest = "sha256:" + "c" * 64
+    schedule = [[1, 1, 2, 2, 3, 3] for _ in range(3)]
+    cohort, audit = prepare_cognition_cycle_cohort(
+        cycle_design_digest=design_digest, target_tasks_per_generation=6,
+        target_depths_by_generation=schedule)
+
+    assert cohort["target_depths_by_generation"] == schedule
+    assert [row["task_depth_counts"] for row in audit["generation_rows"]] == [
+        [{"depth": 1, "count": 2}, {"depth": 2, "count": 2},
+            {"depth": 3, "count": 2}]] * 3
+    assert all(row["minimum_candidate_depth_verified"]
+        for row in audit["generation_rows"])
+    assert verify_cohort_matches_design(cohort=cohort,
+        cycle_design_digest=design_digest)["roster_digest"] == (
+            audit["roster_digest"])
+
+    tampered_schedule = [[*row] for row in schedule]
+    tampered_schedule[0][0] = 2
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_roster_depth_schedule_mismatch"):
+        cycle_scorer.audit_boolean_procedure_cycle_roster(cohort={
+            **cohort, "target_depths_by_generation": tampered_schedule})
+
+    for invalid in (
+            [[1, 1, 2, 2, 3] for _ in range(3)],
+            [[1, 1, 2, 2, 3, 4] for _ in range(3)],
+            [[1, 1, 2, 2, 3, 3], [1, 1, 2, 2, 3, 3]]):
+        with pytest.raises(BooleanProcedureScoreError,
+                match="boolean_cycle_target_depth_schedule_invalid"):
+            prepare_cognition_cycle_cohort(
+                cycle_design_digest=design_digest,
+                target_tasks_per_generation=6,
+                target_depths_by_generation=invalid)
+
+
 def test_custodian_binds_map_task_only_to_qualified_archive_source():
     context = "ctx_" + "f" * 64
     source = build_experimental_procedure(

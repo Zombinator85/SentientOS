@@ -171,6 +171,26 @@ def test_protocol_plan_binds_same_depth_schedule():
             target_depths_by_generation=[1, 2])
 
 
+def test_protocol_plan_binds_per_task_depth_distribution():
+    root = Path(__file__).resolve().parents[1]
+    schedule = [[1, 1, 2, 2, 3, 3] for _ in range(3)]
+    balanced = build_lifecycle_protocol_plan(repository_root=root,
+        target_tasks_per_generation=6,
+        target_depths_by_generation=schedule,
+        include_procedure_history_treatment=True)
+
+    assert balanced["manifest"]["target_depths_by_generation"] == schedule
+    assert balanced["manifest"][
+        "target_task_depth_counts_by_generation"] == [
+            [{"depth": 1, "count": 2}, {"depth": 2, "count": 2},
+                {"depth": 3, "count": 2}]] * 3
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_target_depth_schedule_invalid"):
+        build_lifecycle_protocol_plan(repository_root=root,
+            target_tasks_per_generation=6,
+            target_depths_by_generation=[[1, 2, 3]] * 3)
+
+
 def test_stitch_treatment_protocol_is_opt_in_and_has_bound_close_stages():
     root = Path(__file__).resolve().parents[1]
     ordinary = build_lifecycle_protocol_plan(repository_root=root,
@@ -194,6 +214,7 @@ def test_stitch_treatment_protocol_is_opt_in_and_has_bound_close_stages():
             match="cycle_supervisor_stitch_treatment_protocol_invalid"):
         build_lifecycle_protocol_plan(repository_root=root,
             target_family="sequence-procedure-typed-v1",
+            external_source_evidence_digest="sha256:" + "f" * 64,
             include_stitch_treatment_comparison=True)
 
 
@@ -2258,6 +2279,107 @@ def test_generation_cost_summary_combines_task_level_process_summaries():
         summarize_process_costs(invalid)
 
 
+def test_generation_public_summary_reports_certified_depth_costs():
+    condition = "library-cumulative-history"
+    task_digests = ["sha256:" + "a" * 64, "sha256:" + "b" * 64]
+    rows = [{"task_digest": task_digests[0],
+            "heldout_accuracy_numerator": 3,
+            "heldout_accuracy_denominator": 8},
+        {"task_digest": task_digests[1],
+            "heldout_accuracy_numerator": 6,
+            "heldout_accuracy_denominator": 8}]
+    empty_cost = summarize_process_costs([])
+    task_costs = [summarize_process_costs([{
+        "wall_clock_ns": 10, "cpu_time_ns": 5, "peak_memory_bytes": 20}]),
+        summarize_process_costs([{
+            "wall_clock_ns": 20, "cpu_time_ns": 9, "peak_memory_bytes": 30}])]
+    task_results = {arm: [] for arm in CYCLE_CONDITIONS}
+    task_results[condition] = [
+        {"task_digest": task_digests[0], "task_depth": 1,
+            "acquisition_status": "qualified",
+            "search_work": {"candidate_evaluations": 6},
+            "acquisition_process_cost": task_costs[0],
+            "per_task_policy_process_cost": empty_cost,
+            "shared_policy_process_cost": empty_cost,
+            "process_cost": task_costs[0]},
+        {"task_digest": task_digests[1], "task_depth": 2,
+            "acquisition_status": "qualified",
+            "search_work": {"candidate_evaluations": 9},
+            "acquisition_process_cost": task_costs[1],
+            "per_task_policy_process_cost": empty_cost,
+            "shared_policy_process_cost": empty_cost,
+            "process_cost": task_costs[1]}]
+    packet = {"close_receipt": {"generation_index": 0,
+        "close_digest": "sha256:" + "c" * 64,
+        "all_candidates_qualified_before_heldout_scoring": True,
+        "all_acquisition_attempts_resolved_before_heldout_scoring": True,
+        "condition_scores": {arm: (rows if arm == condition else [])
+            for arm in CYCLE_CONDITIONS}}}
+    shared_close_cost = summarize_process_costs([{
+        "wall_clock_ns": 30, "cpu_time_ns": 11, "peak_memory_bytes": 40}])
+
+    summary = supervisor._generation_public_summary(
+        packet=packet, task_results=task_results,
+        shared_close_process_cost=shared_close_cost)
+    by_depth = summary["condition_summary"][condition]["depth_summary"]
+    assert set(by_depth) == {"1", "2"}
+    assert (by_depth["1"]["heldout_accuracy_numerator"],
+        by_depth["1"]["heldout_accuracy_denominator"]) == (3, 8)
+    assert by_depth["1"]["search_work"]["candidate_evaluations"] == 6
+    assert by_depth["1"]["acquisition_process_cost"]["cpu_time_ns"] == 5
+    assert (by_depth["2"]["heldout_accuracy_numerator"],
+        by_depth["2"]["heldout_accuracy_denominator"]) == (6, 8)
+    assert by_depth["2"]["search_work"]["candidate_evaluations"] == 9
+    assert by_depth["2"]["acquisition_process_cost"]["cpu_time_ns"] == 9
+    assert summary["shared_close_process_cost"] == shared_close_cost
+
+
+def test_treatment_public_summary_reports_depth_qualification_and_costs():
+    from tools.boolean_procedure_cycle_treatment_binding import (
+        TREATMENT_ARM_CONDITION_V2,
+    )
+
+    treatment = "retained_cumulative"
+    digests = ["sha256:" + "d" * 64, "sha256:" + "e" * 64]
+    cost = summarize_process_costs([{
+        "wall_clock_ns": 10, "cpu_time_ns": 5, "peak_memory_bytes": 20}])
+    rows = {arm: [] for arm in TREATMENT_ARM_CONDITION_V2}
+    rows[treatment] = [
+        {"task_digest": digests[0], "task_depth": 1,
+            "acquisition_status": "qualified", "candidate_evaluations": 4,
+            "candidate_example_evaluations": 12, "process_cost": cost},
+        {"task_digest": digests[1], "task_depth": 2,
+            "acquisition_status": "search_budget_exceeded",
+            "candidate_evaluations": 2000,
+            "candidate_example_evaluations": 6000, "process_cost": cost}]
+    final = {arm: {} for arm in TREATMENT_ARM_CONDITION_V2}
+    final[treatment] = {
+        digests[0]: {"qualification_score": {
+            "candidate_qualified": True}, "heldout_score": {
+                "heldout_accuracy_numerator": 6,
+                "heldout_accuracy_denominator": 8}},
+        digests[1]: {"qualification_score": {
+            "candidate_qualified": False}, "heldout_score": None}}
+    packet = {"close_receipt": {
+        "generation_index": 1, "close_digest": "sha256:" + "f" * 64,
+        "source_archive_digest": "sha256:" + "a" * 64,
+        "qualification_complete_before_heldout_scoring": True},
+        "final_score_packets": final}
+
+    summary = supervisor._treatment_generation_public_summary(
+        packet=packet, task_results=rows, shared_close_process_cost=None,
+        treatment_version="v2")
+    by_depth = summary["treatment_summary"][treatment]["depth_summary"]
+    assert by_depth["1"]["qualified_task_count"] == 1
+    assert (by_depth["1"]["heldout_accuracy_numerator"],
+        by_depth["1"]["heldout_accuracy_denominator"]) == (6, 8)
+    assert by_depth["1"]["candidate_evaluations"] == 4
+    assert by_depth["1"]["process_cost"]["cpu_time_ns"] == 5
+    assert by_depth["2"]["qualified_task_count"] == 0
+    assert by_depth["2"]["heldout_accuracy_denominator"] == 0
+    assert by_depth["2"]["candidate_evaluations"] == 2000
+
+
 def test_runtime_saved_process_cost_is_payload_bound_and_reusable():
     import tools.cognition_cycle_lifecycle_supervisor as supervisor
 
@@ -2591,7 +2713,7 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
     previous = [{"close_receipt": {"generation_index": index}}
         for index in range(generation_index)]
     runtime = FakeRuntime()
-    close_packet, task_results, costs = acquire_target_generation(
+    close_packet, task_results, costs, close_cost = acquire_target_generation(
         runtime=runtime, cohort=cohort, seed_cohort=seed_cohort,
         generation_index=generation_index,
         seed_close_receipt={"close_digest": "sha256:" + "d" * 64},
@@ -2635,6 +2757,7 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
     assert sum(result["acquisition_status"] == "qualified"
         for rows in task_results.values() for result in rows) == expected_count - 1
     assert close_packet["action"] == "generation_close"
+    assert close_cost is None
     non_batched_conditions = len(CYCLE_CONDITIONS) - history_conditions
     assert len(costs) == history_conditions + non_batched_conditions * 2
     for condition in CYCLE_CONDITIONS:

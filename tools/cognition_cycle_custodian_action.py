@@ -201,8 +201,14 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
         if (schedule is not None
                 and (target_family != "text-procedure-v1"
                     or not isinstance(schedule, list) or len(schedule) != 3
-                    or any(type(depth) is not int or depth not in {1, 2, 3}
-                        for depth in schedule))):
+                    or not (
+                        all(type(depth) is int and depth in {1, 2, 3}
+                            for depth in schedule)
+                        or all(isinstance(depths, list)
+                            and len(depths) == task_count
+                            and all(type(depth) is int and depth in {1, 2, 3}
+                                for depth in depths)
+                            for depths in schedule)))):
             raise CognitionCycleCustodianActionError(
                 "cycle_custodian_target_depth_schedule_invalid")
     if action == "prepare_binary_history_baseline" and "bundle_name" in request:

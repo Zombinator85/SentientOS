@@ -181,6 +181,14 @@ def test_custodian_validates_optional_text_depth_schedule():
         _check_request(request={**request,
             "target_depths_by_generation": [1, 2]})
 
+    balanced = {**request, "target_tasks_per_generation": 6,
+        "target_depths_by_generation": [[1, 1, 2, 2, 3, 3] for _ in range(3)]}
+    assert _check_request(request=balanced) == "prepare_confirmatory"
+    with pytest.raises(CognitionCycleCustodianActionError,
+            match="cycle_custodian_target_depth_schedule_invalid"):
+        _check_request(request={**balanced,
+            "target_depths_by_generation": [[1, 2, 3] for _ in range(3)]})
+
 
 def test_custodian_action_passes_frozen_task_count_to_cohort_builder(
         monkeypatch):
@@ -201,13 +209,15 @@ def test_custodian_action_passes_frozen_task_count_to_cohort_builder(
         "oracle_public_key_hex": "d" * 64,
         "target_tasks_per_generation": 6,
         "target_family": "text-procedure-v1",
-        "target_depths_by_generation": [2, 2, 2]}
+        "target_depths_by_generation": [
+            [1, 1, 2, 2, 3, 3] for _ in range(3)]}
 
     assert _execute(request=request,
         action=_check_request(request=request)) == {"authority": False}
     assert observed["target_tasks_per_generation"] == 6
     assert observed["target_family"] == "text-procedure-v1"
-    assert observed["target_depths_by_generation"] == [2, 2, 2]
+    assert observed["target_depths_by_generation"] == [
+        [1, 1, 2, 2, 3, 3] for _ in range(3)]
 
 
 def test_custodian_binds_external_evidence_to_sequence_freeze(monkeypatch):
