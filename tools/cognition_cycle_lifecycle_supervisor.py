@@ -49,6 +49,7 @@ from tools.prepare_cognition_cycle_cohort import (
     TARGET_TASKS_PER_GENERATION,
     boolean_procedure_task_digest,
     cycle_task_profile_digest,
+    sequence_target_depth_schedule,
 )
 from tools.score_boolean_procedure_cycle_packets import (
     current_implementation_file_digests,
@@ -3798,6 +3799,9 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     remain in their existing role-separated processes. Child receipts are
     replayed from the digest-bound private process ledger on restart.
     """
+    if target_family == SEQUENCE_COHORT_FAMILY and not external_source:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_sequence_external_source_required")
     if runtime is None:
         runtime = CycleLifecycleRuntime(repository_root=repository_root)
     if isinstance(runtime, CycleLifecycleRuntime):
@@ -4584,6 +4588,10 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
                 or _DIGEST.fullmatch(external_source_evidence_digest) is None)):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_external_source_evidence_invalid")
+    if (target_family == SEQUENCE_COHORT_FAMILY
+            and external_source_evidence_digest is None):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_sequence_external_source_required")
     if (type(include_stitch_treatment_comparison) is not bool
             or (include_stitch_treatment_comparison
                 and (target_family != TEXT_COHORT_FAMILY
@@ -4597,6 +4605,22 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
                     or include_stitch_treatment_comparison))):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_protocol_invalid")
+    if target_family == SEQUENCE_COHORT_FAMILY:
+        sequence_depths = sequence_target_depth_schedule(
+            target_tasks_per_generation=target_tasks_per_generation)
+        target_task_depth_counts = [
+            [{"depth": depth, "count": row.count(depth)}
+                for depth in sorted(set(row))]
+            for row in sequence_depths]
+        default_generation_depths = [2, 3, 4]
+    else:
+        text_depths = (list(target_depths_by_generation)
+            if target_depths_by_generation is not None else [1, 2, 3])
+        target_task_depth_counts = [[
+            {"depth": depth, "count": target_tasks_per_generation}]
+            for depth in text_depths]
+        default_generation_depths = text_depths
+
     design = {
         "schema_version": _MANIFEST_SCHEMA,
         "run_namespace_id": cycle_run_id(),
@@ -4609,7 +4633,9 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
         "target_family": target_family,
         "target_depths_by_generation": (
             list(target_depths_by_generation)
-            if target_depths_by_generation is not None else [1, 2, 3]),
+            if target_depths_by_generation is not None
+            else default_generation_depths),
+        "target_task_depth_counts_by_generation": target_task_depth_counts,
         "source_mode": ("external_retained_archive"
             if external_source_evidence_digest is not None else "fresh_acquisition"),
         "external_source_evidence_digest": external_source_evidence_digest,

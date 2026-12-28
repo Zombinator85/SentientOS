@@ -156,7 +156,14 @@ def test_protocol_plan_binds_same_depth_schedule():
     default = build_lifecycle_protocol_plan(repository_root=root)
     balanced = build_lifecycle_protocol_plan(repository_root=root,
         target_depths_by_generation=[2, 2, 2])
+    assert default["manifest"]["target_task_depth_counts_by_generation"] == [
+        [{"depth": 1, "count": 2}],
+        [{"depth": 2, "count": 2}],
+        [{"depth": 3, "count": 2}]]
     assert balanced["manifest"]["target_depths_by_generation"] == [2, 2, 2]
+    assert balanced["manifest"][
+        "target_task_depth_counts_by_generation"] == [
+            [{"depth": 2, "count": 2}]] * 3
     assert balanced["protocol_digest"] != default["protocol_digest"]
     with pytest.raises(CognitionCycleLifecycleError,
             match="cycle_supervisor_target_depth_schedule_invalid"):
@@ -220,17 +227,40 @@ def test_protocol_plan_binds_typed_sequence_target_family():
     root = Path(__file__).resolve().parents[1]
     default = build_lifecycle_protocol_plan(repository_root=root)
     sequence = build_lifecycle_protocol_plan(repository_root=root,
-        target_family="sequence-procedure-typed-v1")
+        target_family="sequence-procedure-typed-v1",
+        external_source_evidence_digest="sha256:" + "f" * 64)
     balanced_sequence = build_lifecycle_protocol_plan(repository_root=root,
         target_family="sequence-procedure-typed-v1",
-        target_tasks_per_generation=6)
+        target_tasks_per_generation=6,
+        external_source_evidence_digest="sha256:" + "f" * 64)
 
     assert sequence["manifest"]["target_family"] == (
         "sequence-procedure-typed-v1")
+    assert sequence["manifest"]["target_depths_by_generation"] == [2, 3, 4]
+    assert sequence["manifest"][
+        "target_task_depth_counts_by_generation"] == [
+            [{"depth": 2, "count": 2}],
+            [{"depth": 3, "count": 2}],
+            [{"depth": 4, "count": 2}]]
     assert balanced_sequence["manifest"][
         "target_tasks_per_condition_generation"] == 6
+    assert balanced_sequence["manifest"][
+        "target_depths_by_generation"] == [2, 3, 4]
+    assert balanced_sequence["manifest"][
+        "target_task_depth_counts_by_generation"] == [
+            [{"depth": 2, "count": 2}, {"depth": 3, "count": 2},
+                {"depth": 4, "count": 2}]] * 3
     assert balanced_sequence["protocol_digest"] != sequence["protocol_digest"]
     assert sequence["protocol_digest"] != default["protocol_digest"]
+    assert sequence["manifest"]["source_mode"] == "external_retained_archive"
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_sequence_external_source_required"):
+        build_lifecycle_protocol_plan(repository_root=root,
+            target_family="sequence-procedure-typed-v1")
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_sequence_external_source_required"):
+        run_cumulative_acquisition_lifecycle(
+            target_family="sequence-procedure-typed-v1")
     with pytest.raises(CognitionCycleLifecycleError,
             match="cycle_supervisor_target_family_invalid"):
         build_lifecycle_protocol_plan(repository_root=root,
@@ -255,11 +285,12 @@ def test_library_inventory_type_matches_target_family():
 def test_protocol_plan_binds_verified_external_sequence_evidence():
     root = Path(__file__).resolve().parents[1]
     evidence_digest = "sha256:" + "a" * 64
-    internal = build_lifecycle_protocol_plan(repository_root=root,
-        target_family="sequence-procedure-typed-v1")
     external = build_lifecycle_protocol_plan(repository_root=root,
         target_family="sequence-procedure-typed-v1",
         external_source_evidence_digest=evidence_digest)
+    different_external = build_lifecycle_protocol_plan(repository_root=root,
+        target_family="sequence-procedure-typed-v1",
+        external_source_evidence_digest="sha256:" + "b" * 64)
 
     assert external["manifest"]["source_mode"] == "external_retained_archive"
     assert external["manifest"]["source_acquisition_task_count"] == 0
@@ -268,7 +299,7 @@ def test_protocol_plan_binds_verified_external_sequence_evidence():
     assert external["manifest"]["external_source_evidence_digest"] == (
         evidence_digest)
     assert external["manifest"]["historical_source_process_cost_complete"] is False
-    assert external["protocol_digest"] != internal["protocol_digest"]
+    assert external["protocol_digest"] != different_external["protocol_digest"]
     with pytest.raises(CognitionCycleLifecycleError,
             match="cycle_supervisor_external_source_evidence_invalid"):
         build_lifecycle_protocol_plan(repository_root=root,
@@ -307,12 +338,15 @@ def test_protocol_plan_binds_cycle_run_namespace(monkeypatch):
     from tools.cognition_cycle_paths import RUN_ID_ENV
 
     root = Path(__file__).resolve().parents[1]
+    evidence_digest = "sha256:" + "f" * 64
     monkeypatch.delenv(RUN_ID_ENV, raising=False)
     legacy = build_lifecycle_protocol_plan(repository_root=root,
-        target_family="sequence-procedure-typed-v1")
+        target_family="sequence-procedure-typed-v1",
+        external_source_evidence_digest=evidence_digest)
     monkeypatch.setenv(RUN_ID_ENV, "sequence-grammar-20261227")
     namespaced = build_lifecycle_protocol_plan(repository_root=root,
-        target_family="sequence-procedure-typed-v1")
+        target_family="sequence-procedure-typed-v1",
+        external_source_evidence_digest=evidence_digest)
 
     assert legacy["manifest"]["run_namespace_id"] is None
     assert namespaced["manifest"]["run_namespace_id"] == (

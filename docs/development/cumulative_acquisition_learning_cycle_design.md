@@ -511,6 +511,15 @@ available. Promote a generation's records only after independent scoring for
 that generation is complete. Restart between generations and verify the
 restored archive and selector inventory by digest.
 
+The typed-sequence family uses a distinct increasing schedule: the two-task
+mode binds depths 2, 3, and 4 across generations; its six-task mode binds two
+tasks at each depth in every generation. The protocol manifest records both
+the generation depth anchors and exact per-generation depth counts, so the
+text-family default schedule cannot stand in for sequence task complexity.
+Typed-sequence cycles also require a custodian-verified external text-to-text
+archive; the fresh source stage in this lifecycle produces text-to-Boolean
+procedures and cannot seed typed-sequence composition.
+
 The cycle's task-profile digest includes the exact operator sequence and
 composition depth. A selector restricted to the target profile cannot use
 outcomes from shallower prior generations. The current profile-scope rule
