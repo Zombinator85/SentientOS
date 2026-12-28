@@ -4385,7 +4385,7 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
                         - set(static_skill_ids))
                     or type(archive_advanced) is not bool
                     or archive_advanced != (archive_digest
-                        != current_archive_digest)
+                        != archive_summary["archive_digest"])
                     or type(receipt.get("qualified_procedure_count")) is not int
                     or receipt["qualified_procedure_count"] < 0
                     or candidate_growth - prior_candidate_growth != receipt[

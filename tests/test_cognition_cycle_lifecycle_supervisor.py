@@ -1275,7 +1275,8 @@ def test_procedure_history_lifecycle_feeds_each_closed_archive_forward(
                     "sha256:" + ("3" if generation == 0 else "5") * 64)
                 qualified_count = 0 if generation == 1 else 1
                 candidate_growth = 1 if generation < 2 else 2
-                archive_advanced = archive_digest != prior_digest
+                archive_advanced = archive_digest != (
+                    "sha256:" + "1" * 64)
                 receipt = {"schema_version":
                         "sentientos.boolean_procedure_cycle_generation_material:v1",
                     "treatment_version": "v2",
@@ -1419,6 +1420,8 @@ def test_procedure_history_lifecycle_feeds_each_closed_archive_forward(
         "qualified_procedure_count"] == 0
     assert treatment["generations"][1]["generation_material"][
         "candidate_growth"] == 1
+    assert treatment["generations"][1]["generation_material"][
+        "archive_advanced"] is True
 
 
 def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
