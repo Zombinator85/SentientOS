@@ -7,9 +7,11 @@ does not release inputs, create receipts, or run a learner.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import re
 import secrets
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -40,6 +42,8 @@ from sentientos.experimental_procedural_skill_archive import (
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
     SEQUENCE_SEARCH_GRAMMAR,
+    _apply as _search_apply,
+    _candidate_programs as _text_candidate_programs,
     _fits as _search_candidate_fits,
     _sequence_candidate_programs,
 )
@@ -60,10 +64,155 @@ _SEQUENCE_SEED_ROSTER_SCHEMA = (
     "sentientos.boolean_procedure_cycle_sequence_seed_roster:v1")
 _MAX_SEQUENCE_PREFREEZE_CANDIDATES = (
     cycle_scorer.MAX_SEQUENCE_CANDIDATE_PROGRAMS)
+_MAX_TEXT_HELDOUT_CANDIDATE_PROGRAMS = 100_000
+_MAX_TEXT_HELDOUT_INPUTS = 16_384
+_TEXT_HELDOUT_PROBE_COUNT = 8
 
 
 def _token() -> str:
     return secrets.token_hex(8)
+
+
+def _positive_compositions(total: int, parts: int) -> list[tuple[int, ...]]:
+    """Enumerate positive integer partitions into a fixed number of gaps."""
+    if parts == 1:
+        return [(total,)] if total >= 1 else []
+    patterns = []
+    for first in range(1, total - parts + 2):
+        patterns.extend((first, *rest) for rest in
+            _positive_compositions(total - first, parts - 1))
+    return patterns
+
+
+def _spaced_text(tokens: Sequence[str], separators: Sequence[int]) -> str:
+    if len(separators) != len(tokens) - 1:
+        raise ValueError("boolean_cycle_separator_pattern_invalid")
+    return "".join(token + " " * separators[index]
+        for index, token in enumerate(tokens[:-1])) + tokens[-1]
+
+
+def _select_discriminative_text_heldout_inputs(*,
+        task: Mapping[str, Any]) -> list[str]:
+    """Select balanced held-out inputs that partition visible-fit candidates.
+
+    Candidate hypotheses come only from the acquisition vocabulary and the
+    declared learner search grammar. Acquisition and qualification examples
+    determine the surviving hypothesis set. The trusted task generator uses
+    the private reference program only to balance the sealed evaluation labels;
+    this function returns input strings and never releases their answers.
+    """
+    checked = cycle_scorer._validate_task(task)
+    if checked["input_type"] != "text":
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_input_invalid")
+    acquisition = [row for row in checked["probe_rows"]
+        if row["role"] == "acquisition"]
+    visible = [row for row in checked["probe_rows"]
+        if row["role"] in {"acquisition", "qualification"}]
+    words = tuple(sorted({word for row in acquisition
+        for word in row["input"].split()}))
+    if not words:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_vocabulary_empty")
+    examples = [{"input": row["input"],
+        "expected_output": cycle_scorer._reference_answer(
+            checked, row["input"])} for row in visible]
+
+    candidates: list[tuple[str, list[dict[str, Any]]]] = []
+    candidate_digests: set[str] = set()
+    for _, program in _text_candidate_programs(words,
+            DEFAULT_STRATEGY_ORDER):
+        candidate_digest = _digest(program)
+        if candidate_digest in candidate_digests:
+            continue
+        candidate_digests.add(candidate_digest)
+        if len(candidate_digests) > _MAX_TEXT_HELDOUT_CANDIDATE_PROGRAMS:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_text_holdout_candidate_bound_exceeded")
+        if _search_candidate_fits(program, examples,
+                candidate_digest=candidate_digest):
+            candidates.append((candidate_digest, program))
+    if not candidates:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_candidate_set_empty")
+
+    # Depth 1 needs subsets so the pool includes both marker-present and
+    # marker-absent inputs. Composed tasks use full token permutations, keeping
+    # every candidate input at the same character length.
+    target_depth = len(checked["program"])
+    if target_depth not in {1, 2, 3}:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_depth_unsupported")
+    lengths = (range(1, len(words) + 1) if target_depth == 1
+        else (len(words),))
+    blocked_orders = {tuple(row["input"].split())
+        for row in checked["probe_rows"]}
+    pool: list[str] = []
+    for length in lengths:
+        for tokens in itertools.permutations(words, length):
+            if tokens in blocked_orders:
+                continue
+            pool.append(" ".join(tokens))
+            if len(pool) > _MAX_TEXT_HELDOUT_INPUTS:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_text_holdout_input_bound_exceeded")
+    if len(pool) < _TEXT_HELDOUT_PROBE_COUNT:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_pool_too_small")
+
+    predictions: list[tuple[bool, ...]] = []
+    for _, program in candidates:
+        outputs = []
+        for input_value in pool:
+            value: Any = input_value
+            for operation in program:
+                value = _search_apply(value, operation)
+            if type(value) is not bool:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_text_holdout_candidate_output_invalid")
+            outputs.append(value)
+        predictions.append(tuple(outputs))
+
+    target_digest = _digest(checked["program"])
+    target_index = next((index for index, (digest, _) in enumerate(candidates)
+        if digest == target_digest), None)
+    if target_index is None:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_target_not_in_candidate_set")
+    target_outputs = predictions[target_index]
+    if any(target_outputs[index]
+            != cycle_scorer._reference_answer(checked, input_value)
+            for index, input_value in enumerate(pool)):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_target_executor_mismatch")
+
+    signatures = [tuple() for _ in candidates]
+    selected: list[int] = []
+    for target_output in (False, True):
+        remaining = [index for index, output in enumerate(target_outputs)
+            if output is target_output]
+        if len(remaining) < _TEXT_HELDOUT_PROBE_COUNT // 2:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_text_holdout_target_class_too_small")
+        for _ in range(_TEXT_HELDOUT_PROBE_COUNT // 2):
+            best_index: int | None = None
+            best_score: tuple[int, int] | None = None
+            for pool_index in remaining:
+                partitions = Counter(signature + (
+                    prediction[pool_index],)
+                    for signature, prediction in zip(signatures, predictions))
+                score = (len(partitions),
+                    -sum(size * size for size in partitions.values()))
+                if best_score is None or score > best_score:
+                    best_index, best_score = pool_index, score
+            if best_index is None:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_text_holdout_selection_failed")
+            selected.append(best_index)
+            remaining.remove(best_index)
+            signatures = [signature + (prediction[best_index],)
+                for signature, prediction in zip(signatures, predictions)]
+    return [pool[index] for index in selected]
 
 
 def _digest(value: Any) -> str:
@@ -735,74 +884,54 @@ def _task(*, generation: int, task_index: int,
             f"{marker} held {_token()}")
     elif program_depth == 2:
         preceding = "pre" + _token()
-        target = "target" + _token()
-        replacement = "decoy" + _token()
+        # Keep the target in the actual learner grammar: it can delete the
+        # conditional token, but it cannot propose an arbitrary replacement.
+        target = "target" + _token() + "x"
+        spacer = "decoy" + _token()
         program = [{"op": "text_replace_after_token",
                 "preceding_token": preceding, "target_token": target,
-                "replacement": replacement},
+                "replacement": ""},
             {"op": "text_length_parity", "parity": 1}]
         flags = (True, False, True, False, True, False, True, False)
         values = []
-        seen_values: set[str] = set()
-        for matched in flags:
-            tokens = ([preceding, target, replacement, "tail"] if matched
-                else [preceding, replacement, target, "tail"])
-            while True:
-                separators = [" " * (1 + secrets.randbelow(3))
-                    for _ in range(len(tokens) - 1)]
-                value = "".join(token + separators[index]
-                    for index, token in enumerate(tokens[:-1])) + tokens[-1]
-                if len(value) % 2:
-                    separators[-1] += " "
-                    value = "".join(token + separators[index]
-                        for index, token in enumerate(tokens[:-1])) + tokens[-1]
-                if value not in seen_values:
-                    seen_values.add(value)
-                    break
-            values.append(value)
+        separator_patterns = _positive_compositions(8, 3)
+        secrets.SystemRandom().shuffle(separator_patterns)
+        for index, matched in enumerate(flags):
+            tokens = ([preceding, target, spacer, "tail"] if matched
+                else [preceding, spacer, target, "tail"])
+            values.append(_spaced_text(tokens, separator_patterns[index]))
         acquisition = tuple(values[:3])
         qualification = tuple(values[3:5])
         heldout = tuple(values[5:])
     elif program_depth == 3:
         preceding_a = "prea" + _token()
         target_a = "targeta" + _token()
-        replacement_a = "decoya" + _token()
+        spacer_a = "decoya" + _token()
         preceding_b = "preb" + _token()
         target_b = "targetb" + _token()
-        replacement_b = "decoyb" + _token()
+        spacer_b = "decoyb" + _token()
         program = [
             {"op": "text_replace_after_token",
                 "preceding_token": preceding_a, "target_token": target_a,
-                "replacement": replacement_a},
+                "replacement": ""},
             {"op": "text_replace_after_token",
                 "preceding_token": preceding_b, "target_token": target_b,
-                "replacement": replacement_b},
+                "replacement": ""},
             {"op": "text_length_parity", "parity": 1},
         ]
         flag_pairs = ((False, False), (False, True), (True, False),
             (True, True), (False, False), (True, False), (False, True),
             (True, True))
         values = []
-        seen_values: set[str] = set()
-        for match_a, match_b in flag_pairs:
-            tokens_a = ([preceding_a, target_a, replacement_a] if match_a
-                else [preceding_a, replacement_a, target_a])
-            tokens_b = ([preceding_b, target_b, replacement_b] if match_b
-                else [preceding_b, replacement_b, target_b])
+        separator_patterns = _positive_compositions(11, 6)
+        secrets.SystemRandom().shuffle(separator_patterns)
+        for index, (match_a, match_b) in enumerate(flag_pairs):
+            tokens_a = ([preceding_a, target_a, spacer_a] if match_a
+                else [preceding_a, spacer_a, target_a])
+            tokens_b = ([preceding_b, target_b, spacer_b] if match_b
+                else [preceding_b, spacer_b, target_b])
             tokens = [*tokens_a, *tokens_b, "tail"]
-            while True:
-                separators = [" " * (1 + secrets.randbelow(3))
-                    for _ in range(len(tokens) - 1)]
-                value = "".join(token + separators[index]
-                    for index, token in enumerate(tokens[:-1])) + tokens[-1]
-                if len(value) % 2:
-                    separators[-1] += " "
-                    value = "".join(token + separators[index]
-                        for index, token in enumerate(tokens[:-1])) + tokens[-1]
-                if value not in seen_values:
-                    seen_values.add(value)
-                    break
-            values.append(value)
+            values.append(_spaced_text(tokens, separator_patterns[index]))
         acquisition = tuple(values[:3])
         qualification = tuple(values[3:5])
         heldout = tuple(values[5:])
@@ -826,6 +955,12 @@ def _task(*, generation: int, task_index: int,
         "custody_nonce": nonce,
         "probe_rows": probes,
     }
+    heldout_inputs = _select_discriminative_text_heldout_inputs(task=task)
+    task["probe_rows"] = [row for row in task["probe_rows"]
+        if row["role"] != "heldout"]
+    task["probe_rows"].extend({"probe_id": f"h{index}-{task_suffix}",
+        "role": "heldout", "input": input_value}
+        for index, input_value in enumerate(heldout_inputs))
     if generation > 0:
         depth_audit = audit_text_candidate_minimum_depth(task=task)
         if not depth_audit["minimum_depth_verified"]:

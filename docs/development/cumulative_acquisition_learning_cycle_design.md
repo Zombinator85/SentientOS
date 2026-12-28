@@ -755,10 +755,24 @@ acquired competence survives restart.
   contains/starts/ends or character-length parity. This proves minimum depth
   only over the finite labeled acquisition and qualification rows under that
   declared grammar. It does not establish global semantic minimality or use
-  held-out rows to select tasks. The generator now deliberately varies
+  held-out labels to qualify targets. The generator now deliberately varies
   token adjacency and composes independent conditions so the prior reverse /
-  contains and direct-token shortcuts are rejected. It returns the private
-  task plan in memory;
+  contains and direct-token shortcuts are rejected. Conditional-rewrite
+  targets use the learner's supported empty-replacement form; a focused
+  regression enumerates the actual search grammar and checks that each
+  generated target is representable and fits its acquisition examples. It
+  assigns separator patterns with a fixed total character length at
+  composition depths 2 and 3, preventing one-stage length-modulo predicates
+  from separating visible labels that depend on token adjacency. After
+  acquisition and qualification examples are fixed, the custodian selects
+  eight sealed held-out inputs from a bounded token-order pool. The selector
+  partitions candidate programs that fit the visible examples and balances
+  four positive and four negative reference outputs; it returns inputs only,
+  while the scorer retains the labels. This strengthens evaluation only within
+  the declared learner grammar and does not establish semantic minimality.
+  Focused regressions check target representability, one-stage shortcut
+  rejection, and held-out candidate partitioning. Preparation returns the
+  private task plan in memory;
   a real plan must be created only after all runner, scorer, selector, archive,
   and reducer digests are frozen and must be stored in the existing sealed
   domain readable only by the custodian and independent scorer.

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import itertools
 
 import pytest
@@ -28,6 +29,7 @@ from tools.prepare_cognition_cycle_cohort import (
     prepare_cycle_seed_cohort,
     prepare_sequence_cycle_cohort,
     prepare_cognition_cycle_cohort,
+    _task,
     verify_cohort_matches_design,
 )
 from tools.prepare_cognition_cycle_frozen_cohorts import (
@@ -85,6 +87,107 @@ def test_prepared_roster_has_two_matched_tasks_at_each_increasing_depth():
     verified = verify_cohort_matches_design(cohort=cohort,
         cycle_design_digest=design_digest)
     assert verified["roster_digest"] == audit["roster_digest"]
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3])
+def test_generated_text_target_is_representable_by_actual_search_grammar(depth):
+    task = _task(generation=max(1, depth - 1), task_index=0,
+        program_depth=depth)
+    acquisition = [{"input": row["input"],
+        "expected_output": cycle_scorer._reference_answer(task, row["input"])}
+        for row in task["probe_rows"] if row["role"] == "acquisition"]
+    words = tuple(sorted({word for row in acquisition
+        for word in row["input"].split()}))
+    target_digest = runner_candidates._digest(task["program"])
+
+    target_candidate = next((program for _, program
+        in runner_candidates._candidate_programs(
+            words, runner_candidates.DEFAULT_STRATEGY_ORDER)
+        if runner_candidates._digest(program) == target_digest), None)
+
+    assert target_candidate is not None
+    assert runner_candidates._fits(target_candidate, acquisition,
+        candidate_digest=target_digest)
+
+
+@pytest.mark.parametrize("depth", [2, 3])
+def test_generated_composed_text_tasks_reject_actual_one_stage_shortcuts(depth):
+    task = _task(generation=max(1, depth - 1), task_index=0,
+        program_depth=depth)
+    examples = [{"input": row["input"],
+        "expected_output": cycle_scorer._reference_answer(task, row["input"])}
+        for row in task["probe_rows"]
+        if row["role"] in {"acquisition", "qualification"}]
+    acquisition_words = tuple(sorted({word for row in task["probe_rows"]
+        if row["role"] == "acquisition" for word in row["input"].split()}))
+
+    assert len({len(row["input"]) for row in examples}) == 1
+    for _, program in runner_candidates._candidate_programs(
+            acquisition_words, runner_candidates.DEFAULT_STRATEGY_ORDER):
+        if len(program) != 1:
+            continue
+        digest = runner_candidates._digest(program)
+        assert not runner_candidates._fits(program, examples,
+            candidate_digest=digest)
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3])
+def test_generated_text_heldout_probes_balance_and_partition_candidates(depth):
+    task = _task(generation=max(1, depth - 1), task_index=0,
+        program_depth=depth)
+    visible = [row for row in task["probe_rows"]
+        if row["role"] in {"acquisition", "qualification"}]
+    heldout = [row for row in task["probe_rows"]
+        if row["role"] == "heldout"]
+    assert len(heldout) == 8
+    heldout_answers = tuple(cycle_scorer._reference_answer(
+        task, row["input"]) for row in heldout)
+    assert heldout_answers.count(False) == 4
+    assert heldout_answers.count(True) == 4
+    if depth > 1:
+        assert len({len(row["input"]) for row in heldout}) == 1
+    visible_orders = {tuple(row["input"].split()) for row in visible}
+    assert all(tuple(row["input"].split()) not in visible_orders
+        for row in heldout)
+
+    acquisition = [{"input": row["input"],
+        "expected_output": cycle_scorer._reference_answer(task, row["input"])}
+        for row in task["probe_rows"] if row["role"] == "acquisition"]
+    words = tuple(sorted({word for row in acquisition
+        for word in row["input"].split()}))
+    target_digest = runner_candidates._digest(task["program"])
+    visible_fit_predictions = set()
+    target_found = False
+    target_match_count = 0
+    candidate_count = 0
+    candidate_digests = set()
+    visible_examples = [{"input": row["input"],
+        "expected_output": cycle_scorer._reference_answer(task, row["input"])}
+        for row in visible]
+    for _, program in runner_candidates._candidate_programs(
+            words, runner_candidates.DEFAULT_STRATEGY_ORDER):
+        digest = runner_candidates._digest(program)
+        if digest in candidate_digests:
+            continue
+        candidate_digests.add(digest)
+        if not runner_candidates._fits(program, visible_examples,
+                candidate_digest=digest):
+            continue
+        candidate_count += 1
+        predictions = tuple(
+            functools.reduce(
+                lambda value, operation: runner_candidates._apply(
+                    value, operation), program, row["input"])
+            for row in heldout)
+        visible_fit_predictions.add(predictions)
+        if digest == target_digest:
+            target_found = True
+        if predictions == heldout_answers:
+            target_match_count += 1
+
+    assert target_found
+    assert len(visible_fit_predictions) > 1
+    assert target_match_count < candidate_count
 
 
 def test_prepared_roster_binds_a_same_depth_schedule():
@@ -625,7 +728,8 @@ def test_candidate_depth_audit_rejects_a_finite_roster_shortcut():
     values = {
         "acquisition": ("cba yes", "abc no", "cba sample"),
         "qualification": ("cba check", "abc check"),
-        "heldout": ("cba held", "abc held", "cba fresh"),
+        "heldout": ("cba held0", "cba held1", "cba held2", "cba held3",
+            "abc held4", "abc held5", "abc held6", "abc held7"),
     }
     offsets = {"acquisition": 0, "qualification": 0, "heldout": 0}
     for row in task["probe_rows"]:
