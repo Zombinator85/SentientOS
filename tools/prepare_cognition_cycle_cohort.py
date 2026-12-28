@@ -69,6 +69,22 @@ _MAX_TEXT_HELDOUT_INPUTS = 16_384
 _TEXT_HELDOUT_PROBE_COUNT = 8
 
 
+def sequence_target_depth_schedule(*, target_tasks_per_generation: int
+        ) -> list[list[int]]:
+    """Return the canonical per-generation sequence target-depth roster."""
+    if type(target_tasks_per_generation) is not int:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_sequence_task_count_invalid")
+    if target_tasks_per_generation == TARGET_TASKS_PER_GENERATION:
+        return [[depth] * target_tasks_per_generation for depth in (2, 3, 4)]
+    if target_tasks_per_generation == SEQUENCE_BALANCED_TASKS_PER_GENERATION:
+        balanced = [depth for depth in (2, 3, 4)
+            for _ in range(SEQUENCE_BALANCED_TASKS_PER_GENERATION // 3)]
+        return [list(balanced) for _ in range(3)]
+    raise BooleanProcedureScoreError(
+        "boolean_cycle_sequence_task_count_invalid")
+
+
 def _token() -> str:
     return secrets.token_hex(8)
 
@@ -686,10 +702,10 @@ def prepare_sequence_cycle_cohort(*, cycle_design_digest: str,
     family_id = SEQUENCE_COHORT_FAMILY
     for generation_index in range(3):
         tasks = []
-        if target_tasks_per_generation == TARGET_TASKS_PER_GENERATION:
-            depth_schedule = [generation_index + 2] * 2
-        else:
-            depth_schedule = [2, 2, 3, 3, 4, 4]
+        depth_schedule = sequence_target_depth_schedule(
+            target_tasks_per_generation=target_tasks_per_generation)[
+                generation_index]
+        if target_tasks_per_generation == SEQUENCE_BALANCED_TASKS_PER_GENERATION:
             secrets.SystemRandom().shuffle(depth_schedule)
         variants_by_depth: dict[int, int] = {}
         for task_index, target_depth in enumerate(depth_schedule):

@@ -462,6 +462,8 @@ def test_sequence_cohort_preparation_builds_three_recursive_cost_generations(
     cohort, audit = prepare_sequence_cycle_cohort(
         cycle_design_digest="sha256:" + "a" * 64,
         source_archive=archive)
+    assert [row["minimum_program_depth"]
+        for row in audit["roster_audit"]["generation_rows"]] == [2, 3, 4]
     for invalid_count in (3, 2.0, True):
         with pytest.raises(BooleanProcedureScoreError,
                 match="boolean_cycle_sequence_task_count_invalid"):
@@ -476,6 +478,9 @@ def test_sequence_cohort_preparation_builds_three_recursive_cost_generations(
         target_tasks_per_generation=6)
     assert balanced_cohort["target_tasks_per_generation"] == 6
     assert balanced_audit["roster_audit"]["unique_task_count"] == 18
+    assert [(row["minimum_program_depth"], row["maximum_program_depth"])
+        for row in balanced_audit["roster_audit"]["generation_rows"]] == [
+            (2, 4), (2, 4), (2, 4)]
     with pytest.raises(BooleanProcedureScoreError,
             match="boolean_cycle_roster_difficulty_not_increasing"):
         cycle_scorer.audit_boolean_procedure_cycle_roster(

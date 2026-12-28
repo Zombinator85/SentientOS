@@ -49,6 +49,7 @@ from tools.prepare_cognition_cycle_cohort import (
     TARGET_TASKS_PER_GENERATION,
     boolean_procedure_task_digest,
     cycle_task_profile_digest,
+    sequence_target_depth_schedule,
 )
 from tools.score_boolean_procedure_cycle_packets import (
     current_implementation_file_digests,
@@ -4598,15 +4599,8 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_protocol_invalid")
     if target_family == SEQUENCE_COHORT_FAMILY:
-        if target_tasks_per_generation == TARGET_TASKS_PER_GENERATION:
-            sequence_depths = [
-                [depth] * target_tasks_per_generation
-                for depth in (2, 3, 4)]
-        else:
-            repeats = (SEQUENCE_BALANCED_TASKS_PER_GENERATION // 3)
-            sequence_depths = [
-                [depth for depth in (2, 3, 4) for _ in range(repeats)]
-                for _ in range(3)]
+        sequence_depths = sequence_target_depth_schedule(
+            target_tasks_per_generation=target_tasks_per_generation)
         target_task_depth_counts = [
             [{"depth": depth, "count": row.count(depth)}
                 for depth in sorted(set(row))]
