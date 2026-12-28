@@ -827,8 +827,14 @@ The [v2 transfer report](cumulative_acquisition_transfer_v2_evidence.md)
 records validated signed closes, full target-process costs, and selection
 changes. Cumulative history changed later choices but did not improve
 qualification or held-out accuracy over static history. Historical source
-acquisition costs remain incomplete, and the fresh-source path still needs a
-qualified text-to-text acquisition route.
+acquisition costs remain incomplete for that external archive. A separate
+[fresh-source text-procedure report](cumulative_acquisition_fresh_text_v1_evidence.md)
+records a complete three-generation run with a newly acquired source archive.
+It also found no cumulative efficiency or accuracy benefit: outcome history
+changed every generation-1 strategy choice and increased candidate work, then
+matched static choices in generation 2. This confirms fresh-source execution
+for the text-procedure family; a qualified text-to-text source route remains
+unestablished for typed-sequence targets.
 
 ## Decision rule
 
