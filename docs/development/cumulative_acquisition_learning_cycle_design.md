@@ -448,6 +448,31 @@ tests whether structured retained experience adds value beyond ordinary
 context. A cumulative-history effect is not claimed if it merely reflects
 having a different procedure archive or candidate inventory.
 
+### Optional Stitch treatment comparison
+
+The lifecycle supervisor has an opt-in `--include-stitch-treatment-comparison`
+mode for a separate matched comparison on fresh text-to-Boolean targets. It
+runs three arms at each target generation: primitive search, retained source
+procedure search, and Stitch abstraction search. The three arms share the same
+frozen tasks and source archive. Stitch uses the custodian-published template
+inventory and deterministically chooses the eligible template with the highest
+verified source-use count (digest order breaks ties); this selection does not
+use target answers or prior treatment outcomes. Each proposal still requires
+target qualification, and the independent scorer closes the generation only
+after all matched acquisitions resolve. Failed or exhausted searches remain
+in the close packet and cost report.
+
+This comparison does not feed its own treatment outcomes into later Stitch
+search. It measures procedural reuse and abstraction search against matched
+controls, not cumulative abstraction learning. The reported treatment costs
+separate per-task process cost, shared generation-close cost, and common
+lifecycle setup cost, which includes source and seed acquisition, archive and
+inventory publication, target freeze, and template publication. The opt-in
+protocol has its own digest and close stages; the ordinary lifecycle mode
+remains separately selectable. This path is limited to fresh text-to-Boolean
+source acquisition and does not accept an external source archive or typed
+sequence targets.
+
 ### Sequential difficulty
 
 Use at least three acquisition generations with preregistered increasing
