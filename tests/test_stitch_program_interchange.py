@@ -417,6 +417,20 @@ def test_extracted_stitch_template_builds_input_only_unqualified_candidate():
     assert candidate["qualification_answers_accessed"] is False
     assert candidate["heldout_answers_accessed"] is False
 
+    budgeted = propose_stitch_program_template_candidate(
+        template=template, acquisition_release=_target_release(),
+        max_candidate_evaluations=1)
+
+    assert budgeted["status"] == "search_budget_exceeded"
+    assert budgeted["candidate_program"] is None
+    assert budgeted["candidate_evaluations"] == 0
+    assert budgeted["candidate_programs_enumerated"] == 0
+    assert budgeted["qualification_answers_accessed"] is False
+    assert budgeted["heldout_answers_accessed"] is False
+    assert budgeted["answer_values_recorded"] is False
+    assert budgeted["search_digest"] == _digest({key: value
+        for key, value in budgeted.items() if key != "search_digest"})
+
     response = as_program_response(search_result=candidate)
 
     assert response["schema_version"] == (
