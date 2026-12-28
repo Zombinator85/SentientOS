@@ -4000,6 +4000,7 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     treatment_shared_setup_cost = None
     if include_stitch_treatment_comparison:
         setup_measurements = [
+            key_cost,
             *(source_costs if external_evidence is None else []),
             *(seed_costs if external_evidence is None else []),
             source_prepare_cost if external_evidence is None else None,

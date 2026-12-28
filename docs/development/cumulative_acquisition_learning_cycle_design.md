@@ -467,7 +467,8 @@ search. It measures procedural reuse and abstraction search against matched
 controls, not cumulative abstraction learning. The reported treatment costs
 separate per-task process cost, shared generation-close cost, and common
 lifecycle setup cost, which includes source and seed acquisition, archive and
-inventory publication, target freeze, and template publication. The opt-in
+inventory publication, oracle identity setup, target freeze, and template
+publication. The opt-in
 protocol has its own digest and close stages; the ordinary lifecycle mode
 remains separately selectable. This path is limited to fresh text-to-Boolean
 source acquisition and does not accept an external source archive or typed
