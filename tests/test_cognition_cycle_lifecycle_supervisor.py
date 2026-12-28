@@ -148,6 +148,19 @@ def test_protocol_plan_binds_configured_target_cohort_size():
             target_tasks_per_generation=1)
 
 
+def test_protocol_plan_binds_same_depth_schedule():
+    root = Path(__file__).resolve().parents[1]
+    default = build_lifecycle_protocol_plan(repository_root=root)
+    balanced = build_lifecycle_protocol_plan(repository_root=root,
+        target_depths_by_generation=[2, 2, 2])
+    assert balanced["manifest"]["target_depths_by_generation"] == [2, 2, 2]
+    assert balanced["protocol_digest"] != default["protocol_digest"]
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_target_depth_schedule_invalid"):
+        build_lifecycle_protocol_plan(repository_root=root,
+            target_depths_by_generation=[1, 2])
+
+
 def test_protocol_plan_binds_typed_sequence_target_family():
     root = Path(__file__).resolve().parents[1]
     default = build_lifecycle_protocol_plan(repository_root=root)
@@ -967,11 +980,13 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
         def run_os_boundary_preflight(self, *,
                 target_tasks_per_generation=2,
                 target_family="text-procedure-v1",
+                target_depths_by_generation=None,
                 external_source_evidence_digest=None):
             preflight_plan = build_lifecycle_protocol_plan(
                 repository_root=root,
                 target_tasks_per_generation=target_tasks_per_generation,
                 target_family=target_family,
+                target_depths_by_generation=target_depths_by_generation,
                 external_source_evidence_digest=(
                     external_source_evidence_digest))
             return {"status": "passed", "authority": False,
@@ -1042,9 +1057,13 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
         return ({"close_receipt": receipt}, tasks, [])
     monkeypatch.setattr(supervisor, "acquire_target_generation", fake_generation)
 
+    runtime = FakeRuntime()
     result = run_cumulative_acquisition_lifecycle(
-        runtime=FakeRuntime(), target_tasks_per_generation=target_count)
+        runtime=runtime, target_tasks_per_generation=target_count)
+    replayed = run_cumulative_acquisition_lifecycle(
+        runtime=runtime, target_tasks_per_generation=target_count)
 
+    assert replayed == result
     assert result["completed_stages"] == list(LIFECYCLE_STAGES)
     assert result["model_inference"] is False
     assert result["gpu"] is False
@@ -1056,9 +1075,9 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
         "checkpoint-referenced-receipts-with-runtime-observation-check")
     assert result["process_cost_receipt_audit"][
         "complete_process_costs_validated"] is False
-    assert close_count == {"seed": 2, "generation": 3}
+    assert close_count == {"seed": 4, "generation": 6}
     assert state["stages"] == ["prepare_source", "build_archive",
-        "publish_library_inventory", "prepare_confirmatory"]
+        "publish_library_inventory", "prepare_confirmatory"] * 2
     assert all(row["answer_values_revealed"] is False
         for row in result["generations"])
 
@@ -1112,10 +1131,12 @@ def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
         def run_os_boundary_preflight(self, *,
                 target_tasks_per_generation=2,
                 target_family="sequence-procedure-typed-v1",
+                target_depths_by_generation=None,
                 external_source_evidence_digest=None):
             bound = build_lifecycle_protocol_plan(repository_root=root,
                 target_tasks_per_generation=target_tasks_per_generation,
                 target_family=target_family,
+                target_depths_by_generation=target_depths_by_generation,
                 external_source_evidence_digest=(
                     external_source_evidence_digest))
             return {"status": "passed", "authority": False,

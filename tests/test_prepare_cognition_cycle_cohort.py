@@ -87,6 +87,28 @@ def test_prepared_roster_has_two_matched_tasks_at_each_increasing_depth():
     assert verified["roster_digest"] == audit["roster_digest"]
 
 
+def test_prepared_roster_binds_a_same_depth_schedule():
+    design_digest = "sha256:" + "b" * 64
+    cohort, audit = prepare_cognition_cycle_cohort(
+        cycle_design_digest=design_digest,
+        target_depths_by_generation=[2, 2, 2])
+    assert cohort["target_depths_by_generation"] == [2, 2, 2]
+    assert [row["minimum_program_depth"]
+        for row in audit["generation_rows"]] == [2, 2, 2]
+    assert all(row["minimum_candidate_depth_verified"]
+        for row in audit["generation_rows"])
+    assert verify_cohort_matches_design(cohort=cohort,
+        cycle_design_digest=design_digest)["roster_digest"] == (
+            audit["roster_digest"])
+
+    for schedule in ([2, 2], [1, 2, 4], [True, 2, 2]):
+        with pytest.raises(BooleanProcedureScoreError,
+                match="boolean_cycle_target_depth_schedule_invalid"):
+            prepare_cognition_cycle_cohort(
+                cycle_design_digest=design_digest,
+                target_depths_by_generation=schedule)
+
+
 def test_custodian_binds_map_task_only_to_qualified_archive_source():
     context = "ctx_" + "f" * 64
     source = build_experimental_procedure(

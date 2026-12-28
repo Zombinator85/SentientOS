@@ -438,15 +438,23 @@ def audit_boolean_procedure_cycle_roster(*,
     """
     expected_fields = {"schema_version", "cohort_id", "cycle_design_digest",
         "target_tasks_per_generation", "conditions", "generations"}
+    scheduled_fields = expected_fields | {"target_depths_by_generation"}
+    schedule = (cohort.get("target_depths_by_generation")
+        if isinstance(cohort, Mapping) else None)
     target_count = (cohort.get("target_tasks_per_generation")
         if isinstance(cohort, Mapping) else None)
-    if (not isinstance(cohort, Mapping) or set(cohort) != expected_fields
+    if (not isinstance(cohort, Mapping)
+            or set(cohort) not in (expected_fields, scheduled_fields)
             or cohort.get("schema_version") != ROSTER_SCHEMA
             or not isinstance(cohort.get("cohort_id"), str)
             or _ID.fullmatch(cohort["cohort_id"]) is None
             or not isinstance(cohort.get("cycle_design_digest"), str)
             or _DIGEST.fullmatch(cohort["cycle_design_digest"]) is None
             or type(target_count) is not int or not 1 <= target_count <= 16
+            or ("target_depths_by_generation" in cohort
+                and (not isinstance(schedule, list) or len(schedule) != 3
+                    or any(type(depth) is not int or depth not in {1, 2, 3}
+                        for depth in schedule)))
             or not isinstance(cohort.get("conditions"), list)
             or tuple(cohort["conditions"]) != CYCLE_CONDITIONS
             or any(not isinstance(condition, str)
@@ -512,6 +520,11 @@ def audit_boolean_procedure_cycle_roster(*,
                     for condition in conditions[1:])):
             raise BooleanProcedureScoreError(
                 "boolean_cycle_roster_condition_rosters_mismatch")
+        if (schedule is not None and reference_digests
+                and checked_tasks_by_digest[reference_digests[0]][
+                    "task_family_id"] != _CERTIFIED_TEXT_TASK_FAMILY):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_roster_depth_schedule_family_invalid")
 
         depths: list[int] = []
         depth_certificates: list[dict[str, Any]] = []
@@ -570,6 +583,10 @@ def audit_boolean_procedure_cycle_roster(*,
             if Counter(depths) != Counter({2: 2, 3: 2, 4: 2}):
                 raise BooleanProcedureScoreError(
                     "boolean_cycle_sequence_depth_balance_invalid")
+        elif schedule is not None:
+            if any(depth != schedule[expected_index] for depth in depths):
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_roster_depth_schedule_mismatch")
         else:
             if minimum_depth <= previous_max_depth:
                 raise BooleanProcedureScoreError(

@@ -55,6 +55,23 @@ def test_custodian_action_binds_bounded_confirmatory_task_count():
                 "target_tasks_per_generation": count})
 
 
+def test_custodian_validates_optional_text_depth_schedule():
+    request = {"action": "prepare_confirmatory",
+        "cycle_design_digest": "sha256:" + "a" * 64,
+        "seed_design_digest": "sha256:" + "b" * 64,
+        "protocol_digest": "sha256:" + "c" * 64,
+        "signing_key_id": "cycle-oracle-0123456789abcdef",
+        "oracle_public_key_hex": "d" * 64,
+        "target_tasks_per_generation": 2,
+        "target_family": "text-procedure-v1",
+        "target_depths_by_generation": [2, 2, 2]}
+    assert _check_request(request=request) == "prepare_confirmatory"
+    with pytest.raises(CognitionCycleCustodianActionError,
+            match="cycle_custodian_target_depth_schedule_invalid"):
+        _check_request(request={**request,
+            "target_depths_by_generation": [1, 2]})
+
+
 def test_custodian_action_passes_frozen_task_count_to_cohort_builder(
         monkeypatch):
     observed = {}
@@ -73,12 +90,14 @@ def test_custodian_action_passes_frozen_task_count_to_cohort_builder(
         "signing_key_id": "cycle-oracle-0123456789abcdef",
         "oracle_public_key_hex": "d" * 64,
         "target_tasks_per_generation": 6,
-        "target_family": "text-procedure-v1"}
+        "target_family": "text-procedure-v1",
+        "target_depths_by_generation": [2, 2, 2]}
 
     assert _execute(request=request,
         action=_check_request(request=request)) == {"authority": False}
     assert observed["target_tasks_per_generation"] == 6
     assert observed["target_family"] == "text-procedure-v1"
+    assert observed["target_depths_by_generation"] == [2, 2, 2]
 
 
 def test_custodian_binds_external_evidence_to_sequence_freeze(monkeypatch):
