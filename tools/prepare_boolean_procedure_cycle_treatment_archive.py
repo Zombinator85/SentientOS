@@ -44,7 +44,6 @@ from tools.score_boolean_procedure_cycle_packets import (
     verify_treatment_generation_close_attestation,
 )
 
-
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _PACKET_SCHEMA = "sentientos.boolean_procedure_cycle_oracle_packet:v1"
 _CLOSE_SCHEMA = "sentientos.boolean_procedure_cycle_treatment_generation_close:v1"
@@ -381,10 +380,10 @@ def extend_cycle_procedure_archive(*, prior_archive: Mapping[str, Any],
     if prior_ids & added_ids or prior_digests & added_digests:
         raise CycleTreatmentArchiveError(
             "cycle_treatment_archive_extension_duplicate_procedure")
-    source_artifacts = sorted(set([
+    source_artifacts = sorted({
         *prior["source_artifact_digests"], prior["archive_digest"],
         *generation["source_artifact_digests"], generation["archive_digest"],
-    ]))
+    })
     try:
         extended = build_experimental_procedure_archive(
             archive_id=prior["archive_id"],
@@ -411,3 +410,105 @@ def extend_cycle_procedure_archive(*, prior_archive: Mapping[str, Any],
     }
     return extended, {**receipt_semantic,
         "extension_digest": _digest(receipt_semantic)}
+
+
+def build_cycle_procedure_inventory_pair(*, seed_archive: Mapping[str, Any],
+        cumulative_archive: Mapping[str, Any], input_type: str,
+        output_type: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Build matched seed-only and cumulative inventories from one archive.
+
+    Both inventories bind the same full archive digest. The static inventory
+    exposes only the seed archive's procedures of the requested type, while
+    the cumulative inventory exposes every compatible procedure in the
+    extended archive. This keeps archive identity common across a generation
+    close without silently giving the static arm newly acquired procedures.
+    """
+    from tools.boolean_procedure_cycle_library import (
+        CycleLibraryCandidateError,
+        build_cycle_library_candidate_inventory,
+        verify_cycle_library_candidate_inventory,
+    )
+
+    try:
+        seed = verify_experimental_procedure_archive(seed_archive)
+        cumulative = verify_experimental_procedure_archive(cumulative_archive)
+    except (TypeError, ValueError) as exc:
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_inventory_pair_archive_invalid") from exc
+    if (not isinstance(input_type, str)
+            or input_type not in {"integer", "text", "sequence_text"}):
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_inventory_pair_type_invalid")
+    if (not isinstance(output_type, str)
+            or output_type not in {
+                "integer", "text", "sequence_text", "boolean"}):
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_inventory_pair_type_invalid")
+    seed_by_id = {row["skill_id"]: row for row in seed["procedures"]}
+    cumulative_by_id = {row["skill_id"]: row
+        for row in cumulative["procedures"]}
+    archive_advanced = cumulative["archive_digest"] != seed["archive_digest"]
+    seed_ids = sorted(skill_id for skill_id, row in seed_by_id.items()
+        if row["input_type"] == input_type
+            and row["output_type"] == output_type)
+    if (not seed_ids
+            or (archive_advanced and seed["archive_digest"] not in cumulative[
+                "source_artifact_digests"])
+            or any(skill_id not in cumulative_by_id
+                or cumulative_by_id[skill_id]["skill_digest"]
+                    != seed_by_id[skill_id]["skill_digest"]
+                for skill_id in seed_by_id)):
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_inventory_pair_lineage_invalid")
+    try:
+        static_inventory = build_cycle_library_candidate_inventory(
+            archive=cumulative,
+            expected_archive_digest=cumulative["archive_digest"],
+            input_type=input_type, output_type=output_type,
+            source_skill_id_allowlist=seed_ids)
+        cumulative_inventory = build_cycle_library_candidate_inventory(
+            archive=cumulative,
+            expected_archive_digest=cumulative["archive_digest"],
+            input_type=input_type, output_type=output_type)
+        static_inventory = verify_cycle_library_candidate_inventory(
+            inventory=static_inventory,
+            expected_archive_digest=cumulative["archive_digest"],
+            input_type=input_type, output_type=output_type)
+        cumulative_inventory = verify_cycle_library_candidate_inventory(
+            inventory=cumulative_inventory,
+            expected_archive_digest=cumulative["archive_digest"],
+            input_type=input_type, output_type=output_type)
+    except (CycleLibraryCandidateError, TypeError, ValueError) as exc:
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_inventory_pair_invalid") from exc
+    static_ids = [row["source_skill_id"]
+        for row in static_inventory["candidates"]]
+    cumulative_ids = [row["source_skill_id"]
+        for row in cumulative_inventory["candidates"]]
+    if static_ids != seed_ids or not set(seed_ids).issubset(cumulative_ids):
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_inventory_pair_candidate_set_invalid")
+    procedures_added = len(set(cumulative_by_id) - set(seed_by_id))
+    candidate_growth = len(set(cumulative_ids) - set(seed_ids))
+    receipt_semantic = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_inventory_pair:v1",
+        "seed_archive_digest": seed["archive_digest"],
+        "cumulative_archive_digest": cumulative["archive_digest"],
+        "static_inventory_digest": static_inventory["inventory_digest"],
+        "cumulative_inventory_digest": cumulative_inventory[
+            "inventory_digest"],
+        "static_source_skill_ids": static_ids,
+        "cumulative_source_skill_ids": cumulative_ids,
+        "archive_advanced": archive_advanced,
+        "procedures_added": procedures_added,
+        "candidate_growth": candidate_growth,
+        "growth_observed": candidate_growth > 0,
+        "input_type": input_type,
+        "output_type": output_type,
+        "qualification_inherited": False,
+        "answer_values_recorded": False,
+        "authority": False,
+    }
+    return static_inventory, cumulative_inventory, {
+        **receipt_semantic, "pair_digest": _digest(receipt_semantic)}

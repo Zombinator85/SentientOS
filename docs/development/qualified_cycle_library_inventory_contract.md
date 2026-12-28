@@ -21,6 +21,19 @@ inventory to derive from the same archive digest while presenting different
 candidate sets. Each inventory retains its source archive binding and has its
 own inventory digest.
 
+`build_cycle_procedure_inventory_pair` verifies that the cumulative archive
+retains the seed procedures and archive lineage, then creates both inventories
+against the cumulative archive digest. It returns an answer-free receipt that
+binds the seed and cumulative archive digests, each inventory digest, and both
+candidate ID sets. The static inventory includes only type-compatible seed
+procedure IDs; the cumulative inventory includes all type-compatible entries
+in the extended archive. If a generation adds no qualified procedures, it
+returns a valid matched pair with zero candidate growth rather than failing
+closed. This makes both positive and null growth outcomes comparable under a
+shared close binding. The helper does not run a generation loop, publish
+inventories to isolated runner directories, or demonstrate that cumulative
+procedures reduce later acquisition cost.
+
 ## Arm isolation and policy binding
 
 The three library arms use separate custodian-owned inventory directories:
