@@ -115,6 +115,12 @@ does not constitute a cumulative comparison or establish transfer. A fresh,
 matched, independently scored cycle and full lifecycle cost accounting remain
 necessary.
 
+The repository also has no custodian action or process entrypoint that runs
+Stitch over the qualified source archive and publishes a digest-bound template
+packet for the target runner. The preserved source-only aggregate audit is not
+such a packet. That custodian publication route, followed by lifecycle binding
+and consumption, is the next concrete integration dependency.
+
 ## Read-only audit on the qualified source archive
 
 A later custodian-side, CPU-only audit used the existing 18-member qualified
