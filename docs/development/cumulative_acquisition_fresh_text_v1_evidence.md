@@ -56,6 +56,12 @@ This establishes genuine depth variation under the declared grammar rather
 than relying on nominal program length alone. It does not establish general
 task difficulty or complexity outside that finite grammar.
 
+The target generations progress by verified minimum depth: all six generation
+0 targets are depth 1, all six generation 1 targets are depth 2, and all six
+generation 2 targets are depth 3. The 12 history records eligible for the
+generation-1 cumulative selection all came from depth-1 tasks. This identifies
+the generation-1 comparison as a cost-transfer step from depth 1 to depth 2.
+
 ## Qualification, held-out accuracy, and candidate work
 
 Each cell reports qualified target tasks out of six, exact held-out probes,
@@ -184,6 +190,18 @@ arms. The sparse estimate did not transfer to the fresh targets: the frozen
 results show 966 candidate evaluations without the library and 960 with it,
 versus 72 in each static-history arm, at the same held-out accuracy. This
 replay reads existing receipts only; it did not alter or rerun the cohort.
+
+The close receipts also give the directly comparable
+`candidate_example_evaluations` measure used by the selector. The selected
+strategy's depth-1 history mean of 36 implied 216 evaluations across six
+targets if it transferred. Generation 1 instead used 2,898 without the
+library and 2,880 with it; both static-history arms used 216. The two prior
+depth-1 observations for `text_literal_predicate` were each 36. Thus the
+observed miss is across the verified depth increase, not merely a comparison
+between different work metrics. This single cohort does not identify a
+general remedy; a fresh confirmatory cohort must test any depth-aware or
+transfer-aware selection change against the current and static-history
+controls.
 
 The result identifies a concrete calibration problem for future work: a
 small number of successful low-cost observations can dominate selection even
