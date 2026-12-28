@@ -4,9 +4,16 @@
 experiment has run. This comparison does not claim cumulative developmental
 improvement.
 
+The initial sequence-to-Boolean target proposal is superseded before freeze.
+The preserved source audit found no qualified sequence-compatible Stitch
+template. The fresh comparison will use text-to-Boolean targets, matching the
+existing qualified source archive and its two independently round-trip-checked
+templates. The target roster must still be fresh, answer-free audited, and
+independently scored.
+
 ## Question
 
-On fresh, matched sequence-to-Boolean tasks, does an abstraction that Stitch
+On fresh, matched text-to-Boolean tasks, does an abstraction that Stitch
 discovers from the same independently qualified source-procedure bank improve
 acquisition over primitive-only search or direct retained-procedure search,
 after charging for abstraction discovery and all candidate work?
@@ -26,45 +33,62 @@ expansion based on this result.
 All treatments receive the same frozen task rows, support examples,
 qualification inputs, held-out inputs, candidate budget, fixed acquisition
 implementation, and independent scorer. All treatments use the same source
-attempts, source-close receipt, and source archive digest.
+qualification receipts and source archive digest.
 
 | Treatment | Search material available to the target runner |
 | --- | --- |
-| Primitive | Existing sequence candidate grammar only |
+| Primitive | Existing text candidate grammar only |
 | Retained procedures | Primitive grammar plus the qualified source procedures |
 | Stitch abstraction | Primitive grammar plus typed templates extracted from Stitch abstractions over the same source procedures |
 
 Only the Stitch custodian path receives Stitch definitions and extraction
-metadata. The acquisition runner receives only the validated template packet,
-authorized support release, and target identity. No treatment receives
+metadata. The acquisition runner receives only the selected validated
+template packet, authorized support release, and target identity. No treatment receives
 qualification or held-out answers.
 
 ## Roster and source bank
 
-Use six matched target tasks, two each with independently certified minimum
-candidate-grammar depths 2, 3, and 4. The exact roster must be generated after
-the implementation and protocol digests are frozen. Bind task identity,
+Use six matched text-to-Boolean target tasks: two tasks at each independently
+certified minimum candidate-grammar depth 1, 2, and 3. Put one depth in each
+of the three existing generations using a frozen schedule of `(1, 2, 3)` and
+two tasks per generation. The exact roster must be generated after the
+implementation and protocol digests are frozen. Bind task identity,
 family, recurrence context, operation grammar, support/qualification/held-out
 input digests, and complete finite-grammar minimum-depth certificates. Keep
 all target tasks fresh and disjoint from every preserved bundle by the
 answer-free overlap auditor. The three treatment arms receive the same six
 task digests and same private task bytes.
 
-Acquire six source procedures before exposing target tasks. They must share
-the input/output type and declared procedure grammar, have distinct stable
-recurrence contexts, and each have an independent qualification receipt.
-Source task inputs and answers must be disjoint from all target inputs and
-answers. The source acquisition runner may access only its released support
-labels. The source oracle closes and scores the full bank before Stitch runs.
-If fewer than two source procedures qualify, or Stitch discovers no abstraction
-used by at least two source programs, close the source stage as a failure and
-do not claim an abstraction comparison.
+Reuse the sealed 18-member qualified text-to-Boolean source archive and its
+published two-template inventory. Before target freeze, the custodian and
+independent verifier must revalidate archive membership, source qualification
+receipts, stable recurrence-context IDs, exact Stitch round trips, inventory
+digests, and template use counts. The source archive and target roster must
+pass the answer-free disjointness audit. If any binding or receipt is
+unavailable, do not freeze the target cohort. Preserve the source archive and
+inventory; do not rerun their source attempts.
+
+The currently published inventory has two templates. Freeze one template for
+the Stitch arm using a source-only rule: highest verified source-use count,
+then lexicographically smallest template digest for ties. Bind its exact
+template and archive digests to every Stitch task. Target outcomes cannot
+change template selection. This rule matches the current per-task runner,
+which accepts one template packet per binding. Any move to multi-template
+search requires a protocol revision and a new implementation freeze.
+
+The reused archive's complete source-acquisition lifecycle cost is not
+available as a public aggregate. Report target comparison costs as incremental
+from the verified archive and template inventory unless the custodian can
+reconcile every required source receipt before freeze. Do not claim full
+abstraction payback when source or setup costs are missing.
 
 The six-task size and depth schedule are a proposed smallest meaningful pilot
 roster, not an authorization to freeze or a claim of statistical power. The
-exact source and target generators, probe counts, candidate limits, and
-scoring tolerances must be pinned before the freeze; they cannot be changed
-in response to outcomes.
+exact target generator, `(1, 2, 3)` depth schedule, probe counts, candidate
+limits, template selection, and scoring tolerances must be pinned before the
+freeze; they cannot be changed in response to outcomes. The existing text
+cohort builder and independent minimum-depth auditor must verify the exact
+schedule on the frozen roster.
 
 ## Acquisition and scoring
 
@@ -100,16 +124,16 @@ attempt.
 
 ## Cost and analysis
 
-Record task generation, source acquisition, source qualification, source
-close, Stitch execution, source round-trip verification, template extraction,
-candidate enumeration and evaluation, runner startup/restart, qualification,
-held-out scoring, and lifecycle orchestration. Use the existing
-stage-bound process-cost receipt system. Report shared source/setup costs
-separately and charge Stitch discovery/extraction fully to its treatment; do
-not divide shared work arbitrarily among tasks. Missing historical source
-costs cannot be treated as zero. If the source bank is not acquired and costed
-inside this experiment, report only the incremental cost since the bound
-archive and do not claim full abstraction payback.
+Record target generation, Stitch execution, source round-trip verification,
+template extraction, candidate enumeration and evaluation, runner
+startup/restart, qualification, held-out scoring, and lifecycle orchestration.
+Use the existing stage-bound process-cost receipt system. Reconcile preserved
+source and inventory receipts where available. Report shared source/setup
+costs separately and charge Stitch discovery/extraction fully to its
+treatment; do not divide shared work arbitrarily among tasks. Missing
+historical source costs cannot be treated as zero. If those costs are
+unavailable, report only the incremental cost since the bound archive and do
+not claim full abstraction payback.
 
 Report per-task and per-depth qualification, held-out exact counts,
 abstentions, candidate/example evaluations, feedback labels, child CPU/wall
