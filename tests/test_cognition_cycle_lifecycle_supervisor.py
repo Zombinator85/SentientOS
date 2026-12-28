@@ -1271,7 +1271,11 @@ def test_procedure_history_lifecycle_feeds_each_closed_archive_forward(
                 generation = payload["generation_index"]
                 prior_digest = payload[
                     "prior_cumulative_archive_digest"]
-                archive_digest = "sha256:" + str(generation + 3) * 64
+                archive_digest = (prior_digest if generation == 1 else
+                    "sha256:" + ("3" if generation == 0 else "5") * 64)
+                qualified_count = 0 if generation == 1 else 1
+                candidate_growth = 1 if generation < 2 else 2
+                archive_advanced = archive_digest != prior_digest
                 receipt = {"schema_version":
                         "sentientos.boolean_procedure_cycle_generation_material:v1",
                     "treatment_version": "v2",
@@ -1281,16 +1285,24 @@ def test_procedure_history_lifecycle_feeds_each_closed_archive_forward(
                     "prior_cumulative_archive_digest": prior_digest,
                     "cumulative_archive_digest": archive_digest,
                     "inventory_pair_digest": "sha256:" + "4" * 64,
-                    "qualified_procedure_count": 1,
-                    "archive_advanced": True, "candidate_growth": 1,
+                    "qualified_procedure_count": qualified_count,
+                    "archive_advanced": archive_advanced,
+                    "candidate_growth": candidate_growth,
                     "answer_values_recorded": False, "authority": False}
                 receipt["material_digest"] = _digest(receipt)
                 archive_name = (f"cycle-procedure-history-v2-g{generation}-"
                     f"{archive_digest[7:]}.json")
                 inventory = {"procedure_archive_digest": archive_digest,
-                    "inventory_digest": "sha256:" + str(generation + 5) * 64,
+                    "inventory_digest": "sha256:" + (
+                        "5" if archive_digest.endswith("3" * 64)
+                        else "6") * 64,
                     "input_type": "text", "output_type": "boolean",
                     "candidates": [{"source_skill_id": "seed-procedure"}]}
+                cumulative_candidates = [*inventory["candidates"],
+                    {"source_skill_id": "qualified-g0"}]
+                if generation == 2:
+                    cumulative_candidates.append({
+                        "source_skill_id": "qualified-g2"})
                 summary = {"schema_version": receipt["schema_version"],
                     "generation_index": generation,
                     "prior_archive_digest": prior_digest,
@@ -1299,10 +1311,10 @@ def test_procedure_history_lifecycle_feeds_each_closed_archive_forward(
                     "material_receipt": receipt,
                     "static_inventory": inventory,
                     "cumulative_inventory": {**inventory,
-                        "inventory_digest": "sha256:" + str(
-                            generation + 6) * 64,
-                        "candidates": [*inventory["candidates"], {
-                            "source_skill_id": f"qualified-g{generation}"}]},
+                        "inventory_digest": "sha256:" + (
+                            "6" if archive_digest.endswith("3" * 64)
+                            else "7") * 64,
+                        "candidates": cumulative_candidates},
                     "answer_values_recorded": False, "authority": False}
                 state["history_calls"].append((generation, payload))
             else:
@@ -1400,9 +1412,13 @@ def test_procedure_history_lifecycle_feeds_each_closed_archive_forward(
     assert treatment_inputs[1]["retained_cumulative"]["inventory_digest"] == (
         "sha256:" + "6" * 64)
     assert treatment_inputs[2]["retained_static"][
-        "procedure_archive_digest"] == "sha256:" + "4" * 64
+        "procedure_archive_digest"] == "sha256:" + "3" * 64
     assert treatment_inputs[2]["retained_cumulative"]["inventory_digest"] == (
-        "sha256:" + "7" * 64)
+        "sha256:" + "6" * 64)
+    assert treatment["generations"][1]["generation_material"][
+        "qualified_procedure_count"] == 0
+    assert treatment["generations"][1]["generation_material"][
+        "candidate_growth"] == 1
 
 
 def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
