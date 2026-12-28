@@ -864,6 +864,7 @@ class CycleLifecycleRuntime:
     def run_os_boundary_preflight(self, *,
             target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
             target_family: str = TEXT_COHORT_FAMILY,
+            target_depths_by_generation: tuple[int, int, int] | list[int] | None = None,
             external_source_evidence_digest: str | None = None
             ) -> dict[str, Any]:
         """Run the disposable sentinel preflight before any cohort stage."""
@@ -890,6 +891,7 @@ class CycleLifecycleRuntime:
                 repository_root=self.repository_root,
                 target_tasks_per_generation=target_tasks_per_generation,
                 target_family=target_family,
+                target_depths_by_generation=target_depths_by_generation,
                 external_source_evidence_digest=(
                     external_source_evidence_digest))[
                     "protocol_digest"],
@@ -3040,6 +3042,28 @@ def _record_lifecycle_stage(*, checkpoint: Mapping[str, Any], stage: str,
     return advanced
 
 
+def _checkpoint_before_lifecycle_reduction(*,
+        checkpoint: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the stable checkpoint state used by the final cost audit."""
+    current = _validate_checkpoint_value(checkpoint=checkpoint)
+    completed = current["completed_stages"]
+    if not completed or completed[-1] != "lifecycle_reduced":
+        return current
+    semantic = {key: value for key, value in current.items()
+        if key != "state_digest"}
+    semantic["completed_stages"] = completed[:-1]
+    semantic["stage_evidence_digests"] = {
+        stage: digest for stage, digest in
+            current["stage_evidence_digests"].items()
+        if stage != "lifecycle_reduced"}
+    semantic["stage_process_cost_receipts"] = {
+        stage: refs for stage, refs in
+            current["stage_process_cost_receipts"].items()
+        if stage != "lifecycle_reduced"}
+    return _validate_checkpoint_value(
+        checkpoint=_seal_checkpoint(semantic))
+
+
 def _without_process_costs(value: Any) -> Any:
     """Remove separately accumulated process measurements from stage evidence."""
     if isinstance(value, Mapping):
@@ -3166,6 +3190,7 @@ def _confirmatory_roster_counts_match(*, summary: Mapping[str, Any],
 def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None = None,
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
         target_family: str = TEXT_COHORT_FAMILY,
+        target_depths_by_generation: tuple[int, int, int] | list[int] | None = None,
         external_source: bool = False,
         external_source_directory: str | Path | None = None,
         runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
@@ -3226,6 +3251,7 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     plan = build_lifecycle_protocol_plan(repository_root=root,
         target_tasks_per_generation=target_tasks_per_generation,
         target_family=target_family,
+        target_depths_by_generation=target_depths_by_generation,
         external_source_evidence_digest=(external_evidence["evidence_digest"]
             if external_evidence is not None else None))
     checkpoint = load_lifecycle_checkpoint()
@@ -3240,6 +3266,7 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     preflight = runtime.run_os_boundary_preflight(
         target_tasks_per_generation=target_tasks_per_generation,
         target_family=target_family,
+        target_depths_by_generation=target_depths_by_generation,
         external_source_evidence_digest=(external_evidence["evidence_digest"]
             if external_evidence is not None else None))
     if preflight.get("protocol_digest") != plan["protocol_digest"]:
@@ -3389,6 +3416,9 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         "oracle_public_key_hex": public_hex,
         "target_tasks_per_generation": target_tasks_per_generation,
         "target_family": target_family}
+    if target_depths_by_generation is not None:
+        confirmatory_payload["target_depths_by_generation"] = list(
+            target_depths_by_generation)
     if external_evidence is not None:
         confirmatory_payload["external_source_evidence_digest"] = (
             external_evidence["evidence_digest"])
@@ -3483,7 +3513,8 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     observed_receipt_refs = getattr(
         runtime, "observed_process_cost_receipt_refs", None)
     cost_receipt_audit = audit_lifecycle_process_cost_receipts(
-        checkpoint=checkpoint,
+        checkpoint=_checkpoint_before_lifecycle_reduction(
+            checkpoint=checkpoint),
         receipt_records=runtime.load_checkpoint_process_cost_receipts(
             checkpoint=checkpoint),
         observed_process_cost_receipt_refs=(observed_receipt_refs()
@@ -3527,16 +3558,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--target-family", choices=sorted(COHORT_FAMILIES),
         default=TEXT_COHORT_FAMILY,
         help="select the frozen target task family")
+    parser.add_argument("--target-depths-by-generation",
+        help="optional comma-separated frozen text depth schedule, e.g. 2,2,2")
     parser.add_argument("--external-source", action="store_true",
         help="use a custodian-verified prior typed-sequence archive")
     parser.add_argument("--external-source-directory", type=Path,
         help="directory containing the four fixed prior-run evidence files")
     args = parser.parse_args(argv)
     try:
+        depth_schedule = (None if args.target_depths_by_generation is None
+            else [int(value) for value in
+                args.target_depths_by_generation.split(",")])
         result = run_cumulative_acquisition_lifecycle(
             repository_root=args.repository_root,
             target_tasks_per_generation=(args.target_tasks_per_generation),
             target_family=args.target_family,
+            target_depths_by_generation=depth_schedule,
             external_source=args.external_source,
             external_source_directory=args.external_source_directory)
         print(json.dumps(result, sort_keys=True, separators=(",", ":")))
@@ -3561,6 +3598,7 @@ def _digest(value: Any) -> str:
 def build_lifecycle_protocol_plan(*, repository_root: str | Path,
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
         target_family: str = TEXT_COHORT_FAMILY,
+        target_depths_by_generation: tuple[int, int, int] | list[int] | None = None,
         external_source_evidence_digest: str | None = None
         ) -> dict[str, Any]:
     """Return the staged design plus digests used by both freeze stages."""
@@ -3582,6 +3620,14 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
                     SEQUENCE_BALANCED_TASKS_PER_GENERATION})):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_target_family_invalid")
+    if target_depths_by_generation is not None and (
+            target_family != TEXT_COHORT_FAMILY
+            or not isinstance(target_depths_by_generation, (tuple, list))
+            or len(target_depths_by_generation) != 3
+            or any(type(depth) is not int or depth not in {1, 2, 3}
+                for depth in target_depths_by_generation)):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_target_depth_schedule_invalid")
     if (external_source_evidence_digest is not None
             and (target_family != SEQUENCE_COHORT_FAMILY
                 or not isinstance(external_source_evidence_digest, str)
@@ -3598,6 +3644,9 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
         "target_generation_count": 3,
         "target_tasks_per_condition_generation": target_tasks_per_generation,
         "target_family": target_family,
+        "target_depths_by_generation": (
+            list(target_depths_by_generation)
+            if target_depths_by_generation is not None else [1, 2, 3]),
         "source_mode": ("external_retained_archive"
             if external_source_evidence_digest is not None else "fresh_acquisition"),
         "external_source_evidence_digest": external_source_evidence_digest,

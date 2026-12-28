@@ -1057,9 +1057,13 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
         return ({"close_receipt": receipt}, tasks, [])
     monkeypatch.setattr(supervisor, "acquire_target_generation", fake_generation)
 
+    runtime = FakeRuntime()
     result = run_cumulative_acquisition_lifecycle(
-        runtime=FakeRuntime(), target_tasks_per_generation=target_count)
+        runtime=runtime, target_tasks_per_generation=target_count)
+    replayed = run_cumulative_acquisition_lifecycle(
+        runtime=runtime, target_tasks_per_generation=target_count)
 
+    assert replayed == result
     assert result["completed_stages"] == list(LIFECYCLE_STAGES)
     assert result["model_inference"] is False
     assert result["gpu"] is False
@@ -1071,9 +1075,9 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
         "checkpoint-referenced-receipts-with-runtime-observation-check")
     assert result["process_cost_receipt_audit"][
         "complete_process_costs_validated"] is False
-    assert close_count == {"seed": 2, "generation": 3}
+    assert close_count == {"seed": 4, "generation": 6}
     assert state["stages"] == ["prepare_source", "build_archive",
-        "publish_library_inventory", "prepare_confirmatory"]
+        "publish_library_inventory", "prepare_confirmatory"] * 2
     assert all(row["answer_values_revealed"] is False
         for row in result["generations"])
 
