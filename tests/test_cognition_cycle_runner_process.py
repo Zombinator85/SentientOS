@@ -37,6 +37,8 @@ def test_runner_command_is_fixed_to_one_arm_and_clears_parent_environment(
     ("primitive", "treat-primitive"),
     ("retained_procedure", "lib-treat-retained"),
     ("stitch_abstraction", "treat-stitch"),
+    ("retained_static", "treat-static-v2"),
+    ("retained_cumulative", "treat-cumulative-v2"),
 ])
 def test_treatment_runner_command_uses_only_its_provisioned_identity(
         treatment: str, slug: str, tmp_path: Path):
