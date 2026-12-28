@@ -281,7 +281,7 @@ def extract_stitch_program_templates(*, result: Mapping[str, Any],
                 group["slot_observations"][index].append(values[0])
             group["source_skill_digests"].append(packet["source_skill_digest"])
             group["source_use_count"] += 1
-        for group in grouped.values():
+        for (_, call_count), group in grouped.items():
             slot_types = [sorted({_slot_type(value) for value in observations})
                 for observations in group["slot_observations"]]
             if any(not types for types in slot_types):
@@ -296,8 +296,8 @@ def extract_stitch_program_templates(*, result: Mapping[str, Any],
                 "abstraction_name": name,
                 "abstraction_digest": abstraction_digest,
                 "abstraction_arity": arity,
-                "abstraction_call_count": uses,
-                "template_slot_count": template_slot_count,
+                "abstraction_call_count": call_count,
+                "template_slot_count": arity * call_count,
                 "program_template": group["program_template"],
                 "slot_value_types": slot_types,
                 "source_use_count": group["source_use_count"],
