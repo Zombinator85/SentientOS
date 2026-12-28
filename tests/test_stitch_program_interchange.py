@@ -216,6 +216,23 @@ def test_stitch_hierarchical_abstractions_expand_in_dependency_order():
     assert expanded == program
 
 
+def test_stitch_expansion_accepts_bounded_deeper_abstraction_chains():
+    program = [{"op": "text_contains_literal", "value": "fixture"}]
+    depth = 80
+    abstractions = [
+        {"name": f"fn_{index}", "arity": 0,
+            "body": f"(fn_{index + 1})"}
+        for index in range(depth)
+    ]
+    abstractions.append({"name": f"fn_{depth}", "arity": 0,
+        "body": encode_stitch_program(program=program)})
+
+    expanded = expand_stitch_program(expression="(fn_0)",
+        abstractions=abstractions)
+
+    assert expanded == program
+
+
 def test_packet_verifier_accepts_only_exactly_expanded_archived_program():
     archive = _verified_archive()
     skill = archive["procedures"][0]

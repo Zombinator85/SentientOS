@@ -117,3 +117,33 @@ computational or acquisition cost: it excludes archive preparation, template
 extraction, template validation, target search, scoring, and qualification.
 The extracted candidates still need fresh-task transfer and independent
 qualification before they can be treated as usable procedures.
+
+## Follow-up source-only audit on a text-to-text archive
+
+A separate saved 16-member qualified text-to-text archive was audited with
+the PyPI `stitch-core` 0.1.29 Linux wheel after verifying its SHA-256 against
+the release metadata. At the interchange's original expansion-depth limit of
+64, only 8 of 16 source rewrites expanded exactly; the other 8 failed closed
+at the depth limit. Raising only that bounded limit to 256, while retaining
+the 20,000-node limit, restored exact expansion for all 16 procedures. The
+focused regression covers an 80-abstraction chain.
+
+Stitch found one abstraction. Its reported source-term cost changed from
+371,664 to 287,632 (ratio 1.292). The typed-template extractor produced zero
+templates from this archive. No target task was evaluated, no candidate was
+qualified, and no held-out answers were accessed. This is a null result for
+template extraction on this source bank; it does not establish transfer or
+acquisition-cost benefit. The archive and source programs remain in private
+custody.
+
+An exploratory source-only sweep over iterations 1–3 and maximum arity 1–4
+also produced exact round trips in all 12 settings and zero typed templates.
+The best reported source-term ratio was 2.110 (371,664 to 176,128) at three
+iterations and arity four, but the extractor still found no reusable template.
+In that setting each discovered abstraction was used at multiple call sites
+within every source program where it appeared. The current extractor
+intentionally skips repeated call sites because it has no call-site
+unification policy. This explains the null extraction result; more Stitch
+search alone did not solve it. The sweep was exploratory, not a confirmatory
+target comparison, and its source-term metric excludes all acquisition and
+qualification costs.
