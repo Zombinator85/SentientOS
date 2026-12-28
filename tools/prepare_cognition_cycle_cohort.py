@@ -66,6 +66,24 @@ def _token() -> str:
     return secrets.token_hex(8)
 
 
+def _positive_compositions(total: int, parts: int) -> list[tuple[int, ...]]:
+    """Enumerate positive integer partitions into a fixed number of gaps."""
+    if parts == 1:
+        return [(total,)] if total >= 1 else []
+    patterns = []
+    for first in range(1, total - parts + 2):
+        patterns.extend((first, *rest) for rest in
+            _positive_compositions(total - first, parts - 1))
+    return patterns
+
+
+def _spaced_text(tokens: Sequence[str], separators: Sequence[int]) -> str:
+    if len(separators) != len(tokens) - 1:
+        raise ValueError("boolean_cycle_separator_pattern_invalid")
+    return "".join(token + " " * separators[index]
+        for index, token in enumerate(tokens[:-1])) + tokens[-1]
+
+
 def _digest(value: Any) -> str:
     canonical = json.dumps(value, sort_keys=True, separators=(",", ":"),
         ensure_ascii=False, allow_nan=False).encode("utf-8")
@@ -745,23 +763,12 @@ def _task(*, generation: int, task_index: int,
             {"op": "text_length_parity", "parity": 1}]
         flags = (True, False, True, False, True, False, True, False)
         values = []
-        seen_values: set[str] = set()
-        for matched in flags:
+        separator_patterns = _positive_compositions(8, 3)
+        secrets.SystemRandom().shuffle(separator_patterns)
+        for index, matched in enumerate(flags):
             tokens = ([preceding, target, spacer, "tail"] if matched
                 else [preceding, spacer, target, "tail"])
-            while True:
-                separators = [" " * (1 + secrets.randbelow(3))
-                    for _ in range(len(tokens) - 1)]
-                value = "".join(token + separators[index]
-                    for index, token in enumerate(tokens[:-1])) + tokens[-1]
-                if len(value) % 2:
-                    separators[-1] += " "
-                    value = "".join(token + separators[index]
-                        for index, token in enumerate(tokens[:-1])) + tokens[-1]
-                if value not in seen_values:
-                    seen_values.add(value)
-                    break
-            values.append(value)
+            values.append(_spaced_text(tokens, separator_patterns[index]))
         acquisition = tuple(values[:3])
         qualification = tuple(values[3:5])
         heldout = tuple(values[5:])
@@ -785,26 +792,15 @@ def _task(*, generation: int, task_index: int,
             (True, True), (False, False), (True, False), (False, True),
             (True, True))
         values = []
-        seen_values: set[str] = set()
-        for match_a, match_b in flag_pairs:
+        separator_patterns = _positive_compositions(11, 6)
+        secrets.SystemRandom().shuffle(separator_patterns)
+        for index, (match_a, match_b) in enumerate(flag_pairs):
             tokens_a = ([preceding_a, target_a, spacer_a] if match_a
                 else [preceding_a, spacer_a, target_a])
             tokens_b = ([preceding_b, target_b, spacer_b] if match_b
                 else [preceding_b, spacer_b, target_b])
             tokens = [*tokens_a, *tokens_b, "tail"]
-            while True:
-                separators = [" " * (1 + secrets.randbelow(3))
-                    for _ in range(len(tokens) - 1)]
-                value = "".join(token + separators[index]
-                    for index, token in enumerate(tokens[:-1])) + tokens[-1]
-                if len(value) % 2:
-                    separators[-1] += " "
-                    value = "".join(token + separators[index]
-                        for index, token in enumerate(tokens[:-1])) + tokens[-1]
-                if value not in seen_values:
-                    seen_values.add(value)
-                    break
-            values.append(value)
+            values.append(_spaced_text(tokens, separator_patterns[index]))
         acquisition = tuple(values[:3])
         qualification = tuple(values[3:5])
         heldout = tuple(values[5:])

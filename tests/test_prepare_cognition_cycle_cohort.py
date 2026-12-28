@@ -109,6 +109,27 @@ def test_generated_text_target_is_representable_by_actual_search_grammar(depth):
         candidate_digest=target_digest)
 
 
+@pytest.mark.parametrize("depth", [2, 3])
+def test_generated_composed_text_tasks_reject_actual_one_stage_shortcuts(depth):
+    task = _task(generation=max(1, depth - 1), task_index=0,
+        program_depth=depth)
+    examples = [{"input": row["input"],
+        "expected_output": cycle_scorer._reference_answer(task, row["input"])}
+        for row in task["probe_rows"]
+        if row["role"] in {"acquisition", "qualification"}]
+    acquisition_words = tuple(sorted({word for row in task["probe_rows"]
+        if row["role"] == "acquisition" for word in row["input"].split()}))
+
+    assert len({len(row["input"]) for row in task["probe_rows"]}) == 1
+    for _, program in runner_candidates._candidate_programs(
+            acquisition_words, runner_candidates.DEFAULT_STRATEGY_ORDER):
+        if len(program) != 1:
+            continue
+        digest = runner_candidates._digest(program)
+        assert not runner_candidates._fits(program, examples,
+            candidate_digest=digest)
+
+
 def test_prepared_roster_binds_a_same_depth_schedule():
     design_digest = "sha256:" + "b" * 64
     cohort, audit = prepare_cognition_cycle_cohort(
