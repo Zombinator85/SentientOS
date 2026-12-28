@@ -516,6 +516,9 @@ mode binds depths 2, 3, and 4 across generations; its six-task mode binds two
 tasks at each depth in every generation. The protocol manifest records both
 the generation depth anchors and exact per-generation depth counts, so the
 text-family default schedule cannot stand in for sequence task complexity.
+Typed-sequence cycles also require a custodian-verified external text-to-text
+archive; the fresh source stage in this lifecycle produces text-to-Boolean
+procedures and cannot seed typed-sequence composition.
 
 The cycle's task-profile digest includes the exact operator sequence and
 composition depth. A selector restricted to the target profile cannot use

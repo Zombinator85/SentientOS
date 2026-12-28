@@ -3799,6 +3799,9 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     remain in their existing role-separated processes. Child receipts are
     replayed from the digest-bound private process ledger on restart.
     """
+    if target_family == SEQUENCE_COHORT_FAMILY and not external_source:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_sequence_external_source_required")
     if runtime is None:
         runtime = CycleLifecycleRuntime(repository_root=repository_root)
     if isinstance(runtime, CycleLifecycleRuntime):
@@ -4585,6 +4588,10 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
                 or _DIGEST.fullmatch(external_source_evidence_digest) is None)):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_external_source_evidence_invalid")
+    if (target_family == SEQUENCE_COHORT_FAMILY
+            and external_source_evidence_digest is None):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_sequence_external_source_required")
     if (type(include_stitch_treatment_comparison) is not bool
             or (include_stitch_treatment_comparison
                 and (target_family != TEXT_COHORT_FAMILY
