@@ -21,6 +21,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from tools.cognition_cycle_os_boundary_contract import (
+    PROCEDURE_HISTORY_V2_ARMS,
+)
 from tools.cognition_cycle_paths import cycle_root
 from tools import score_boolean_procedure_cycle_independent as cycle_scorer
 
@@ -130,6 +133,7 @@ _TREATMENT_SLUGS = {
     "primitive": "treat-primitive",
     "retained_procedure": "lib-treat-retained",
     "stitch_abstraction": "treat-stitch",
+    **PROCEDURE_HISTORY_V2_ARMS,
 }
 _SCORER_FILES = (
     "tools/boolean_procedure_cycle_strategy_policy.py",
