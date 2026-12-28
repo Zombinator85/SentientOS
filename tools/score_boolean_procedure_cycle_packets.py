@@ -543,7 +543,8 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
             or runner_packet.get("task_digest") != task_digest
             or runner_packet.get("status") != "qualification_pending"
             or runner_packet.get("search_status") not in {
-                "candidate_found", "search_exhausted"}
+                "candidate_found", "search_exhausted",
+                "search_budget_exceeded"}
             or not _valid_digest(runner_packet.get("state_digest"))
             or not _valid_digest(runner_packet.get("proposal_digest"))
             or type(runner_packet.get("candidate_evaluations")) is not int
@@ -575,7 +576,8 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
             "cycle_oracle_treatment_candidate_digest_invalid")
     if ((runner_packet["search_status"] == "candidate_found"
             and response["status"] != "candidate")
-            or (runner_packet["search_status"] == "search_exhausted"
+            or (runner_packet["search_status"] in {
+                    "search_exhausted", "search_budget_exceeded"}
                 and response["status"] != "abstained")):
         raise CycleOraclePacketError(
             "cycle_oracle_treatment_search_status_invalid")

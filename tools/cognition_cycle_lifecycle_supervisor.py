@@ -1861,7 +1861,8 @@ class CycleLifecycleRuntime:
                     or proposal.get("task_digest") != task_digest
                     or proposal.get("status") != "qualification_pending"
                     or proposal.get("search_status") not in {
-                        "candidate_found", "search_exhausted"}
+                        "candidate_found", "search_exhausted",
+                        "search_budget_exceeded"}
                     or not isinstance(proposal.get("program_response"), Mapping)):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_treatment_proposal_invalid")
@@ -1912,8 +1913,9 @@ class CycleLifecycleRuntime:
                     "runner_packet": dict(proposal),
                     "qualification_packet": dict(score_packet),
                     "feedback_packet": dict(feedback)}, costs
-            if proposal["search_status"] == "search_exhausted":
-                return {"status": "search_exhausted",
+            if proposal["search_status"] in {
+                    "search_exhausted", "search_budget_exceeded"}:
+                return {"status": proposal["search_status"],
                     "task_digest": task_digest, "treatment_id": treatment_id,
                     "runner_packet": dict(proposal),
                     "qualification_packet": dict(score_packet),

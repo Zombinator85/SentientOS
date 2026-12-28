@@ -32,6 +32,12 @@ from tools.stitch_program_candidate_search import (
     propose_stitch_program_template_candidate,
     verify_stitch_program_template,
 )
+from tools.stitch_procedure_template import (
+    StitchProcedureTemplateError,
+    propose_sequence_stitch_template_candidate,
+    propose_text_stitch_template_candidate,
+    verify_text_rewrite_template,
+)
 
 TREATMENT_ARM_CONDITION = {
     "primitive": "no-library-no-history",
@@ -46,6 +52,7 @@ _TREATMENT_SEARCH_FILES = (
     "tools/cognition_cycle_custodian_action.py",
     "tools/search_boolean_procedure_cycle_candidates.py",
     "tools/stitch_program_candidate_search.py",
+    "tools/stitch_procedure_template.py",
     "tools/stitch_program_interchange.py",
     "tools/prepare_stitch_program_template_inventory.py",
     "tools/boolean_procedure_cycle_library.py",
@@ -170,29 +177,59 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
         if stitch_template is None:
             raise CycleTreatmentRunnerError(
                 "cycle_treatment_runner_material_scope_invalid")
-        try:
-            template = verify_stitch_program_template(template=stitch_template)
-        except (StitchCandidateSearchError, TypeError) as exc:
-            raise CycleTreatmentRunnerError(
-                "cycle_treatment_runner_template_invalid") from exc
-        if (template["source_archive_digest"]
-                != binding["source_archive_digest"]
-                or template["template_digest"]
-                    != binding["authorized_material_digest"]
-                or template["source_use_count"] < 2):
-            raise CycleTreatmentRunnerError(
-                "cycle_treatment_runner_material_digest_invalid")
-        try:
-            proposal = propose_stitch_program_template_candidate(
-                template=template, acquisition_release=acquisition_release,
-                excluded_candidate_digests=excluded_candidate_digests,
-                max_candidate_evaluations=max_candidate_evaluations)
-        except StitchCandidateSearchError as exc:
-            raise CycleTreatmentRunnerError(
-                "cycle_treatment_runner_stitch_search_invalid") from exc
+        template_schema = (stitch_template.get("schema_version")
+            if isinstance(stitch_template, Mapping) else None)
+        if template_schema == "sentientos.stitch_text_rewrite_template:v1":
+            try:
+                template = verify_text_rewrite_template(
+                    template=stitch_template)
+            except (StitchProcedureTemplateError, TypeError) as exc:
+                raise CycleTreatmentRunnerError(
+                    "cycle_treatment_runner_template_invalid") from exc
+            if (template["source_archive_digest"]
+                    != binding["source_archive_digest"]
+                    or template["template_digest"]
+                        != binding["authorized_material_digest"]
+                    or template["source_use_count"] < 2):
+                raise CycleTreatmentRunnerError(
+                    "cycle_treatment_runner_material_digest_invalid")
+            try:
+                search = (propose_text_stitch_template_candidate
+                    if input_type == "text" else
+                    propose_sequence_stitch_template_candidate)
+                proposal = search(template=template,
+                    acquisition_release=acquisition_release,
+                    excluded_candidate_digests=excluded_candidate_digests,
+                    max_candidate_evaluations=max_candidate_evaluations)
+            except StitchProcedureTemplateError as exc:
+                raise CycleTreatmentRunnerError(
+                    "cycle_treatment_runner_stitch_search_invalid") from exc
+        else:
+            try:
+                template = verify_stitch_program_template(
+                    template=stitch_template)
+            except (StitchCandidateSearchError, TypeError) as exc:
+                raise CycleTreatmentRunnerError(
+                    "cycle_treatment_runner_template_invalid") from exc
+            if (template["source_archive_digest"]
+                    != binding["source_archive_digest"]
+                    or template["template_digest"]
+                        != binding["authorized_material_digest"]
+                    or template["source_use_count"] < 2):
+                raise CycleTreatmentRunnerError(
+                    "cycle_treatment_runner_material_digest_invalid")
+            try:
+                proposal = propose_stitch_program_template_candidate(
+                    template=template, acquisition_release=acquisition_release,
+                    excluded_candidate_digests=excluded_candidate_digests,
+                    max_candidate_evaluations=max_candidate_evaluations)
+            except StitchCandidateSearchError as exc:
+                raise CycleTreatmentRunnerError(
+                    "cycle_treatment_runner_stitch_search_invalid") from exc
     if proposal.get("status") == "candidate_found":
         response = as_program_response(search_result=proposal)
-    elif proposal.get("status") == "search_exhausted":
+    elif proposal.get("status") in {
+            "search_exhausted", "search_budget_exceeded"}:
         response = {"schema_version":
                 "sentientos.boolean_procedure_cycle_program_response:v1",
             "task_digest": task_digest, "status": "abstained",
