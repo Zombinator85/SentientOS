@@ -34,6 +34,18 @@ shared close binding. The helper does not run a generation loop, publish
 inventories to isolated runner directories, or demonstrate that cumulative
 procedures reduce later acquisition cost.
 
+`build_cycle_cumulative_generation_material` composes the verified projection,
+archive extension, and inventory-pair operations for one generation. It
+requires the prior cumulative archive to descend from the frozen seed, binds
+the generation index and intermediate digests in one material receipt, and
+returns the exact next archive plus its static and cumulative inventories.
+Chaining this helper across closed generations preserves the same seed-only
+control while the cumulative inventory grows. It is a custodian-side
+preparation primitive; the current lifecycle does not yet publish these
+generation-specific inventories to runners or feed them into later acquisition.
+If a fully verified generation close yields no qualified procedure, the helper
+keeps the prior archive unchanged and returns a zero-growth pair and receipt.
+
 ## Arm isolation and policy binding
 
 The three library arms use separate custodian-owned inventory directories:

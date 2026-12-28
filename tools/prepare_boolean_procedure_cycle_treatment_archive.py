@@ -512,3 +512,84 @@ def build_cycle_procedure_inventory_pair(*, seed_archive: Mapping[str, Any],
     }
     return static_inventory, cumulative_inventory, {
         **receipt_semantic, "pair_digest": _digest(receipt_semantic)}
+
+
+def build_cycle_cumulative_generation_material(*, seed_archive: Mapping[str, Any],
+        prior_cumulative_archive: Mapping[str, Any],
+        cohort: Mapping[str, Any], generation_index: int,
+        close_packet: Mapping[str, Any],
+        runner_packets: Mapping[str, Mapping[str, Any]],
+        protocol_digest: str, scorer_software_digest: str,
+        signing_key_id: str, oracle_public_key: bytes,
+        input_type: str = "text", output_type: str = "boolean"
+        ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Project one signed generation and bind its next static/cumulative pair.
+
+    The input archive must already descend from the frozen seed. Only the
+    retained-procedure arm's independently closed qualification rows are
+    projected. The returned cumulative archive appends those procedures, and
+    the static/cumulative inventories are both derived from that exact new
+    archive digest. A zero-growth generation remains a valid matched result.
+    """
+    try:
+        seed = verify_experimental_procedure_archive(seed_archive)
+        prior = verify_experimental_procedure_archive(
+            prior_cumulative_archive)
+    except (TypeError, ValueError) as exc:
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_generation_ancestry_invalid") from exc
+    if (type(generation_index) is not int or not 0 <= generation_index < 3
+            or (prior["archive_digest"] != seed["archive_digest"]
+                and seed["archive_digest"] not in prior[
+                    "source_artifact_digests"])
+            or not isinstance(close_packet, Mapping)
+            or not isinstance(close_packet.get("close_receipt"), Mapping)
+            or close_packet["close_receipt"].get("source_archive_digest")
+                != prior["archive_digest"]):
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_generation_binding_invalid")
+
+    generation_archive = None
+    try:
+        generation_archive = build_cycle_treatment_procedure_archive(
+            cohort=cohort, generation_index=generation_index,
+            treatment_id="retained_procedure", close_packet=close_packet,
+            runner_packets=runner_packets, protocol_digest=protocol_digest,
+            scorer_software_digest=scorer_software_digest,
+            signing_key_id=signing_key_id, oracle_public_key=oracle_public_key)
+    except CycleTreatmentArchiveError as exc:
+        if str(exc) != "cycle_treatment_archive_no_qualified_candidates":
+            raise
+    if generation_archive is None:
+        cumulative_archive = prior
+        extension_digest = None
+    else:
+        cumulative_archive, extension_receipt = extend_cycle_procedure_archive(
+            prior_archive=prior, generation_archive=generation_archive,
+            source_protocol_digest=protocol_digest)
+        extension_digest = extension_receipt["extension_digest"]
+    static_inventory, cumulative_inventory, inventory_pair = (
+        build_cycle_procedure_inventory_pair(seed_archive=seed,
+            cumulative_archive=cumulative_archive, input_type=input_type,
+            output_type=output_type))
+    semantic = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_generation_material:v1",
+        "generation_index": generation_index,
+        "seed_archive_digest": seed["archive_digest"],
+        "prior_cumulative_archive_digest": prior["archive_digest"],
+        "generation_archive_digest": (generation_archive["archive_digest"]
+            if generation_archive is not None else None),
+        "extension_digest": extension_digest,
+        "cumulative_archive_digest": cumulative_archive["archive_digest"],
+        "inventory_pair_digest": inventory_pair["pair_digest"],
+        "qualified_procedure_count": (len(generation_archive["procedures"])
+            if generation_archive is not None else 0),
+        "archive_advanced": inventory_pair["archive_advanced"],
+        "candidate_growth": inventory_pair["candidate_growth"],
+        "answer_values_recorded": False,
+        "authority": False,
+    }
+    material_receipt = {**semantic, "material_digest": _digest(semantic)}
+    return (cumulative_archive, static_inventory, cumulative_inventory,
+        material_receipt)
