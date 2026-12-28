@@ -4597,6 +4597,29 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
                     or include_stitch_treatment_comparison))):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_protocol_invalid")
+    if target_family == SEQUENCE_COHORT_FAMILY:
+        if target_tasks_per_generation == TARGET_TASKS_PER_GENERATION:
+            sequence_depths = [
+                [depth] * target_tasks_per_generation
+                for depth in (2, 3, 4)]
+        else:
+            repeats = (SEQUENCE_BALANCED_TASKS_PER_GENERATION // 3)
+            sequence_depths = [
+                [depth for depth in (2, 3, 4) for _ in range(repeats)]
+                for _ in range(3)]
+        target_task_depth_counts = [
+            [{"depth": depth, "count": row.count(depth)}
+                for depth in sorted(set(row))]
+            for row in sequence_depths]
+        default_generation_depths = [2, 3, 4]
+    else:
+        text_depths = (list(target_depths_by_generation)
+            if target_depths_by_generation is not None else [1, 2, 3])
+        target_task_depth_counts = [[
+            {"depth": depth, "count": target_tasks_per_generation}]
+            for depth in text_depths]
+        default_generation_depths = text_depths
+
     design = {
         "schema_version": _MANIFEST_SCHEMA,
         "run_namespace_id": cycle_run_id(),
@@ -4609,7 +4632,9 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
         "target_family": target_family,
         "target_depths_by_generation": (
             list(target_depths_by_generation)
-            if target_depths_by_generation is not None else [1, 2, 3]),
+            if target_depths_by_generation is not None
+            else default_generation_depths),
+        "target_task_depth_counts_by_generation": target_task_depth_counts,
         "source_mode": ("external_retained_archive"
             if external_source_evidence_digest is not None else "fresh_acquisition"),
         "external_source_evidence_digest": external_source_evidence_digest,

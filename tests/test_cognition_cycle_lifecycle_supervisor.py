@@ -156,7 +156,14 @@ def test_protocol_plan_binds_same_depth_schedule():
     default = build_lifecycle_protocol_plan(repository_root=root)
     balanced = build_lifecycle_protocol_plan(repository_root=root,
         target_depths_by_generation=[2, 2, 2])
+    assert default["manifest"]["target_task_depth_counts_by_generation"] == [
+        [{"depth": 1, "count": 2}],
+        [{"depth": 2, "count": 2}],
+        [{"depth": 3, "count": 2}]]
     assert balanced["manifest"]["target_depths_by_generation"] == [2, 2, 2]
+    assert balanced["manifest"][
+        "target_task_depth_counts_by_generation"] == [
+            [{"depth": 2, "count": 2}]] * 3
     assert balanced["protocol_digest"] != default["protocol_digest"]
     with pytest.raises(CognitionCycleLifecycleError,
             match="cycle_supervisor_target_depth_schedule_invalid"):
@@ -227,8 +234,20 @@ def test_protocol_plan_binds_typed_sequence_target_family():
 
     assert sequence["manifest"]["target_family"] == (
         "sequence-procedure-typed-v1")
+    assert sequence["manifest"]["target_depths_by_generation"] == [2, 3, 4]
+    assert sequence["manifest"][
+        "target_task_depth_counts_by_generation"] == [
+            [{"depth": 2, "count": 2}],
+            [{"depth": 3, "count": 2}],
+            [{"depth": 4, "count": 2}]]
     assert balanced_sequence["manifest"][
         "target_tasks_per_condition_generation"] == 6
+    assert balanced_sequence["manifest"][
+        "target_depths_by_generation"] == [2, 3, 4]
+    assert balanced_sequence["manifest"][
+        "target_task_depth_counts_by_generation"] == [
+            [{"depth": 2, "count": 2}, {"depth": 3, "count": 2},
+                {"depth": 4, "count": 2}]] * 3
     assert balanced_sequence["protocol_digest"] != sequence["protocol_digest"]
     assert sequence["protocol_digest"] != default["protocol_digest"]
     with pytest.raises(CognitionCycleLifecycleError,
