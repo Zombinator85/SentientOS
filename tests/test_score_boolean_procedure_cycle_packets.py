@@ -216,6 +216,8 @@ def test_cycle_freeze_pins_full_implementation_surface():
     cohort_digest = _digest(cohort)
     file_digests = current_implementation_file_digests()
     assert "tools/cognition_cycle_runner_process.py" in file_digests
+    assert "tools/cognition_cycle_os_boundary_contract.py" \
+        in cycle_packets._SCORER_FILES
     request = {"protocol_digest": PROTOCOL_DIGEST,
         "seed_cohort_digest": _digest(seed_cohort),
         "scorer_software_digest": current_scorer_software_digest(),

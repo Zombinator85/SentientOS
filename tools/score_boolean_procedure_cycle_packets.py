@@ -139,6 +139,7 @@ _SCORER_FILES = (
     "tools/boolean_procedure_cycle_strategy_policy.py",
     "tools/boolean_procedure_cycle_treatment_binding.py",
     "tools/boolean_procedure_cycle_treatment_runner.py",
+    "tools/cognition_cycle_os_boundary_contract.py",
     "tools/score_boolean_procedure_cycle_packets.py",
     "tools/score_boolean_procedure_cycle_independent.py",
     "work/binary_policy_history_baseline_scorer.py",
