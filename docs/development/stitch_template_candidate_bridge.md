@@ -115,11 +115,20 @@ does not constitute a cumulative comparison or establish transfer. A fresh,
 matched, independently scored cycle and full lifecycle cost accounting remain
 necessary.
 
-The repository also has no custodian action or process entrypoint that runs
-Stitch over the qualified source archive and publishes a digest-bound template
-packet for the target runner. The preserved source-only aggregate audit is not
-such a packet. That custodian publication route, followed by lifecycle binding
-and consumption, is the next concrete integration dependency.
+The custodian now has a `publish_stitch_templates` action and a fixed CPU
+entrypoint that runs the pinned `stitch-core` 0.1.29 runtime over typed,
+qualified source-program packets. It exact-checks source round trips and
+atomically publishes an answer-free, digest-bound template inventory in the
+private custodian area. On restart it re-verifies and reuses the archive-bound
+inventory instead of rerunning Stitch. The inventory can preserve zero
+extracted templates as a null result. The optional `.[stitch]` dependency
+pins the runtime without adding it to the default SentientOS installation.
+
+The three-generation supervisor does not yet invoke this action, load the
+published inventory, or bind a selected template to target treatment requests.
+The source-only aggregate audit is still not a runner input. Lifecycle binding
+and consumption remain the next integration dependency; this publication path
+alone does not establish transfer or cumulative learning.
 
 ## Read-only audit on the qualified source archive
 

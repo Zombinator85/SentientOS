@@ -43,8 +43,11 @@ _TREATMENT_SEARCH_FILES = (
     "tools/boolean_procedure_cycle_treatment_runner.py",
     "tools/boolean_procedure_cycle_treatment_lifecycle.py",
     "tools/run_boolean_procedure_cycle_treatment_runner.py",
+    "tools/cognition_cycle_custodian_action.py",
     "tools/search_boolean_procedure_cycle_candidates.py",
     "tools/stitch_program_candidate_search.py",
+    "tools/stitch_program_interchange.py",
+    "tools/prepare_stitch_program_template_inventory.py",
     "tools/boolean_procedure_cycle_library.py",
     "tools/boolean_procedure_cycle_treatment_binding.py",
 )
