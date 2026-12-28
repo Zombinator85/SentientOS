@@ -7,9 +7,11 @@ does not release inputs, create receipts, or run a learner.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import re
 import secrets
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -40,6 +42,8 @@ from sentientos.experimental_procedural_skill_archive import (
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
     SEQUENCE_SEARCH_GRAMMAR,
+    _apply as _search_apply,
+    _candidate_programs as _text_candidate_programs,
     _fits as _search_candidate_fits,
     _sequence_candidate_programs,
 )
@@ -60,6 +64,9 @@ _SEQUENCE_SEED_ROSTER_SCHEMA = (
     "sentientos.boolean_procedure_cycle_sequence_seed_roster:v1")
 _MAX_SEQUENCE_PREFREEZE_CANDIDATES = (
     cycle_scorer.MAX_SEQUENCE_CANDIDATE_PROGRAMS)
+_MAX_TEXT_HELDOUT_CANDIDATE_PROGRAMS = 100_000
+_MAX_TEXT_HELDOUT_INPUTS = 16_384
+_TEXT_HELDOUT_PROBE_COUNT = 8
 
 
 def _token() -> str:
@@ -82,6 +89,130 @@ def _spaced_text(tokens: Sequence[str], separators: Sequence[int]) -> str:
         raise ValueError("boolean_cycle_separator_pattern_invalid")
     return "".join(token + " " * separators[index]
         for index, token in enumerate(tokens[:-1])) + tokens[-1]
+
+
+def _select_discriminative_text_heldout_inputs(*,
+        task: Mapping[str, Any]) -> list[str]:
+    """Select balanced held-out inputs that partition visible-fit candidates.
+
+    Candidate hypotheses come only from the acquisition vocabulary and the
+    declared learner search grammar. Acquisition and qualification examples
+    determine the surviving hypothesis set. The trusted task generator uses
+    the private reference program only to balance the sealed evaluation labels;
+    this function returns input strings and never releases their answers.
+    """
+    checked = cycle_scorer._validate_task(task)
+    if checked["input_type"] != "text":
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_input_invalid")
+    acquisition = [row for row in checked["probe_rows"]
+        if row["role"] == "acquisition"]
+    visible = [row for row in checked["probe_rows"]
+        if row["role"] in {"acquisition", "qualification"}]
+    words = tuple(sorted({word for row in acquisition
+        for word in row["input"].split()}))
+    if not words:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_vocabulary_empty")
+    examples = [{"input": row["input"],
+        "expected_output": cycle_scorer._reference_answer(
+            checked, row["input"])} for row in visible]
+
+    candidates: list[tuple[str, list[dict[str, Any]]]] = []
+    candidate_digests: set[str] = set()
+    for _, program in _text_candidate_programs(words,
+            DEFAULT_STRATEGY_ORDER):
+        candidate_digest = _digest(program)
+        if candidate_digest in candidate_digests:
+            continue
+        candidate_digests.add(candidate_digest)
+        if len(candidate_digests) > _MAX_TEXT_HELDOUT_CANDIDATE_PROGRAMS:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_text_holdout_candidate_bound_exceeded")
+        if _search_candidate_fits(program, examples,
+                candidate_digest=candidate_digest):
+            candidates.append((candidate_digest, program))
+    if not candidates:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_candidate_set_empty")
+
+    # Depth 1 needs subsets so the pool includes both marker-present and
+    # marker-absent inputs. Composed tasks use full token permutations, keeping
+    # every candidate input at the same character length.
+    target_depth = len(checked["program"])
+    if target_depth not in {1, 2, 3}:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_depth_unsupported")
+    lengths = (range(1, len(words) + 1) if target_depth == 1
+        else (len(words),))
+    blocked_orders = {tuple(row["input"].split())
+        for row in checked["probe_rows"]}
+    pool: list[str] = []
+    for length in lengths:
+        for tokens in itertools.permutations(words, length):
+            if tokens in blocked_orders:
+                continue
+            pool.append(" ".join(tokens))
+            if len(pool) > _MAX_TEXT_HELDOUT_INPUTS:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_text_holdout_input_bound_exceeded")
+    if len(pool) < _TEXT_HELDOUT_PROBE_COUNT:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_pool_too_small")
+
+    predictions: list[tuple[bool, ...]] = []
+    for _, program in candidates:
+        outputs = []
+        for input_value in pool:
+            value: Any = input_value
+            for operation in program:
+                value = _search_apply(value, operation)
+            if type(value) is not bool:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_text_holdout_candidate_output_invalid")
+            outputs.append(value)
+        predictions.append(tuple(outputs))
+
+    target_digest = _digest(checked["program"])
+    target_index = next((index for index, (digest, _) in enumerate(candidates)
+        if digest == target_digest), None)
+    if target_index is None:
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_target_not_in_candidate_set")
+    target_outputs = predictions[target_index]
+    if any(target_outputs[index]
+            != cycle_scorer._reference_answer(checked, input_value)
+            for index, input_value in enumerate(pool)):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_text_holdout_target_executor_mismatch")
+
+    signatures = [tuple() for _ in candidates]
+    selected: list[int] = []
+    for target_output in (False, True):
+        remaining = [index for index, output in enumerate(target_outputs)
+            if output is target_output]
+        if len(remaining) < _TEXT_HELDOUT_PROBE_COUNT // 2:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_text_holdout_target_class_too_small")
+        for _ in range(_TEXT_HELDOUT_PROBE_COUNT // 2):
+            best_index: int | None = None
+            best_score: tuple[int, int] | None = None
+            for pool_index in remaining:
+                partitions = Counter(signature + (
+                    prediction[pool_index],)
+                    for signature, prediction in zip(signatures, predictions))
+                score = (len(partitions),
+                    -sum(size * size for size in partitions.values()))
+                if best_score is None or score > best_score:
+                    best_index, best_score = pool_index, score
+            if best_index is None:
+                raise BooleanProcedureScoreError(
+                    "boolean_cycle_text_holdout_selection_failed")
+            selected.append(best_index)
+            remaining.remove(best_index)
+            signatures = [signature + (prediction[best_index],)
+                for signature, prediction in zip(signatures, predictions)]
+    return [pool[index] for index in selected]
 
 
 def _digest(value: Any) -> str:
@@ -824,6 +955,12 @@ def _task(*, generation: int, task_index: int,
         "custody_nonce": nonce,
         "probe_rows": probes,
     }
+    heldout_inputs = _select_discriminative_text_heldout_inputs(task=task)
+    task["probe_rows"] = [row for row in task["probe_rows"]
+        if row["role"] != "heldout"]
+    task["probe_rows"].extend({"probe_id": f"h{index}-{task_suffix}",
+        "role": "heldout", "input": input_value}
+        for index, input_value in enumerate(heldout_inputs))
     if generation > 0:
         depth_audit = audit_text_candidate_minimum_depth(task=task)
         if not depth_audit["minimum_depth_verified"]:
