@@ -1584,3 +1584,143 @@ def test_oracle_scores_treatment_response_under_its_bound_frozen_task():
             runner_packet=altered_packet, protocol_digest=protocol_digest,
             scorer_software_digest=scorer_digest, signing_key_id=key_id,
             public_key=public_key, signer=private_key.sign)
+
+
+def test_treatment_generation_close_scores_only_after_complete_qualification(
+        monkeypatch):
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "7" * 64)
+    protocol_digest = "sha256:" + "8" * 64
+    scorer_digest = "sha256:" + "9" * 64
+    key_id = "cycle-oracle-treatment-close-test"
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    runner_packets = {}
+    treatment_bindings = {}
+    treatment_attestations = {}
+    for treatment_id, arm in (
+            ("primitive", "no-library-no-history"),
+            ("retained_procedure", "library-no-history"),
+            ("stitch_abstraction", "ordinary-exposure")):
+        runner_packets[treatment_id] = {}
+        treatment_bindings[treatment_id] = {}
+        treatment_attestations[treatment_id] = {}
+        for task in cohort["generations"][0]["tasks_by_condition"][arm]:
+            task_digest = boolean_procedure_task_digest(task=task)
+            release = release_boolean_procedure_acquisition_examples(task=task)
+            search = propose_next_cycle_candidate(acquisition_release=release,
+                max_candidate_evaluations=500)
+            response = as_program_response(search_result=search)
+            binding = build_cycle_treatment_binding(
+                treatment_id=treatment_id, task_digest=task_digest,
+                protocol_digest=protocol_digest,
+                source_archive_digest="sha256:" + "a" * 64,
+                search_implementation_digest=(
+                    current_treatment_search_implementation_digest()),
+                authorized_material_digest=(_digest({"treatment_id":
+                    treatment_id}) if treatment_id != "primitive" else None),
+                max_candidate_evaluations=500)
+            attestation = create_cycle_treatment_attestation(
+                binding=binding, scorer_software_digest=scorer_digest,
+                signing_key_id=key_id, signer=private_key.sign)
+            packet = {
+                "schema_version":
+                    "sentientos.boolean_procedure_cycle_treatment_output:v1",
+                "action": "propose", "treatment_id": treatment_id,
+                "task_digest": task_digest,
+                "state_digest": "sha256:" + "b" * 64,
+                "status": "qualification_pending",
+                "search_status": search["status"],
+                "program_response": response,
+                "proposal_digest": search["search_digest"],
+                "candidate_program_digest": search[
+                    "candidate_program_digest"],
+                "candidate_evaluations": search["candidate_evaluations"],
+                "candidate_example_evaluations": search[
+                    "candidate_example_evaluations"], "authority": False,
+            }
+            runner_packets[treatment_id][task_digest] = packet
+            treatment_bindings[treatment_id][task_digest] = binding
+            treatment_attestations[treatment_id][task_digest] = attestation
+
+    close = cycle_packets.close_treatment_generation_packet(
+        cohort=cohort, generation_index=0, runner_packets=runner_packets,
+        treatment_bindings=treatment_bindings,
+        treatment_binding_attestations=treatment_attestations,
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        public_key=public_key, signer=private_key.sign)
+    assert close["action"] == "treatment_generation_close"
+    assert close["close_receipt"]["heldout_scoring_complete"] is True
+    assert cycle_packets.verify_treatment_generation_close_attestation(
+        attestation=close["close_attestation"],
+        close_receipt=close["close_receipt"],
+        cohort_digest=_digest(cohort), protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        public_key=public_key)
+    close_semantic = {key: value for key, value in close.items()
+        if key not in {"packet_digest", "oracle_public_key_hex"}}
+    assert close["packet_digest"] == _digest(close_semantic)
+    assert set(close["final_score_packets"]) == {
+        "primitive", "retained_procedure", "stitch_abstraction"}
+    for treatment_scores in close["final_score_packets"].values():
+        for scores in treatment_scores.values():
+            score = scores["heldout_score"]
+            assert score["heldout_accuracy_denominator"] > 0
+            assert score["answer_values_revealed"] is False
+
+    runner_lookup = {}
+    treatment_results = {}
+    for treatment_id in runner_packets:
+        treatment_results[treatment_id] = {}
+        for task_digest, packet in runner_packets[treatment_id].items():
+            response_name = (treatment_id + "-" + task_digest[-8:]
+                + ".response.json")
+            runner_lookup[(treatment_id, response_name)] = packet
+            treatment_results[treatment_id][task_digest] = {
+                "response_name": response_name,
+                "treatment_binding": treatment_bindings[
+                    treatment_id][task_digest],
+                "treatment_binding_attestation": treatment_attestations[
+                    treatment_id][task_digest],
+            }
+    monkeypatch.setattr(cycle_packets, "_read_treatment_runner_response",
+        lambda *, treatment_id, response_name: runner_lookup[
+            (treatment_id, response_name)])
+    seed_cohort = {}
+    request = {
+        "schema_version": cycle_packets.REQUEST_SCHEMA,
+        "action": "treatment_generation_close",
+        "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
+        "protocol_digest": protocol_digest,
+        "scorer_software_digest": scorer_digest,
+        "signing_key_id": key_id,
+        "generation_index": 0,
+        "treatment_results": treatment_results,
+    }
+    oracle_close = _process_request(request=request, cohort=cohort,
+        seed_cohort=seed_cohort, key=private_key, public_key=public_key,
+        key_id=key_id)
+    assert oracle_close["action"] == "treatment_generation_close"
+
+    broken_packets = {key: dict(value) for key, value in runner_packets.items()}
+    broken_packets["stitch_abstraction"] = {}
+    original_score = cycle_packets.score_boolean_procedure_cycle_program
+    def unexpected_heldout_score(**kwargs):
+        pytest.fail("held-out scorer ran before the qualification barrier")
+    cycle_packets.score_boolean_procedure_cycle_program = unexpected_heldout_score
+    try:
+        with pytest.raises(CycleOraclePacketError,
+                match="cycle_oracle_treatment_generation_incomplete"):
+            cycle_packets.close_treatment_generation_packet(
+                cohort=cohort, generation_index=0,
+                runner_packets=broken_packets,
+                treatment_bindings=treatment_bindings,
+                treatment_binding_attestations=treatment_attestations,
+                protocol_digest=protocol_digest,
+                scorer_software_digest=scorer_digest, signing_key_id=key_id,
+                public_key=public_key, signer=private_key.sign)
+    finally:
+        cycle_packets.score_boolean_procedure_cycle_program = original_score
