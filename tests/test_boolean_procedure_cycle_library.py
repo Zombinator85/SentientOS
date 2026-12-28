@@ -154,6 +154,49 @@ def test_inventory_rejects_archive_digest_mismatch():
             input_type="text", output_type="boolean")
 
 
+def test_v2_inventory_binds_static_source_skill_allowlist():
+    archive = _archive()
+    allowed = ["source-b-qualified", "source-d-composite-qualified"]
+
+    inventory = build_cycle_library_candidate_inventory(
+        archive=archive, expected_archive_digest=archive["archive_digest"],
+        input_type="text", output_type="boolean",
+        source_skill_id_allowlist=allowed)
+    checked = verify_cycle_library_candidate_inventory(
+        inventory=inventory,
+        expected_archive_digest=archive["archive_digest"],
+        input_type="text", output_type="boolean")
+
+    assert checked["schema_version"].endswith(":v2")
+    assert checked["source_skill_id_allowlist"] == sorted(allowed)
+    assert checked["procedure_archive_digest"] == archive["archive_digest"]
+    assert [row["source_skill_id"] for row in checked["candidates"]] == sorted(
+        allowed)
+    assert checked["inventory_digest"] != build_cycle_library_candidate_inventory(
+        archive=archive, expected_archive_digest=archive["archive_digest"],
+        input_type="text", output_type="boolean")["inventory_digest"]
+
+
+def test_v2_inventory_rejects_candidate_outside_bound_allowlist():
+    archive = _archive()
+    inventory = build_cycle_library_candidate_inventory(
+        archive=archive, expected_archive_digest=archive["archive_digest"],
+        input_type="text", output_type="boolean",
+        source_skill_id_allowlist=["source-a-qualified"])
+    altered = {**inventory, "candidates": [{
+        **inventory["candidates"][0], "source_skill_id": "source-b-qualified"}]}
+    semantic = {key: value for key, value in altered.items()
+        if key != "inventory_digest"}
+    altered["inventory_digest"] = _digest(semantic)
+
+    with pytest.raises(CycleLibraryCandidateError,
+            match="cycle_library_inventory_candidate_invalid"):
+        verify_cycle_library_candidate_inventory(
+            inventory=altered,
+            expected_archive_digest=archive["archive_digest"],
+            input_type="text", output_type="boolean")
+
+
 def test_verifier_rejects_candidate_program_tampering():
     archive = _archive()
     inventory = build_cycle_library_candidate_inventory(
