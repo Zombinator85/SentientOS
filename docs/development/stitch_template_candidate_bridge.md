@@ -100,6 +100,24 @@ The candidate search adapter is not yet wired into the three-generation
 lifecycle's fixed strategy policy. A versioned protocol and runner integration
 are still required before a confirmatory cycle can use this arm.
 
+## Treatment generation close boundary
+
+The oracle now exposes a separate `treatment_generation_close` request for the
+three matched procedure treatments. It verifies each task-bound treatment
+binding and runner response, requires the same task roster and source archive
+across all arms, and completes qualification scoring for the full generation
+before evaluating held-out inputs. It emits qualification and held-out score
+attestations bound to each treatment assignment. Candidates that fail
+qualification keep their qualification result and receive no held-out score.
+The pre-existing seven-condition `generation_close` action is unchanged.
+
+Focused CPU tests exercise the close API and oracle request dispatch, including
+the all-responses-present barrier. They use generated fixtures and do not
+establish treatment transfer or acquisition-cost benefit. The lifecycle
+coordinator does not yet assemble these treatment requests across generations
+or feed closed outcomes into later treatment selection, so the developmental
+cycle remains unexecuted.
+
 ## Text-to-Boolean treatment runner compatibility
 
 The bounded treatment proposal path now accepts answer-free text-to-Boolean
