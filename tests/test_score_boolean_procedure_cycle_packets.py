@@ -961,10 +961,14 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
         procedure_archive_digest=ARCHIVE_DIGEST)
     original_cumulative_select = packets._select_cumulative_history
     cumulative_selection_call_count = 0
+    generation_zero_replay_depths = []
 
     def count_cumulative_selection_replays(**kwargs):
         nonlocal cumulative_selection_call_count
         cumulative_selection_call_count += 1
+        if kwargs.get("target_generation_index") == 0:
+            generation_zero_replay_depths.append(
+                kwargs.get("target_program_depth"))
         return original_cumulative_select(**kwargs)
 
     monkeypatch.setattr(packets, "_select_cumulative_history",
@@ -982,6 +986,11 @@ def test_oracle_seed_close_routes_full_answer_free_receipt(
     assert cumulative_batch["history_selection_build_count"] == 1
     # One outer selection and one nested replay for prior-generation outcomes.
     assert cumulative_selection_call_count == 2
+    generation_zero_task = cohort["generations"][0]["tasks_by_condition"][
+        "no-library-cumulative-history"][0]
+    assert generation_zero_replay_depths == [
+        packets.cycle_scorer._recursive_program_cost(
+            generation_zero_task["program"])]
     assert [entry["strategy_policy"] for entry
         in cumulative_batch["policy_attestations"]] == [
             next_policy, second_next_policy]
