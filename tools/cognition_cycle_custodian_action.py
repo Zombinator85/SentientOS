@@ -80,7 +80,7 @@ def _read_request(*, request_name: str) -> dict[str, Any]:
                 or not stat.S_ISREG(info.st_mode)
                 or info.st_uid != owner or info.st_gid != group
                 or stat.S_IMODE(info.st_mode) != 0o440
-                or info.st_size > 65_536
+                or info.st_size > 1_048_576
                 or path.resolve(strict=True) != path.absolute()):
             raise CognitionCycleCustodianActionError(
                 "cycle_custodian_request_permissions_invalid")
@@ -116,6 +116,13 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
             "signing_key_id"},
         "publish_library_inventory": {"action"},
         "publish_stitch_templates": {"action"},
+        "build_procedure_history_generation_material": {
+            "action", "generation_index", "cohort_digest",
+            "source_archive_digest", "prior_cumulative_archive_digest",
+            "prior_archive_name",
+            "close_result_name", "protocol_digest",
+            "scorer_software_digest", "signing_key_id",
+            "oracle_public_key_hex", "runner_packets"},
         "import_external_source": {"action", "expected_evidence_digest",
             "target_family"},
         "verify_external_source": {"action"},
@@ -241,6 +248,44 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
                 "boolean", "text"}):
         raise CognitionCycleCustodianActionError(
             "cycle_custodian_library_inventory_output_type_invalid")
+    if action == "build_procedure_history_generation_material":
+        generation_index = request.get("generation_index")
+        if type(generation_index) is not int:
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_procedure_history_material_invalid")
+        expected_close_name = (f"cycle-score-procedure-history-v2-g"
+            f"{generation_index}-close.result.json")
+        prior_archive_name = request.get("prior_archive_name")
+        expected_prior = ("qualified-source-archive.json"
+            if generation_index == 0 else None)
+        prior_name_ok = (prior_archive_name == expected_prior
+            if generation_index == 0 else isinstance(prior_archive_name, str)
+            and re.fullmatch(
+                rf"cycle-procedure-history-v2-g{generation_index - 1}-"
+                r"[0-9a-f]{64}\.json", prior_archive_name) is not None)
+        packets = request.get("runner_packets")
+        if (type(generation_index) is not int
+                or not 0 <= generation_index < 3
+                or not prior_name_ok
+                or request.get("close_result_name") != expected_close_name
+                or any(not isinstance(request.get(key), str)
+                    or _DIGEST.fullmatch(request[key]) is None for key in (
+                        "cohort_digest", "source_archive_digest",
+                        "prior_cumulative_archive_digest",
+                        "protocol_digest", "scorer_software_digest"))
+                or not isinstance(request.get("signing_key_id"), str)
+                or _KEY_ID.fullmatch(request["signing_key_id"]) is None
+                or not isinstance(request.get("oracle_public_key_hex"), str)
+                or re.fullmatch(r"[0-9a-f]{64}",
+                    request["oracle_public_key_hex"]) is None
+                or not isinstance(packets, Mapping)
+                or not 1 <= len(packets) <= 100
+                or any(not isinstance(key, str)
+                    or _DIGEST.fullmatch(key) is None
+                    or not isinstance(value, Mapping)
+                    for key, value in packets.items())):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_procedure_history_material_invalid")
     return action
 
 
@@ -653,6 +698,85 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
             output_type=request.get("output_type", "boolean"))
     if action == "publish_stitch_templates":
         return _prepare_stitch_templates()
+    if action == "build_procedure_history_generation_material":
+        from sentientos.experimental_procedural_skill_archive import (
+            load_experimental_procedure_archive,
+            persist_experimental_procedure_archive,
+        )
+        from tools.prepare_boolean_procedure_cycle_treatment_archive import (
+            build_cycle_cumulative_generation_material,
+        )
+        from tools.score_boolean_procedure_cycle_packets import (
+            ORACLE, SCORES, _read_json,
+        )
+
+        generation_index = request["generation_index"]
+        cohort = _read_json(path=PRIVATE / "cohort.json", owner=CUSTODIAN,
+            group=SEALED_GROUP, mode=0o640)
+        if _digest(cohort) != request["cohort_digest"]:
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_procedure_history_cohort_mismatch")
+        seed_archive, _ = load_experimental_procedure_archive(
+            PRIVATE / "qualified-source-archive.json")
+        if seed_archive["archive_digest"] != request["source_archive_digest"]:
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_procedure_history_seed_archive_mismatch")
+        prior_archive, _ = load_experimental_procedure_archive(
+            PRIVATE / request["prior_archive_name"])
+        if prior_archive["archive_digest"] != request[
+                "prior_cumulative_archive_digest"]:
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_procedure_history_prior_archive_mismatch")
+        close_packet = _read_json(
+            path=SCORES / request["close_result_name"], owner=ORACLE,
+            group=SEALED_GROUP, mode=0o640)
+        if (close_packet.get("generation_index") != generation_index
+                or close_packet.get("cohort_digest")
+                    != request["cohort_digest"]
+                or close_packet.get("protocol_digest")
+                    != request["protocol_digest"]
+                or close_packet.get("scorer_software_digest")
+                    != request["scorer_software_digest"]
+                or close_packet.get("signing_key_id")
+                    != request["signing_key_id"]
+                or close_packet.get("oracle_public_key_hex")
+                    != request["oracle_public_key_hex"]):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_procedure_history_close_binding_invalid")
+        cumulative_archive, static_inventory, cumulative_inventory, receipt = (
+            build_cycle_cumulative_generation_material(
+                seed_archive=seed_archive,
+                prior_cumulative_archive=prior_archive,
+                cohort=cohort, generation_index=generation_index,
+                close_packet=close_packet,
+                runner_packets=request["runner_packets"],
+                protocol_digest=request["protocol_digest"],
+                scorer_software_digest=request["scorer_software_digest"],
+                signing_key_id=request["signing_key_id"],
+                oracle_public_key=bytes.fromhex(
+                    request["oracle_public_key_hex"]),
+                input_type="text", output_type="boolean",
+                treatment_version="v2"))
+        archive_name = (f"cycle-procedure-history-v2-g{generation_index}-"
+            f"{cumulative_archive['archive_digest'][7:]}.json")
+        persistence = persist_experimental_procedure_archive(
+            PRIVATE / archive_name, cumulative_archive)
+        if (persistence.get("archive_digest")
+                != cumulative_archive["archive_digest"]
+                or persistence.get("resident_writeback_performed") is not False):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_procedure_history_archive_persistence_invalid")
+        return {"schema_version":
+                "sentientos.boolean_procedure_cycle_generation_material:v1",
+            "generation_index": generation_index,
+            "prior_archive_digest": prior_archive["archive_digest"],
+            "cumulative_archive_digest": cumulative_archive["archive_digest"],
+            "archive_name": archive_name,
+            "material_receipt": receipt,
+            "static_inventory": static_inventory,
+            "cumulative_inventory": cumulative_inventory,
+            "answer_values_recorded": False,
+            "authority": False}
     if action == "verify_external_source":
         return _verify_external_source()
     if action == "import_external_source":

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from tools.boolean_procedure_cycle_treatment_binding import (
+    TREATMENT_ARM_CONDITION_V2,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
 )
@@ -33,6 +34,8 @@ from tools.search_boolean_procedure_cycle_candidates import (
 
 TREATMENT_STATE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_treatment_state:v1")
+_TREATMENT_ARM_CONDITION_ALL = {
+    **TREATMENT_ARM_CONDITION, **TREATMENT_ARM_CONDITION_V2}
 QUALIFICATION_SCHEMA = (
     "sentientos.boolean_procedure_cycle_qualification_score:v1")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -85,8 +88,9 @@ def _checked_state(state: Mapping[str, Any]) -> dict[str, Any]:
     treatment = state.get("treatment_id")
     if (state.get("schema_version") != TREATMENT_STATE_SCHEMA
             or not isinstance(treatment, str)
-            or treatment not in TREATMENT_ARM_CONDITION
-            or state.get("arm_condition") != TREATMENT_ARM_CONDITION[treatment]
+            or treatment not in _TREATMENT_ARM_CONDITION_ALL
+            or state.get("arm_condition")
+                != _TREATMENT_ARM_CONDITION_ALL[treatment]
             or not all(_valid_digest(state.get(key)) for key in (
                 "task_digest", "acquisition_release_digest", "protocol_digest",
                 "scorer_software_digest", "treatment_binding_digest"))
@@ -224,7 +228,8 @@ def new_cycle_treatment_state(*, treatment_binding: Mapping[str, Any],
     semantic = {
         "schema_version": TREATMENT_STATE_SCHEMA,
         "treatment_id": binding["treatment_id"],
-        "arm_condition": TREATMENT_ARM_CONDITION[binding["treatment_id"]],
+        "arm_condition": _TREATMENT_ARM_CONDITION_ALL[
+            binding["treatment_id"]],
         "task_digest": task_digest,
         "acquisition_release_digest": release_digest,
         "protocol_digest": binding["protocol_digest"],

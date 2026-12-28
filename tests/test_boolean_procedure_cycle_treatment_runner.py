@@ -4,22 +4,18 @@ import hashlib
 import json
 
 import pytest
-import tools.boolean_procedure_cycle_treatment_runner as treatment_runner
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from tools.boolean_procedure_cycle_treatment_binding import (
-    build_cycle_treatment_binding,
-    create_cycle_treatment_attestation,
-)
+import tools.boolean_procedure_cycle_treatment_runner as treatment_runner
 from tools.boolean_procedure_cycle_library import (
     _SELECTION_RULE,
     _SELECTION_RULE_V2,
 )
-from tools.boolean_procedure_cycle_treatment_runner import (
-    CycleTreatmentRunnerError,
-    current_treatment_search_implementation_digest,
-    propose_treatment_candidate,
+from tools.boolean_procedure_cycle_treatment_binding import (
+    TREATMENT_BINDING_SCHEMA_V2,
+    build_cycle_treatment_binding,
+    create_cycle_treatment_attestation,
 )
 from tools.boolean_procedure_cycle_treatment_lifecycle import (
     CycleTreatmentLifecycleError,
@@ -28,6 +24,11 @@ from tools.boolean_procedure_cycle_treatment_lifecycle import (
     new_cycle_treatment_state,
     record_treatment_proposal,
     save_cycle_treatment_state,
+)
+from tools.boolean_procedure_cycle_treatment_runner import (
+    CycleTreatmentRunnerError,
+    current_treatment_search_implementation_digest,
+    propose_treatment_candidate,
 )
 from tools.prepare_cognition_cycle_cohort import prepare_cognition_cycle_cohort
 from tools.score_boolean_procedure_cycle_independent import (
@@ -70,7 +71,8 @@ def _release():
     return {**semantic, "release_digest": _digest(semantic)}
 
 
-def _signed_binding(treatment_id, *, material_digest=None, release=None):
+def _signed_binding(treatment_id, *, material_digest=None, release=None,
+        schema_version=None):
     release = _release() if release is None else release
     binding = build_cycle_treatment_binding(
         treatment_id=treatment_id,
@@ -80,7 +82,9 @@ def _signed_binding(treatment_id, *, material_digest=None, release=None):
         search_implementation_digest=(
             current_treatment_search_implementation_digest()),
         max_candidate_evaluations=100,
-        authorized_material_digest=material_digest)
+        authorized_material_digest=material_digest,
+        **({"schema_version": schema_version}
+            if schema_version is not None else {}))
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw)
@@ -392,6 +396,49 @@ def test_retained_procedure_treatment_uses_only_digest_bound_inventory():
             public_key=public, scorer_software_digest=SCORER_DIGEST,
             signing_key_id=KEY_ID, acquisition_release=release,
             library_inventory=altered_inventory, max_candidate_evaluations=100)
+
+
+@pytest.mark.parametrize("treatment_id,arm_condition", [
+    ("retained_static", "library-no-history"),
+    ("retained_cumulative", "ordinary-exposure"),
+])
+def test_v2_procedure_arms_use_exact_digest_bound_inventory(
+        treatment_id, arm_condition):
+    release = _text_release()
+    inventory = _text_boolean_inventory()
+    binding, attestation, public = _signed_binding(
+        treatment_id, material_digest=inventory["inventory_digest"],
+        release=release, schema_version=TREATMENT_BINDING_SCHEMA_V2)
+
+    proposal = propose_treatment_candidate(
+        treatment_binding=binding, treatment_attestation=attestation,
+        public_key=public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release,
+        library_inventory=inventory, max_candidate_evaluations=100)
+
+    assert proposal["treatment_id"] == treatment_id
+    assert proposal["arm_condition"] == arm_condition
+    assert proposal["program_response"]["candidate_program"] == inventory[
+        "candidates"][0]["candidate_program"]
+    assert proposal["candidate_qualification_status"] == "unqualified"
+    state = new_cycle_treatment_state(
+        treatment_binding=binding, treatment_attestation=attestation,
+        public_key=public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release)
+    pending = record_treatment_proposal(state=state, proposal=proposal)
+    assert pending["arm_condition"] == arm_condition
+    assert pending["treatment_id"] == treatment_id
+
+    altered_inventory = {**inventory, "inventory_digest":
+        "sha256:" + "f" * 64}
+    with pytest.raises(CycleTreatmentRunnerError,
+            match="cycle_treatment_runner_library_invalid"):
+        propose_treatment_candidate(
+            treatment_binding=binding, treatment_attestation=attestation,
+            public_key=public, scorer_software_digest=SCORER_DIGEST,
+            signing_key_id=KEY_ID, acquisition_release=release,
+            library_inventory=altered_inventory,
+            max_candidate_evaluations=100)
 
 
 def test_text_treatment_uses_text_to_boolean_retained_procedure():

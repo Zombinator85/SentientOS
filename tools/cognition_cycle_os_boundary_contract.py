@@ -1,4 +1,5 @@
 """Portable group contract shared by the WSL cycle provisioner and preflight."""
+from __future__ import annotations
 
 SOURCE_RESPONSE_GROUP = "sc-out-nolib-none"
 
@@ -20,6 +21,15 @@ TREATMENT_ARMS = {
     "primitive": "treat-primitive",
     "retained_procedure": "lib-treat-retained",
     "stitch_abstraction": "treat-stitch",
+}
+
+# The v2 procedure-history pilot keeps its two library treatments under
+# separate runner identities. Primitive search reuses the existing isolated
+# ``treat-primitive`` identity; these new identities have no access to each
+# other's state or request/response directories.
+PROCEDURE_HISTORY_V2_ARMS = {
+    "retained_static": "treat-static-v2",
+    "retained_cumulative": "treat-cumulative-v2",
 }
 
 # Main-cycle library arms receive one answer-free inventory each. The

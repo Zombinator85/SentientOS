@@ -25,6 +25,7 @@ from tools.cognition_cycle_lifecycle_supervisor import (
     CognitionCycleLifecycleError,
     LIFECYCLE_STAGES,
     EXTERNAL_SOURCE_LIFECYCLE_STAGES,
+    PROCEDURE_HISTORY_LIFECYCLE_STAGES,
     TREATMENT_LIFECYCLE_STAGES,
     advance_lifecycle_checkpoint,
     acquire_target_generation,
@@ -187,6 +188,32 @@ def test_stitch_treatment_protocol_is_opt_in_and_has_bound_close_stages():
         build_lifecycle_protocol_plan(repository_root=root,
             target_family="sequence-procedure-typed-v1",
             include_stitch_treatment_comparison=True)
+
+
+def test_procedure_history_protocol_binds_sequential_material_stages():
+    root = Path(__file__).resolve().parents[1]
+    ordinary = build_lifecycle_protocol_plan(repository_root=root,
+        target_tasks_per_generation=2,
+        target_depths_by_generation=[1, 2, 3])
+    history = build_lifecycle_protocol_plan(repository_root=root,
+        target_tasks_per_generation=2,
+        target_depths_by_generation=[1, 2, 3],
+        include_procedure_history_treatment=True)
+
+    assert tuple(history["lifecycle_stage_plan"])
+    assert "procedure_history_generation_0_closed" in (
+        history["lifecycle_stage_plan"])
+    assert "procedure_history_generation_2_closed" in (
+        history["lifecycle_stage_plan"])
+    assert history["manifest"]["procedure_history_treatment"][
+        "treatment_ids"] == ["primitive", "retained_static",
+            "retained_cumulative"]
+    assert history["protocol_digest"] != ordinary["protocol_digest"]
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_treatment_protocol_invalid"):
+        build_lifecycle_protocol_plan(repository_root=root,
+            include_stitch_treatment_comparison=True,
+            include_procedure_history_treatment=True)
 
 
 def test_protocol_plan_binds_typed_sequence_target_family():
@@ -1005,12 +1032,17 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
     class FakeRuntime:
         repository_root = root
 
+        @staticmethod
+        def process_cost_record(measurement):
+            return measurement
+
         def run_os_boundary_preflight(self, *,
                 target_tasks_per_generation=2,
                 target_family="text-procedure-v1",
                 target_depths_by_generation=None,
                 external_source_evidence_digest=None,
-                include_stitch_treatment_comparison=False):
+                include_stitch_treatment_comparison=False,
+                include_procedure_history_treatment=False):
             preflight_plan = build_lifecycle_protocol_plan(
                 repository_root=root,
                 target_tasks_per_generation=target_tasks_per_generation,
@@ -1019,7 +1051,9 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
                 external_source_evidence_digest=(
                     external_source_evidence_digest),
                 include_stitch_treatment_comparison=(
-                    include_stitch_treatment_comparison))
+                    include_stitch_treatment_comparison),
+                include_procedure_history_treatment=(
+                    include_procedure_history_treatment))
             return {"status": "passed", "authority": False,
                 "protocol_digest": preflight_plan["protocol_digest"]}
 
@@ -1113,6 +1147,230 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
         for row in result["generations"])
 
 
+def test_procedure_history_lifecycle_feeds_each_closed_archive_forward(
+        monkeypatch):
+    import tools.cognition_cycle_lifecycle_supervisor as supervisor
+
+    root = Path(__file__).resolve().parents[1]
+    plan = build_lifecycle_protocol_plan(repository_root=root,
+        target_tasks_per_generation=2, include_procedure_history_treatment=True)
+    source, _ = prepare_cycle_seed_cohort(
+        seed_design_digest=plan["source_design_digest"])
+    seed, _ = prepare_cycle_seed_cohort(
+        seed_design_digest=plan["seed_design_digest"])
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest=plan["cycle_design_digest"],
+        target_tasks_per_generation=2)
+    state = {"checkpoint": None, "history_calls": []}
+    monkeypatch.setattr(supervisor, "load_lifecycle_checkpoint",
+        lambda: state["checkpoint"])
+
+    def save(checkpoint):
+        state["checkpoint"] = checkpoint
+        return checkpoint["state_digest"]
+
+    monkeypatch.setattr(supervisor, "save_lifecycle_checkpoint", save)
+
+    class FakeRuntime:
+        repository_root = root
+
+        @staticmethod
+        def process_cost_record(measurement):
+            return measurement
+
+        def run_os_boundary_preflight(self, *,
+                target_tasks_per_generation=2, target_family="text-procedure-v1",
+                target_depths_by_generation=None,
+                external_source_evidence_digest=None,
+                include_stitch_treatment_comparison=False,
+                include_procedure_history_treatment=False):
+            bound = build_lifecycle_protocol_plan(
+                repository_root=root,
+                target_tasks_per_generation=target_tasks_per_generation,
+                target_family=target_family,
+                target_depths_by_generation=target_depths_by_generation,
+                external_source_evidence_digest=(
+                    external_source_evidence_digest),
+                include_stitch_treatment_comparison=(
+                    include_stitch_treatment_comparison),
+                include_procedure_history_treatment=(
+                    include_procedure_history_treatment))
+            return {"status": "passed", "authority": False,
+                "protocol_digest": bound["protocol_digest"]}
+
+        def oracle_public_identity(self):
+            return ({"signing_key_id": "cycle-oracle-test",
+                "oracle_public_key_hex": "a" * 64, "authority": False}, None)
+
+        def load_private_roster(self, *, roster_kind):
+            return {"source": source, "seed": seed,
+                "target": cohort}[roster_kind]
+
+        def load_private_cycle_library_inventory(self, *,
+                expected_archive_digest, output_type="boolean"):
+            return {"procedure_archive_digest": expected_archive_digest,
+                "inventory_digest": "sha256:" + "b" * 64,
+                "input_type": "text", "output_type": output_type,
+                "candidates": [{"source_skill_id": "seed-procedure"}]}
+
+        def load_checkpoint_process_cost_receipts(self, *, checkpoint):
+            return []
+
+        def custodian_action(self, *, request_name, payload):
+            action = payload["action"]
+            if action == "prepare_source":
+                summary = {"source_seed_cohort_digest": _digest(source),
+                    "protocol_digest": plan["protocol_digest"],
+                    "source_task_count": 18,
+                    "answer_values_recorded": False}
+            elif action == "build_archive":
+                summary = {"status": "scored_cycle_seed_archive_published",
+                    "archive_digest": "sha256:" + "1" * 64,
+                    "source_close_digest": "sha256:" + "7" * 64,
+                    "answer_values_recorded": False,
+                    "heldout_answers_accessed": False}
+            elif action == "publish_library_inventory":
+                summary = {"status": "answer_free_library_inventory_published",
+                    "procedure_archive_digest": "sha256:" + "1" * 64,
+                    "answer_values_recorded": False}
+            elif action == "build_procedure_history_generation_material":
+                generation = payload["generation_index"]
+                prior_digest = payload[
+                    "prior_cumulative_archive_digest"]
+                archive_digest = "sha256:" + str(generation + 3) * 64
+                receipt = {"schema_version":
+                        "sentientos.boolean_procedure_cycle_generation_material:v1",
+                    "treatment_version": "v2",
+                    "generation_treatment_id": "retained_cumulative",
+                    "generation_index": generation,
+                    "seed_archive_digest": "sha256:" + "1" * 64,
+                    "prior_cumulative_archive_digest": prior_digest,
+                    "cumulative_archive_digest": archive_digest,
+                    "inventory_pair_digest": "sha256:" + "4" * 64,
+                    "qualified_procedure_count": 1,
+                    "archive_advanced": True, "candidate_growth": 1,
+                    "answer_values_recorded": False, "authority": False}
+                receipt["material_digest"] = _digest(receipt)
+                archive_name = (f"cycle-procedure-history-v2-g{generation}-"
+                    f"{archive_digest[7:]}.json")
+                inventory = {"procedure_archive_digest": archive_digest,
+                    "inventory_digest": "sha256:" + str(generation + 5) * 64,
+                    "input_type": "text", "output_type": "boolean",
+                    "candidates": [{"source_skill_id": "seed-procedure"}]}
+                summary = {"schema_version": receipt["schema_version"],
+                    "generation_index": generation,
+                    "prior_archive_digest": prior_digest,
+                    "cumulative_archive_digest": archive_digest,
+                    "archive_name": archive_name,
+                    "material_receipt": receipt,
+                    "static_inventory": inventory,
+                    "cumulative_inventory": {**inventory,
+                        "inventory_digest": "sha256:" + str(
+                            generation + 6) * 64,
+                        "candidates": [*inventory["candidates"], {
+                            "source_skill_id": f"qualified-g{generation}"}]},
+                    "answer_values_recorded": False, "authority": False}
+                state["history_calls"].append((generation, payload))
+            else:
+                summary = {"cohort_digest": _digest(cohort),
+                    "seed_cohort_digest": _digest(seed),
+                    "protocol_digest": plan["protocol_digest"],
+                    "cycle_task_count": 6, "seed_task_count": 18,
+                    "target_tasks_per_generation": 2,
+                    "target_family": "text-procedure-v1",
+                    "answer_values_recorded": False}
+            semantic = {"action": action, "result_summary": summary,
+                "authority": False}
+            return {**semantic, "result_digest": _digest(semantic)}, None
+
+    monkeypatch.setattr(supervisor, "acquire_seed_roster",
+        lambda **kwargs: ({"close_digest": "sha256:" + "7" * 64}, [], []))
+    monkeypatch.setattr(supervisor, "acquire_target_generation",
+        lambda **kwargs: ({"close_receipt": {
+            "generation_index": kwargs["generation_index"],
+            "close_digest": "sha256:" + str(
+                kwargs["generation_index"] + 8) * 64,
+            "condition_scores": {condition: [{
+                "heldout_accuracy_numerator": 1,
+                "heldout_accuracy_denominator": 2} for _ in range(2)]
+                for condition in CYCLE_CONDITIONS}}},
+            {condition: [{"acquisition_status": "qualified",
+                "search_work": {"candidate_evaluations": 4},
+                "process_cost": {"wall_clock_ns": 1,
+                    "cpu_time_ns": 1, "peak_memory_bytes": 1}}
+                for _ in range(2)] for condition in CYCLE_CONDITIONS}, []))
+
+    def fake_treatment(**kwargs):
+        index = kwargs["generation_index"]
+        state.setdefault("treatment_inputs", []).append((index,
+            kwargs["treatment_inventories"]))
+        ids = ["primitive", "retained_static", "retained_cumulative"]
+        task_results = {}
+        final_scores = {}
+        for treatment in ids:
+            task_results[treatment] = []
+            final_scores[treatment] = {}
+            for task_index in range(2):
+                task_digest = "sha256:" + str(task_index + 1) * 64
+                task_results[treatment].append({
+                    "task_digest": task_digest,
+                    "acquisition_status": "qualified",
+                    "candidate_evaluations": 5,
+                    "candidate_example_evaluations": 10,
+                    "process_cost": {"wall_clock_ns": 1,
+                        "cpu_time_ns": 1, "peak_memory_bytes": 1},
+                    "_runner_packet": {"schema_version":
+                        "sentientos.boolean_procedure_cycle_treatment_output:v1",
+                        "fixture": treatment}})
+                final_scores[treatment][task_digest] = {
+                    "qualification_score": {"candidate_qualified": True},
+                    "heldout_score": {
+                        "heldout_accuracy_numerator": 1,
+                        "heldout_accuracy_denominator": 1}}
+        return ({"close_receipt": {"generation_index": index,
+            "close_digest": "sha256:" + str(index + 3) * 64,
+            "source_archive_digest": kwargs["procedure_archive_digest"],
+            "qualification_complete_before_heldout_scoring": True},
+            "final_score_packets": final_scores}, task_results, [], None)
+
+    monkeypatch.setattr(supervisor, "acquire_treatment_generation",
+        fake_treatment)
+    monkeypatch.setattr(
+        "tools.boolean_procedure_cycle_library.verify_cycle_library_candidate_inventory",
+        lambda **kwargs: dict(kwargs["inventory"]))
+
+    result = run_cumulative_acquisition_lifecycle(runtime=FakeRuntime(),
+        target_tasks_per_generation=2,
+        include_procedure_history_treatment=True)
+    replayed = run_cumulative_acquisition_lifecycle(runtime=FakeRuntime(),
+        target_tasks_per_generation=2,
+        include_procedure_history_treatment=True)
+
+    assert replayed == result
+    assert result["completed_stages"] == list(
+        PROCEDURE_HISTORY_LIFECYCLE_STAGES)
+    treatment = result["procedure_history_treatment"]
+    assert treatment["next_generation_inventory_handoffs"] == 2
+    assert len(treatment["generations"]) == 3
+    assert [index for index, _ in state["history_calls"]] == [
+        0, 1, 2, 0, 1, 2]
+    assert state["history_calls"][1][1]["prior_archive_name"] == (
+        "cycle-procedure-history-v2-g0-" + "3" * 64 + ".json")
+    assert state["history_calls"][2][1]["source_archive_digest"] == (
+        "sha256:" + "1" * 64)
+    treatment_inputs = [material for _, material in state["treatment_inputs"]]
+    assert treatment_inputs[1]["retained_static"][
+        "procedure_archive_digest"] == "sha256:" + "3" * 64
+    assert treatment_inputs[1]["retained_static"]["inventory_digest"] == (
+        "sha256:" + "5" * 64)
+    assert treatment_inputs[1]["retained_cumulative"]["inventory_digest"] == (
+        "sha256:" + "6" * 64)
+    assert treatment_inputs[2]["retained_static"][
+        "procedure_archive_digest"] == "sha256:" + "4" * 64
+    assert treatment_inputs[2]["retained_cumulative"]["inventory_digest"] == (
+        "sha256:" + "7" * 64)
+
+
 def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
         monkeypatch):
     import tools.cognition_cycle_lifecycle_supervisor as supervisor
@@ -1164,7 +1422,8 @@ def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
                 target_family="sequence-procedure-typed-v1",
                 target_depths_by_generation=None,
                 external_source_evidence_digest=None,
-                include_stitch_treatment_comparison=False):
+                include_stitch_treatment_comparison=False,
+                include_procedure_history_treatment=False):
             bound = build_lifecycle_protocol_plan(repository_root=root,
                 target_tasks_per_generation=target_tasks_per_generation,
                 target_family=target_family,
@@ -1172,7 +1431,9 @@ def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
                 external_source_evidence_digest=(
                     external_source_evidence_digest),
                 include_stitch_treatment_comparison=(
-                    include_stitch_treatment_comparison))
+                    include_stitch_treatment_comparison),
+                include_procedure_history_treatment=(
+                    include_procedure_history_treatment))
             return {"status": "passed", "authority": False,
                 "protocol_digest": bound["protocol_digest"]}
 
@@ -1580,6 +1841,111 @@ def test_treatment_generation_orchestrator_closes_all_matched_arms(
     assert by_treatment["retained_procedure"]["library_inventory"] == library
     assert by_treatment["stitch_abstraction"]["stitch_template"] == template
     assert all(call[2]["max_attempts"] == 100 for call in acquired)
+
+
+def test_v2_generation_orchestrator_binds_static_and_cumulative_inventories(
+        monkeypatch):
+    import tools.boolean_procedure_cycle_library as cycle_library
+    import tools.prepare_cognition_cycle_cohort as cohort_module
+    import tools.score_boolean_procedure_cycle_independent as cycle_scorer
+
+    archive = "sha256:" + "b" * 64
+    conditions = {"primitive": "no-library-no-history",
+        "retained_static": "library-no-history",
+        "retained_cumulative": "ordinary-exposure"}
+    cohort = {"generations": [{"tasks_by_condition": {
+        condition: [{"fixture_task_digest": f"g{generation}-t{task_index}"}
+            for task_index in range(2)] for condition in CYCLE_CONDITIONS}}
+        for generation in range(3)]}
+    inventories = {
+        "retained_static": {"procedure_archive_digest": archive,
+            "inventory_digest": "sha256:" + "c" * 64,
+            "input_type": "text", "output_type": "boolean",
+            "candidates": [{"source_skill_id": "seed-procedure"}]},
+        "retained_cumulative": {"procedure_archive_digest": archive,
+            "inventory_digest": "sha256:" + "d" * 64,
+            "input_type": "text", "output_type": "boolean",
+            "candidates": [{"source_skill_id": "seed-procedure"},
+                {"source_skill_id": "generation-0-procedure"}]}}
+    monkeypatch.setattr(cohort_module,
+        "audit_boolean_procedure_cycle_roster", lambda **kwargs: {})
+    monkeypatch.setattr(cohort_module,
+        "audit_cycle_seed_cohort", lambda **kwargs: {})
+    monkeypatch.setattr(cycle_library,
+        "verify_cycle_library_candidate_inventory",
+        lambda **kwargs: dict(kwargs["inventory"]))
+    monkeypatch.setattr(supervisor, "boolean_procedure_task_digest",
+        lambda *, task: "sha256:" + task["fixture_task_digest"].encode()
+            .hex().ljust(64, "0")[:64])
+    monkeypatch.setattr(cycle_scorer,
+        "release_boolean_procedure_acquisition_examples",
+        lambda *, task: {"task_digest": supervisor.boolean_procedure_task_digest(
+            task=task), "release_digest": "sha256:" + "e" * 64})
+
+    class FakeRuntime:
+        calls = []
+
+        @staticmethod
+        def process_cost_record(measurement):
+            return measurement
+
+        def attest_treatment_binding(self, **kwargs):
+            self.calls.append(("attest", kwargs["treatment_binding"]))
+            return {"attestation": {"binding_digest":
+                kwargs["treatment_binding"]["binding_digest"]}}, {
+                    "wall_clock_ns": 1, "cpu_time_ns": 1,
+                    "peak_memory_bytes": 1}
+
+        def acquire_treatment_task(self, **kwargs):
+            treatment_id = kwargs["treatment_binding"]["treatment_id"]
+            self.calls.append(("acquire", treatment_id, kwargs))
+            response_name = kwargs["request_prefix"] + "-p0.response.json"
+            return {"status": "qualified",
+                "runner_response_name": response_name,
+                "runner_packet": {"candidate_evaluations": 4,
+                    "candidate_example_evaluations": 8}}, [{
+                        "wall_clock_ns": 2, "cpu_time_ns": 1,
+                        "peak_memory_bytes": 2}]
+
+        def close_treatment_generation(self, **kwargs):
+            self.calls.append(("close", kwargs))
+            assert kwargs["treatment_version"] == "v2"
+            assert set(kwargs["treatment_results"]) == set(conditions)
+            return {"close_receipt": {"generation_index": 1,
+                "source_archive_digest": archive,
+                "close_digest": "sha256:" + "f" * 64}}, {
+                    "wall_clock_ns": 3, "cpu_time_ns": 2,
+                    "peak_memory_bytes": 3}
+
+    runtime = FakeRuntime()
+    packet, results, costs, _ = acquire_treatment_generation(
+        runtime=runtime, cohort=cohort, seed_cohort={"fixture": "seed"},
+        generation_index=1, procedure_archive_digest=archive,
+        library_inventory=None, stitch_template=None,
+        treatment_version="v2", treatment_inventories=inventories,
+        protocol_digest="sha256:" + "a" * 64,
+        scorer_software_digest="sha256:" + "1" * 64,
+        signing_key_id="cycle-oracle-test", oracle_public_key=b"k" * 32,
+        request_prefix="history-treatment")
+
+    assert packet["close_receipt"]["generation_index"] == 1
+    assert set(results) == set(conditions)
+    assert len(costs) == 13
+    acquired = [call for call in runtime.calls if call[0] == "acquire"]
+    by_treatment = {call[1]: call[2] for call in acquired}
+    assert by_treatment["primitive"]["library_inventory"] is None
+    assert by_treatment["retained_static"]["library_inventory"] == (
+        inventories["retained_static"])
+    assert by_treatment["retained_cumulative"]["library_inventory"] == (
+        inventories["retained_cumulative"])
+    bound = {call[1]["treatment_id"]: call[1]
+        for call in runtime.calls if call[0] == "attest"}
+    assert bound["retained_static"]["authorized_material_digest"] == (
+        inventories["retained_static"]["inventory_digest"])
+    assert bound["retained_cumulative"]["authorized_material_digest"] == (
+        inventories["retained_cumulative"]["inventory_digest"])
+    close = next(call[1] for call in runtime.calls if call[0] == "close")
+    assert close["treatment_version"] == "v2"
 
 
 def test_runner_boundary_accepts_only_fixed_answer_free_request_shapes():

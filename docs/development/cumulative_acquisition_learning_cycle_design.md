@@ -62,6 +62,26 @@ that endpoint.
 
 ## Evidence already available
 
+## Versioned procedure-history treatment path
+
+The v2 treatment contract now distinguishes a primitive search arm, a static
+seed-procedure arm, and a cumulative-procedure arm. Both library arms bind an
+exact answer-free inventory digest and the same current archive identity; the
+static inventory is restricted to seed procedure IDs while the cumulative
+inventory can include procedures qualified in prior generations. The v2
+generation close independently qualifies all three matched arms before held-
+out scoring, and the custodian-side archive projection accepts only the
+cumulative arm's signed qualification evidence. The CPU OS-boundary preflight
+includes separate identities for the static and cumulative runners.
+
+The lifecycle coordinator now has an opt-in v2 mode that feeds each closed
+generation's persisted material into the following generation. Restart replay
+reuses digest-bound close and custodian-material receipts. Focused fixtures
+exercise the three-generation handoff twice, and a disposable WSL preflight
+passes the v2 runner identity isolation checks. These are implementation and
+custody checks only: the change is still local, no fresh v2 cohort has been
+frozen or executed, and no developmental improvement has been demonstrated.
+
 - The existing [Agent Plasticity transfer protocol draft](agent_plasticity_transfer_protocol_draft_20261224.md)
   already specifies a four-arm method-history comparison, sequential
   checkpoints, retention checks, lifecycle cost dimensions, and custody gates.

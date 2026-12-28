@@ -27,6 +27,116 @@ def test_custodian_action_accepts_only_exact_source_preparation_fields():
         _check_request(request={**request, "private_answer_path": "/tmp/key"})
 
 
+def test_custodian_action_bounds_v2_generation_material_inputs():
+    request = {"action": "build_procedure_history_generation_material",
+        "generation_index": 0,
+        "cohort_digest": "sha256:" + "a" * 64,
+        "source_archive_digest": "sha256:" + "b" * 64,
+        "prior_cumulative_archive_digest": "sha256:" + "b" * 64,
+        "prior_archive_name": "qualified-source-archive.json",
+        "close_result_name":
+            "cycle-score-procedure-history-v2-g0-close.result.json",
+        "protocol_digest": "sha256:" + "c" * 64,
+        "scorer_software_digest": "sha256:" + "d" * 64,
+        "signing_key_id": "cycle-oracle-test",
+        "oracle_public_key_hex": "e" * 64,
+        "runner_packets": {"sha256:" + "f" * 64: {
+            "schema_version": "sentientos.boolean_procedure_cycle_"
+                "treatment_output:v1"}}}
+    assert _check_request(request=request) == (
+        "build_procedure_history_generation_material")
+    with pytest.raises(ValueError,
+            match="cycle_custodian_procedure_history_material_invalid"):
+        _check_request(request={**request, "generation_index": 3})
+    with pytest.raises(ValueError,
+            match="cycle_custodian_procedure_history_material_invalid"):
+        _check_request(request={**request,
+            "close_result_name": "answers.json"})
+    with pytest.raises(ValueError,
+            match="cycle_custodian_procedure_history_material_invalid"):
+        _check_request(request={**request,
+            "prior_archive_name": "../qualified-source-archive.json"})
+
+
+def test_custodian_action_projects_and_persists_v2_generation_material(
+        monkeypatch, tmp_path):
+    import sentientos.experimental_procedural_skill_archive as archive_module
+    import tools.cognition_cycle_custodian_action as action_module
+    import tools.prepare_boolean_procedure_cycle_treatment_archive as material_module
+    import tools.score_boolean_procedure_cycle_packets as oracle_module
+
+    cohort = {"cohort_id": "fixture-cohort"}
+    source_digest = "sha256:" + "a" * 64
+    cumulative_digest = "sha256:" + "b" * 64
+    receipt_semantic = {"schema_version":
+            "sentientos.boolean_procedure_cycle_generation_material:v1",
+        "generation_index": 0,
+        "seed_archive_digest": source_digest,
+        "prior_cumulative_archive_digest": source_digest,
+        "cumulative_archive_digest": cumulative_digest,
+        "inventory_pair_digest": "sha256:" + "c" * 64,
+        "qualified_procedure_count": 1,
+        "archive_advanced": True, "candidate_growth": 1,
+        "answer_values_recorded": False, "authority": False}
+    material_receipt = {**receipt_semantic,
+        "material_digest": action_module._digest(receipt_semantic)}
+    inventory_static = {"procedure_archive_digest": cumulative_digest,
+        "inventory_digest": "sha256:" + "d" * 64,
+        "input_type": "text", "output_type": "boolean", "candidates": []}
+    inventory_cumulative = {**inventory_static,
+        "inventory_digest": "sha256:" + "e" * 64}
+    seed_archive = {"archive_digest": source_digest}
+    cumulative_archive = {"archive_digest": cumulative_digest}
+    persisted = []
+
+    monkeypatch.setattr(action_module, "PRIVATE", tmp_path)
+    monkeypatch.setattr(oracle_module, "SCORES", tmp_path)
+    monkeypatch.setattr(oracle_module, "_read_json",
+        lambda **kwargs: {"cohort_id": cohort["cohort_id"]}
+            if kwargs["path"].name == "cohort.json" else {
+                "generation_index": 0,
+                "cohort_digest": action_module._digest(cohort),
+                "protocol_digest": "sha256:" + "f" * 64,
+                "scorer_software_digest": "sha256:" + "1" * 64,
+                "signing_key_id": "cycle-oracle-test",
+                "oracle_public_key_hex": "2" * 64})
+    monkeypatch.setattr(archive_module,
+        "load_experimental_procedure_archive",
+        lambda path: (seed_archive, {"archive_digest": source_digest}))
+    monkeypatch.setattr(archive_module,
+        "persist_experimental_procedure_archive",
+        lambda path, archive: (persisted.append((path.name, archive)) or {
+            "archive_digest": archive["archive_digest"],
+            "resident_writeback_performed": False}))
+    monkeypatch.setattr(material_module,
+        "build_cycle_cumulative_generation_material",
+        lambda **kwargs: (cumulative_archive, inventory_static,
+            inventory_cumulative, material_receipt))
+    request = {"action": "build_procedure_history_generation_material",
+        "generation_index": 0,
+        "cohort_digest": action_module._digest(cohort),
+        "source_archive_digest": source_digest,
+        "prior_cumulative_archive_digest": source_digest,
+        "prior_archive_name": "qualified-source-archive.json",
+        "close_result_name":
+            "cycle-score-procedure-history-v2-g0-close.result.json",
+        "protocol_digest": "sha256:" + "f" * 64,
+        "scorer_software_digest": "sha256:" + "1" * 64,
+        "signing_key_id": "cycle-oracle-test",
+        "oracle_public_key_hex": "2" * 64,
+        "runner_packets": {"sha256:" + "3" * 64: {"fixture": True}}}
+
+    result = action_module._execute(request=request,
+        action="build_procedure_history_generation_material")
+
+    assert result["material_receipt"] == material_receipt
+    assert result["static_inventory"] == inventory_static
+    assert result["cumulative_inventory"] == inventory_cumulative
+    assert result["archive_name"] == (
+        "cycle-procedure-history-v2-g0-" + "b" * 64 + ".json")
+    assert persisted == [(result["archive_name"], cumulative_archive)]
+
+
 def test_custodian_action_rejects_invalid_public_key_material():
     with pytest.raises(CognitionCycleCustodianActionError,
             match="cycle_custodian_action_public_key_invalid"):
