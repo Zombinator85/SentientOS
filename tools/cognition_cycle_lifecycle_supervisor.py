@@ -867,20 +867,43 @@ class CycleLifecycleRuntime:
 
     def load_private_cycle_library_inventory(self, *,
             expected_archive_digest: str,
-            output_type: str = "boolean") -> dict[str, Any]:
-        """Load the sealed answer-free candidate projection for treatment."""
+            output_type: str = "boolean",
+            arm_condition: str | None = None) -> dict[str, Any]:
+        """Load a sealed answer-free library projection for one arm.
+
+        The default preserves the legacy shared inventory used by the
+        existing treatment protocol. New matched library conditions can
+        request their arm-scoped file, protected by that arm's existing
+        ``sc-in-*`` group.
+        """
         from tools.boolean_procedure_cycle_library import (
             CycleLibraryCandidateError,
             verify_cycle_library_candidate_inventory,
         )
+        from tools.cognition_cycle_os_boundary_contract import LIBRARY_ARMS
 
-        directory = ROOT / "source-archive"
-        self._directory(directory, owner=self._uid[CUSTODIAN],
+        source_directory = ROOT / "source-archive"
+        self._directory(source_directory, owner=self._uid[CUSTODIAN],
             group=self._gid[LIBRARY_GROUP], mode=0o2750)
+        if arm_condition is None:
+            directory = source_directory
+            group_name = LIBRARY_GROUP
+        else:
+            arm_slug = LIBRARY_ARMS.get(arm_condition)
+            if arm_slug is None:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_library_inventory_arm_invalid")
+            inventory_root = source_directory / "arm-inventories"
+            self._directory(inventory_root, owner=self._uid[CUSTODIAN],
+                group=self._gid[LIBRARY_GROUP], mode=0o2750)
+            directory = inventory_root / arm_slug
+            group_name = "sc-in-" + arm_slug
+            self._directory(directory, owner=self._uid[CUSTODIAN],
+                group=self._gid[group_name], mode=0o2750)
         try:
             inventory = self._read_json(
                 path=directory / "cycle-library-candidates.json",
-                owner=self._uid[CUSTODIAN], group=self._gid[LIBRARY_GROUP],
+                owner=self._uid[CUSTODIAN], group=self._gid[group_name],
                 mode=0o440, max_bytes=16 * 1024 * 1024)
             return verify_cycle_library_candidate_inventory(
                 inventory=inventory,
@@ -3055,6 +3078,12 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
         condition_responses[arm_condition] = {}
         condition_bindings[arm_condition] = {}
         task_results[arm_condition] = []
+        library_inventory_digest = None
+        if arm_condition.startswith("library-"):
+            arm_inventory = runtime.load_private_cycle_library_inventory(
+                expected_archive_digest=procedure_archive_digest,
+                output_type="boolean", arm_condition=arm_condition)
+            library_inventory_digest = arm_inventory["inventory_digest"]
         policies = [build_target_policy(cohort=cohort,
             seed_cohort=seed_cohort, task=task,
             arm_condition=arm_condition,
@@ -3066,7 +3095,9 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
             protocol_digest=protocol_digest,
             scorer_software_digest=scorer_software_digest,
             signing_key_id=signing_key_id,
-            oracle_public_key=oracle_public_key) for task in tasks]
+            oracle_public_key=oracle_public_key,
+            library_inventory_digest=library_inventory_digest)
+            for task in tasks]
         policy_costs_by_task: list[list[dict[str, Any]]] = [
             [] for _ in tasks]
         batch_policy_cost: Mapping[str, int | None] | None = None
@@ -4347,7 +4378,8 @@ def build_target_policy(*, cohort: Mapping[str, Any], seed_cohort: Mapping[str, 
         procedure_archive_digest: str,
         strategy_revisions: Mapping[str, str], protocol_digest: str,
         scorer_software_digest: str, signing_key_id: str,
-        oracle_public_key: bytes) -> dict[str, Any]:
+        oracle_public_key: bytes,
+        library_inventory_digest: str | None = None) -> dict[str, Any]:
     """Construct a target policy from exact seed and closed-prefix evidence."""
     history_policy = {
         "no-library-no-history": "none", "library-no-history": "none",
@@ -4418,7 +4450,8 @@ def build_target_policy(*, cohort: Mapping[str, Any], seed_cohort: Mapping[str, 
         history_source_ids=sources, history_closure_digests=closures,
         strategy_revision_digests=strategy_revisions,
         selection_record=selection,
-        procedure_archive_digest=procedure_archive_digest)
+        procedure_archive_digest=procedure_archive_digest,
+        library_inventory_digest=library_inventory_digest)
 
 
 def build_policy_attestation_request(*, policy: Mapping[str, Any],

@@ -12,7 +12,10 @@ from tools.boolean_procedure_cycle_treatment_binding import (
     build_cycle_treatment_binding,
     create_cycle_treatment_attestation,
 )
-from tools.boolean_procedure_cycle_library import _SELECTION_RULE
+from tools.boolean_procedure_cycle_library import (
+    _SELECTION_RULE,
+    _SELECTION_RULE_V2,
+)
 from tools.boolean_procedure_cycle_treatment_runner import (
     CycleTreatmentRunnerError,
     current_treatment_search_implementation_digest,
@@ -199,7 +202,7 @@ def _library_inventory():
     return {**semantic, "inventory_digest": _digest(semantic)}
 
 
-def _text_boolean_inventory():
+def _text_boolean_inventory(*, source_skill_id_allowlist=None):
     candidate_program = [{"op": "text_contains_literal", "value": "token"}]
     candidate = {
         "source_skill_id": "source-text-predicate-1",
@@ -211,11 +214,14 @@ def _text_boolean_inventory():
         "source_qualification_status": "target_validated",
         "target_applicability_established": False,
     }
+    filtered = source_skill_id_allowlist is not None
     semantic = {
-        "schema_version": "sentientos.boolean_procedure_cycle_library_candidates:v1",
+        "schema_version": ("sentientos.boolean_procedure_cycle_library_candidates:v2"
+            if filtered else
+            "sentientos.boolean_procedure_cycle_library_candidates:v1"),
         "procedure_archive_digest": SOURCE_ARCHIVE_DIGEST,
         "input_type": "text", "output_type": "boolean",
-        "selection_rule": _SELECTION_RULE,
+        "selection_rule": _SELECTION_RULE_V2 if filtered else _SELECTION_RULE,
         "archive_procedure_count": 1,
         "skipped_uninlinable_skill_ids": [],
         "candidate_count": 1, "candidates": [candidate],
@@ -225,6 +231,9 @@ def _text_boolean_inventory():
         "target_applicability_established": False,
         "authority": False,
     }
+    if filtered:
+        semantic["source_skill_id_allowlist"] = sorted(
+            source_skill_id_allowlist)
     return {**semantic, "inventory_digest": _digest(semantic)}
 
 
@@ -403,6 +412,26 @@ def test_text_treatment_uses_text_to_boolean_retained_procedure():
     assert proposal["program_response"]["candidate_program"] == inventory[
         "candidates"][0]["candidate_program"]
     assert proposal["candidate_evaluations"] == 1
+    assert proposal["candidate_qualification_status"] == "unqualified"
+
+
+def test_text_treatment_accepts_v2_allowlisted_inventory():
+    release = _text_release()
+    inventory = _text_boolean_inventory(
+        source_skill_id_allowlist=["source-text-predicate-1"])
+    binding, attestation, public = _signed_binding(
+        "retained_procedure", material_digest=inventory["inventory_digest"],
+        release=release)
+
+    proposal = propose_treatment_candidate(
+        treatment_binding=binding, treatment_attestation=attestation,
+        public_key=public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release,
+        library_inventory=inventory, max_candidate_evaluations=100)
+
+    assert proposal["status"] == "candidate_found"
+    assert proposal["program_response"]["candidate_program"] == inventory[
+        "candidates"][0]["candidate_program"]
     assert proposal["candidate_qualification_status"] == "unqualified"
 
 

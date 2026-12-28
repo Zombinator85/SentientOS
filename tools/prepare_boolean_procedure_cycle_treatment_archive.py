@@ -1,0 +1,413 @@
+"""Rebuild target-qualified procedures from a signed treatment generation.
+
+This custodian-side projection verifies the closed oracle packet and each
+retained treatment response. It builds archive entries from acquisition and
+qualification examples only; the held-out score is verified as part of the
+close packet but no held-out examples or answers enter procedure validation.
+The resulting archive remains experimental and has no resident writeback.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Mapping
+from typing import Any
+
+from sentientos.experimental_procedural_skill import (
+    build_experimental_procedure,
+    build_target_validated_procedure_from_skill,
+    validate_experimental_procedure,
+)
+from sentientos.experimental_procedural_skill_archive import (
+    build_experimental_procedure_archive,
+    verify_experimental_procedure_archive,
+)
+from tools.boolean_procedure_cycle_treatment_binding import (
+    verify_cycle_treatment_attestation,
+    verify_cycle_treatment_binding,
+)
+from tools.boolean_procedure_cycle_treatment_runner import (
+    TREATMENT_ARM_CONDITION,
+)
+from tools.prepare_cognition_cycle_cohort import (
+    audit_boolean_procedure_cycle_roster,
+    boolean_procedure_task_digest,
+)
+from tools.score_boolean_procedure_cycle_independent import (
+    PROGRAM_RESPONSE_SCHEMA,
+    _reference_answer,
+    score_boolean_procedure_cycle_qualification,
+    verify_boolean_procedure_score_attestation,
+)
+from tools.score_boolean_procedure_cycle_packets import (
+    verify_treatment_generation_close_attestation,
+)
+
+
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_PACKET_SCHEMA = "sentientos.boolean_procedure_cycle_oracle_packet:v1"
+_CLOSE_SCHEMA = "sentientos.boolean_procedure_cycle_treatment_generation_close:v1"
+
+
+class CycleTreatmentArchiveError(ValueError):
+    """A signed treatment close cannot safely supply qualified procedures."""
+
+
+def _canonical(value: Any) -> bytes:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def _digest(value: Any) -> str:
+    return "sha256:" + hashlib.sha256(_canonical(value)).hexdigest()
+
+
+def _valid_digest(value: Any) -> bool:
+    return isinstance(value, str) and _DIGEST.fullmatch(value) is not None
+
+
+def build_cycle_treatment_procedure_archive(*, cohort: Mapping[str, Any],
+        generation_index: int, treatment_id: str,
+        close_packet: Mapping[str, Any],
+        runner_packets: Mapping[str, Mapping[str, Any]],
+        protocol_digest: str, scorer_software_digest: str,
+        signing_key_id: str, oracle_public_key: bytes) -> dict[str, Any]:
+    """Rebuild target-validated text procedures from one signed close.
+
+    Only the selected treatment arm is projected. A candidate is included
+    only when its task-bound qualification score is independently signed and
+    exactly replays from the supplied runner packet. The signed close binds
+    the qualification barrier and held-out scoring, but held-out values are
+    never used as procedure validation examples.
+    """
+    if (not isinstance(cohort, Mapping)
+            or type(generation_index) is not int
+            or not 0 <= generation_index < 3
+            or treatment_id not in TREATMENT_ARM_CONDITION
+            or not _valid_digest(protocol_digest)
+            or not _valid_digest(scorer_software_digest)
+            or not isinstance(signing_key_id, str) or not signing_key_id
+            or not isinstance(oracle_public_key, bytes)
+            or len(oracle_public_key) != 32
+            or not isinstance(runner_packets, Mapping)):
+        raise CycleTreatmentArchiveError("cycle_treatment_archive_input_invalid")
+    try:
+        audit_boolean_procedure_cycle_roster(cohort=cohort)
+    except (TypeError, ValueError) as exc:
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_roster_invalid") from exc
+
+    packet_fields = {"schema_version", "action", "cohort_digest",
+        "generation_index", "protocol_digest", "scorer_software_digest",
+        "signing_key_id", "close_receipt", "close_attestation",
+        "final_score_packets", "answer_values_revealed", "authority",
+        "packet_digest", "oracle_public_key_hex"}
+    if not isinstance(close_packet, Mapping):
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_close_packet_invalid")
+    packet_semantic = {key: value for key, value in close_packet.items()
+        if key not in {"packet_digest", "oracle_public_key_hex"}}
+    if (set(close_packet) != packet_fields
+            or close_packet.get("schema_version") != _PACKET_SCHEMA
+            or close_packet.get("action") != "treatment_generation_close"
+            or close_packet.get("cohort_digest") != _digest(cohort)
+            or close_packet.get("generation_index") != generation_index
+            or close_packet.get("protocol_digest") != protocol_digest
+            or close_packet.get("scorer_software_digest")
+                != scorer_software_digest
+            or close_packet.get("signing_key_id") != signing_key_id
+            or close_packet.get("answer_values_revealed") is not False
+            or close_packet.get("authority") is not False
+            or close_packet.get("oracle_public_key_hex")
+                != oracle_public_key.hex()
+            or close_packet.get("packet_digest") != _digest(packet_semantic)):
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_close_packet_invalid")
+
+    close_receipt = close_packet.get("close_receipt")
+    if (not isinstance(close_receipt, Mapping)
+            or close_receipt.get("schema_version") != _CLOSE_SCHEMA
+            or close_receipt.get("cohort_id") != cohort.get("cohort_id")
+            or close_receipt.get("generation_index") != generation_index
+            or not verify_treatment_generation_close_attestation(
+                attestation=close_packet.get("close_attestation"),
+                close_receipt=close_receipt,
+                cohort_digest=_digest(cohort), protocol_digest=protocol_digest,
+                scorer_software_digest=scorer_software_digest,
+                signing_key_id=signing_key_id, public_key=oracle_public_key)):
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_close_attestation_invalid")
+
+    try:
+        arm_condition = TREATMENT_ARM_CONDITION[treatment_id]
+        tasks = cohort["generations"][generation_index][
+            "tasks_by_condition"][arm_condition]
+    except (IndexError, KeyError, TypeError) as exc:
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_roster_invalid") from exc
+    tasks_by_digest = {boolean_procedure_task_digest(task=task): task
+        for task in tasks}
+    if (len(tasks_by_digest) != len(tasks)
+            or set(runner_packets) != set(tasks_by_digest)
+            or close_receipt.get("treatment_task_digests")
+                != sorted(tasks_by_digest)
+            or close_receipt.get("treatment_ids") != [
+                "primitive", "retained_procedure", "stitch_abstraction"]):
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_roster_mismatch")
+    final_packets = close_packet.get("final_score_packets")
+    final_by_task = (final_packets.get(treatment_id)
+        if isinstance(final_packets, Mapping) else None)
+    if not isinstance(final_by_task, Mapping) or set(final_by_task) != set(
+            tasks_by_digest):
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_score_roster_invalid")
+
+    qualified = []
+    source_artifacts = {
+        protocol_digest, _digest(cohort), close_receipt["close_digest"],
+        close_packet["packet_digest"], close_receipt["source_archive_digest"],
+    }
+    for task_digest, task in tasks_by_digest.items():
+        runner = runner_packets[task_digest]
+        final = final_by_task[task_digest]
+        if (not isinstance(runner, Mapping)
+                or not isinstance(final, Mapping)
+                or set(final) != {"treatment_binding",
+                    "treatment_binding_attestation",
+                    "qualification_feedback_packet", "qualification_score",
+                    "qualification_attestation", "heldout_score",
+                    "heldout_attestation"}):
+            raise CycleTreatmentArchiveError(
+                "cycle_treatment_archive_candidate_packet_invalid")
+        try:
+            binding = verify_cycle_treatment_binding(
+                binding=final["treatment_binding"])
+        except (TypeError, ValueError) as exc:
+            raise CycleTreatmentArchiveError(
+                "cycle_treatment_archive_binding_invalid") from exc
+        if (binding.get("treatment_id") != treatment_id
+                or binding.get("task_digest") != task_digest
+                or binding.get("protocol_digest") != protocol_digest
+                or binding.get("source_archive_digest")
+                    != close_receipt.get("source_archive_digest")
+                or not verify_cycle_treatment_attestation(
+                    binding=binding,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id,
+                    public_key=oracle_public_key,
+                    attestation=final["treatment_binding_attestation"])):
+            raise CycleTreatmentArchiveError(
+                "cycle_treatment_archive_binding_invalid")
+        response = runner.get("program_response")
+        if (not isinstance(runner, Mapping)
+                or set(runner) != {"schema_version", "action", "treatment_id",
+                "task_digest", "state_digest", "status", "search_status",
+                "program_response", "proposal_digest",
+                "candidate_program_digest", "candidate_evaluations",
+                "candidate_example_evaluations", "authority"}
+                or runner.get("schema_version")
+                    != "sentientos.boolean_procedure_cycle_treatment_output:v1"
+                or runner.get("action") != "propose"
+                or runner.get("treatment_id") != treatment_id
+                or runner.get("task_digest") != task_digest
+                or runner.get("status") != "qualification_pending"
+                or runner.get("search_status") not in {"candidate_found",
+                    "search_exhausted", "search_budget_exceeded"}
+                or not _valid_digest(runner.get("state_digest"))
+                or not _valid_digest(runner.get("proposal_digest"))
+                or type(runner.get("candidate_evaluations")) is not int
+                or runner["candidate_evaluations"] < 0
+                or runner["candidate_evaluations"]
+                    > binding["max_candidate_evaluations"]
+                or type(runner.get("candidate_example_evaluations")) is not int
+                or runner["candidate_example_evaluations"] < 0
+                or runner.get("authority") is not False
+                or not isinstance(response, Mapping)
+                or set(response) != {"schema_version", "task_digest",
+                    "status", "candidate_program"}
+                or response.get("schema_version") != PROGRAM_RESPONSE_SCHEMA
+                or response.get("task_digest") != task_digest
+                or response.get("status") not in {"candidate", "abstained"}
+                or ((response.get("status") == "candidate")
+                    != isinstance(response.get("candidate_program"), list))
+                or (response.get("status") == "abstained"
+                    and response.get("candidate_program") is not None)
+                or (runner["search_status"] == "candidate_found")
+                    != (response.get("status") == "candidate")
+                or runner.get("candidate_program_digest") != (
+                    _digest(response["candidate_program"])
+                    if isinstance(response.get("candidate_program"), list)
+                    else None)):
+            raise CycleTreatmentArchiveError(
+                "cycle_treatment_archive_runner_packet_invalid")
+        feedback = final["qualification_feedback_packet"]
+        feedback_semantic = ({key: value for key, value in feedback.items()
+            if key != "packet_digest"} if isinstance(feedback, Mapping) else {})
+        if (not isinstance(feedback, Mapping)
+                or feedback.get("schema_version") != _PACKET_SCHEMA
+                or feedback.get("action") != "treatment_qualification_feedback"
+                or feedback.get("cohort_digest") != _digest(cohort)
+                or feedback.get("generation_index") != generation_index
+                or feedback.get("arm_condition") != arm_condition
+                or feedback.get("treatment_id") != treatment_id
+                or feedback.get("task_digest") != task_digest
+                or feedback.get("treatment_binding_digest")
+                    != binding["binding_digest"]
+                or feedback.get("runner_state_digest")
+                    != runner.get("state_digest")
+                or feedback.get("proposal_digest") != runner.get("proposal_digest")
+                or feedback.get("packet_digest") != _digest(feedback_semantic)
+                or feedback.get("answer_values_revealed") is not False
+                or feedback.get("heldout_answers_accessed") is not False
+                or feedback.get("authority") is not False):
+            raise CycleTreatmentArchiveError(
+                "cycle_treatment_archive_qualification_feedback_invalid")
+
+        try:
+            qualification = score_boolean_procedure_cycle_qualification(
+                task=task, response=response)
+        except (TypeError, ValueError) as exc:
+            raise CycleTreatmentArchiveError(
+                "cycle_treatment_archive_qualification_replay_failed") from exc
+        score = final["qualification_score"]
+        if (not isinstance(score, Mapping)
+                or dict(score) != dict(qualification)
+                or feedback.get("score") != dict(qualification)
+                or not verify_boolean_procedure_score_attestation(
+                    protocol_digest=protocol_digest,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id, public_key=oracle_public_key,
+                    score=score, attestation=final["qualification_attestation"])
+                or feedback.get("attestation") != final[
+                    "qualification_attestation"]):
+            raise CycleTreatmentArchiveError(
+                "cycle_treatment_archive_qualification_score_invalid")
+        if qualification["candidate_qualified"] is not True:
+            if final["heldout_score"] is not None or final[
+                    "heldout_attestation"] is not None:
+                raise CycleTreatmentArchiveError(
+                    "cycle_treatment_archive_unqualified_heldout_invalid")
+            continue
+        heldout = final["heldout_score"]
+        if (not isinstance(heldout, Mapping)
+                or heldout.get("candidate_qualified") is not True
+                or heldout.get("task_digest") != task_digest
+                or heldout.get("response_digest")
+                    != qualification.get("response_digest")
+                or not verify_boolean_procedure_score_attestation(
+                    protocol_digest=protocol_digest,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id, public_key=oracle_public_key,
+                    score=heldout, attestation=final["heldout_attestation"])):
+            raise CycleTreatmentArchiveError(
+                "cycle_treatment_archive_heldout_score_invalid")
+
+        probe_rows = task.get("probe_rows")
+        if not isinstance(probe_rows, list):
+            raise CycleTreatmentArchiveError(
+                "cycle_treatment_archive_examples_invalid")
+        by_role = {role: [probe for probe in probe_rows
+            if isinstance(probe, Mapping) and probe.get("role") == role]
+            for role in ("acquisition", "qualification")}
+        context = task.get("recurrence_context_id")
+        if (not isinstance(context, str) or len(by_role["acquisition"]) < 2
+                or len(by_role["qualification"]) < 2
+                or not isinstance(response.get("candidate_program"), list)):
+            raise CycleTreatmentArchiveError(
+                "cycle_treatment_archive_examples_invalid")
+        acquisition = [{"input": probe["input"],
+            "expected_output": _reference_answer(task, probe["input"]),
+            "recurrence_context_id": context}
+            for probe in by_role["acquisition"]]
+        validation = [{"input": probe["input"],
+            "expected_output": _reference_answer(task, probe["input"]),
+            "recurrence_context_id": context}
+            for probe in by_role["qualification"]]
+        score_digest = qualification["score_digest"]
+        source_artifacts.add(score_digest)
+        skill = build_experimental_procedure(
+            skill_id=(f"treatment-{treatment_id}-g{generation_index}-"
+                f"{task_digest[-16:]}"),
+            task_family_id=task["task_family_id"], input_type="text",
+            output_type="boolean", program=response["candidate_program"],
+            source_bindings=[{"source_id":
+                f"treatment-score-{treatment_id}-g{generation_index}-"
+                    f"{task_digest[-16:]}", "source_digest": score_digest}],
+            recurrence_context_id=context)
+        validation_receipt = validate_experimental_procedure(
+            skill=skill, acquisition_examples=acquisition,
+            validation_examples=validation)
+        qualified.append(build_target_validated_procedure_from_skill(
+            skill=skill, validation_receipt=validation_receipt,
+            skill_id=f"qualified-{skill['skill_id']}"))
+
+    if not qualified:
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_no_qualified_candidates")
+    return build_experimental_procedure_archive(
+        archive_id=(f"cycle-treatment-{cohort['cohort_id']}-g{generation_index}-"
+            f"{treatment_id}"), procedures=qualified,
+        source_protocol_digest=protocol_digest,
+        source_artifact_digests=sorted(source_artifacts))
+
+
+def extend_cycle_procedure_archive(*, prior_archive: Mapping[str, Any],
+        generation_archive: Mapping[str, Any],
+        source_protocol_digest: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Append independently target-validated procedures with explicit lineage.
+
+    Both input archives are verified first. The previous qualified procedures
+    are retained as complete records, the generation archive's procedures are
+    appended, and both archive digests plus all existing evidence digests are
+    carried into the new archive. This is an experimental archive revision;
+    it does not write resident memory or grant authority.
+    """
+    if not _valid_digest(source_protocol_digest):
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_extension_protocol_invalid")
+    try:
+        prior = verify_experimental_procedure_archive(prior_archive)
+        generation = verify_experimental_procedure_archive(generation_archive)
+    except (TypeError, ValueError) as exc:
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_extension_input_invalid") from exc
+    prior_ids = {skill["skill_id"] for skill in prior["procedures"]}
+    prior_digests = {skill["skill_digest"] for skill in prior["procedures"]}
+    added_ids = {skill["skill_id"] for skill in generation["procedures"]}
+    added_digests = {skill["skill_digest"] for skill in generation[
+        "procedures"]}
+    if prior_ids & added_ids or prior_digests & added_digests:
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_extension_duplicate_procedure")
+    source_artifacts = sorted(set([
+        *prior["source_artifact_digests"], prior["archive_digest"],
+        *generation["source_artifact_digests"], generation["archive_digest"],
+    ]))
+    try:
+        extended = build_experimental_procedure_archive(
+            archive_id=prior["archive_id"],
+            procedures=[*prior["procedures"], *generation["procedures"]],
+            source_protocol_digest=source_protocol_digest,
+            source_artifact_digests=source_artifacts,
+            version=prior["version"] + 1)
+    except ValueError as exc:
+        raise CycleTreatmentArchiveError(
+            "cycle_treatment_archive_extension_invalid") from exc
+    receipt_semantic = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_archive_extension:v1",
+        "previous_archive_digest": prior["archive_digest"],
+        "generation_archive_digest": generation["archive_digest"],
+        "extended_archive_digest": extended["archive_digest"],
+        "previous_version": prior["version"],
+        "extended_version": extended["version"],
+        "retained_skill_digests": sorted(prior_digests),
+        "added_skill_digests": sorted(added_digests),
+        "source_protocol_digest": source_protocol_digest,
+        "authority": False,
+        "persistent_write_performed": False,
+    }
+    return extended, {**receipt_semantic,
+        "extension_digest": _digest(receipt_semantic)}

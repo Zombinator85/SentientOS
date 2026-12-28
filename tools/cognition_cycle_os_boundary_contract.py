@@ -22,6 +22,15 @@ TREATMENT_ARMS = {
     "stitch_abstraction": "treat-stitch",
 }
 
+# Main-cycle library arms receive one answer-free inventory each. The
+# per-arm subdirectory is owned by the custodian and grouped to that arm's
+# existing sc-in identity; library arms do not gain cross-arm file access.
+LIBRARY_ARMS = {
+    "library-no-history": "lib-none",
+    "library-static-history": "lib-static",
+    "library-cumulative-history": "lib-cum",
+}
+
 
 def valid_custodian_response_group_membership(groups: set[str]) -> bool:
     """Allow custodian reads from the source archive response channel only."""

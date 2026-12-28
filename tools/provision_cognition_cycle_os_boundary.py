@@ -17,11 +17,11 @@ from pathlib import Path
 try:
     from .cognition_cycle_paths import BASE_ROOT, cycle_root, cycle_run_id
     from .cognition_cycle_os_boundary_contract import (
-        BASELINE_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS)
+        BASELINE_ARMS, LIBRARY_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS)
 except ImportError:  # direct `python tools/provision_...py` invocation
     from cognition_cycle_paths import BASE_ROOT, cycle_root, cycle_run_id
     from cognition_cycle_os_boundary_contract import (
-        BASELINE_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS)
+        BASELINE_ARMS, LIBRARY_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS)
 
 
 ROOT = cycle_root()
@@ -31,6 +31,7 @@ RESPONSES = ROOT / "responses"
 LEARNERS = ROOT / "learners"
 SCORES = ROOT / "scores"
 SOURCE_ARCHIVE = ROOT / "source-archive"
+ARM_LIBRARY_INVENTORIES = SOURCE_ARCHIVE / "arm-inventories"
 CUSTODIAN = "sentient-custodian"
 ORACLE = "sentient-oracle"
 SEALED_GROUP = "sentient-cycle-sealed"
@@ -225,6 +226,31 @@ def provision() -> None:
             pwd.getpwnam(runner).pw_gid)
         os.chmod(learner_dir, 0o700)
 
+    if not ARM_LIBRARY_INVENTORIES.exists():
+        ARM_LIBRARY_INVENTORIES.mkdir(mode=0o2750)
+    if ARM_LIBRARY_INVENTORIES.is_symlink() or not ARM_LIBRARY_INVENTORIES.is_dir():
+        raise RuntimeError("arm_library_inventory_root_invalid")
+    os.chown(ARM_LIBRARY_INVENTORIES, custodian.pw_uid,
+        grp.getgrnam(LIBRARY_GROUP).gr_gid)
+    os.chmod(ARM_LIBRARY_INVENTORIES, 0o2750)
+    for _, slug in LIBRARY_ARMS.items():
+        arm_directory = ARM_LIBRARY_INVENTORIES / slug
+        if not arm_directory.exists():
+            arm_directory.mkdir(mode=0o2750)
+        if arm_directory.is_symlink() or not arm_directory.is_dir():
+            raise RuntimeError(f"arm_library_inventory_directory_invalid:{slug}")
+        os.chown(arm_directory, custodian.pw_uid,
+            grp.getgrnam("sc-in-" + slug).gr_gid)
+        os.chmod(arm_directory, 0o2750)
+    expected_arm_directories = set(LIBRARY_ARMS.values())
+    if set(os.listdir(ARM_LIBRARY_INVENTORIES)) != expected_arm_directories:
+        raise RuntimeError("arm_library_inventory_root_contains_unmanaged_entries")
+    for slug in expected_arm_directories:
+        entries = set(os.listdir(ARM_LIBRARY_INVENTORIES / slug))
+        if entries - {"cycle-library-candidates.json"}:
+            raise RuntimeError(
+                f"arm_library_inventory_contains_unmanaged_entries:{slug}")
+
     os.chown(INBOX, 0, 0)
     os.chmod(INBOX, 0o711)
     os.chown(RESPONSES, 0, 0)
@@ -239,9 +265,24 @@ def provision() -> None:
             or archive_stat.st_gid != grp.getgrnam(LIBRARY_GROUP).gr_gid
             or stat.S_IMODE(archive_stat.st_mode) != 0o2750):
         raise RuntimeError("source_archive_owner_or_mode_invalid")
+    arm_inventory_root_stat = os.stat(ARM_LIBRARY_INVENTORIES)
+    if (arm_inventory_root_stat.st_uid != custodian.pw_uid
+            or arm_inventory_root_stat.st_gid
+                != grp.getgrnam(LIBRARY_GROUP).gr_gid
+            or stat.S_IMODE(arm_inventory_root_stat.st_mode) != 0o2750):
+        raise RuntimeError("arm_library_inventory_root_owner_or_mode_invalid")
+    for _, slug in LIBRARY_ARMS.items():
+        arm_directory = ARM_LIBRARY_INVENTORIES / slug
+        arm_stat = os.stat(arm_directory)
+        if (arm_stat.st_uid != custodian.pw_uid
+                or arm_stat.st_gid != grp.getgrnam("sc-in-" + slug).gr_gid
+                or stat.S_IMODE(arm_stat.st_mode) != 0o2750):
+            raise RuntimeError(
+                f"arm_library_inventory_owner_or_mode_invalid:{slug}")
     print(f"PASS:{len(RUNNER_ARMS)}-runner-identities-provisioned")
     print("PASS:arm-inboxes-and-responses-isolated")
     print("PASS:procedure-library-read-access-limited-to-library-arms")
+    print("PASS:library-inventory-filesystem-scope-isolated-per-arm")
 
 
 if __name__ == "__main__":

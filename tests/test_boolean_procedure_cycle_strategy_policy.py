@@ -8,6 +8,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tools.run_boolean_procedure_cycle_acquisition import (
+    CycleAcquisitionRunnerError,
+    _validate_library_inventory_policy,
     _validate_proposal_policy,
 )
 from tools.boolean_procedure_cycle_strategy_policy import (
@@ -231,6 +233,38 @@ def test_library_policy_is_distinct_and_runner_must_not_fake_library_use():
         procedure_archive_digest=ARCHIVE_DIGEST)
     assert policy["library_available"] is True
     assert verify_cycle_strategy_policy(policy=policy) == policy
+
+
+def test_v2_library_policy_binds_exact_inventory_and_runner_checks_it():
+    inventory_digest = "sha256:" + "7" * 64
+    policy = build_cycle_strategy_policy(
+        arm_condition="library-no-history", task_digest=TASK_DIGEST,
+        task_profile_digest=PROFILE_DIGEST, generation_index=0,
+        history_source_ids=(), history_closure_digests=(),
+        strategy_revision_digests=REVISIONS, selection_record=None,
+        procedure_archive_digest=ARCHIVE_DIGEST,
+        library_inventory_digest=inventory_digest)
+
+    assert policy["schema_version"] == "sentientos.boolean_cycle_strategy_policy:v2"
+    assert verify_cycle_strategy_policy(policy=policy) == policy
+    _validate_library_inventory_policy(policy=policy,
+        inventory={"inventory_digest": inventory_digest})
+    with pytest.raises(CycleAcquisitionRunnerError,
+            match="cycle_runner_library_inventory_policy_mismatch"):
+        _validate_library_inventory_policy(policy=policy,
+            inventory={"inventory_digest": "sha256:" + "8" * 64})
+
+
+def test_inventory_pin_is_rejected_for_non_library_policy():
+    with pytest.raises(CycleStrategyPolicyError,
+            match="cycle_strategy_library_inventory_binding_invalid"):
+        build_cycle_strategy_policy(
+            arm_condition="no-library-no-history", task_digest=TASK_DIGEST,
+            task_profile_digest=PROFILE_DIGEST, generation_index=0,
+            history_source_ids=(), history_closure_digests=(),
+            strategy_revision_digests=REVISIONS, selection_record=None,
+            procedure_archive_digest=ARCHIVE_DIGEST,
+            library_inventory_digest="sha256:" + "7" * 64)
 
 def _selection_reverifier(*, selection_record, **selection_inputs):
     return {"selection_digest": selection_record["selection_digest"],

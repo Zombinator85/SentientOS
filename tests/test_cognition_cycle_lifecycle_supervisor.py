@@ -2125,6 +2125,11 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
             self.acquisitions = []
             self.close = None
             self.cost_index = 0
+            self.inventory_loads = []
+
+        def load_private_cycle_library_inventory(self, **kwargs):
+            self.inventory_loads.append(kwargs)
+            return {"inventory_digest": "sha256:" + "f" * 64}
 
         def attest_target_policy(self, **kwargs):
             self.policies.append(kwargs)
@@ -2191,6 +2196,9 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
     assert sum(len(call["policies"]) for call in runtime.policy_batches) == (
         history_conditions * 2)
     assert len(runtime.acquisitions) == expected_count
+    assert [item["arm_condition"] for item in runtime.inventory_loads] == [
+        "library-no-history", "library-static-history",
+        "library-cumulative-history"]
     assert all(call["generation_close_result_names"] == [
         f"cycle-score-generation-{index}-close.result.json"
         for index in range(generation_index)] for call in runtime.policies)

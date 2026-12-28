@@ -36,6 +36,7 @@ from tools.boolean_procedure_cycle_library import (
     load_cycle_library_candidate_inventory,
     verify_cycle_library_candidate_inventory,
 )
+from tools.cognition_cycle_os_boundary_contract import LIBRARY_ARMS
 from tools.search_boolean_procedure_cycle_candidates import (
     CycleSearchEventCapture,
     DEFAULT_STRATEGY_ORDER,
@@ -72,6 +73,8 @@ _REQUEST_SCHEMA = "sentientos.boolean_procedure_cycle_runner_request:v2"
 _OUTPUT_SCHEMA = "sentientos.boolean_procedure_cycle_runner_output:v4"
 _SOURCE_LIBRARY_INVENTORY_PATH = (
     _ROOT / "source-archive" / "cycle-library-candidates.json")
+_ARM_LIBRARY_INVENTARIES_PATH = (
+    _ROOT / "source-archive" / "arm-inventories")
 
 
 class CycleAcquisitionRunnerError(ValueError):
@@ -715,29 +718,76 @@ def _read_public_key(value: Any) -> bytes:
 
 
 def _load_cycle_library_inventory(*, expected_archive_digest: str,
-        input_type: str = "text", output_type: str = "boolean"
+        input_type: str = "text", output_type: str = "boolean",
+        arm_condition: str | None = None
         ) -> dict[str, Any]:
-    """Load only the fixed answer-free projection visible to library arms."""
+    """Load the arm-scoped answer-free library projection.
+
+    Omitting ``arm_condition`` preserves the legacy shared-path loader for
+    read-only compatibility checks. Runner requests always supply their exact
+    library arm, which selects a file readable only through that arm's
+    existing ``sc-in-*`` group.
+    """
     import grp
     import pwd
 
-    target = _SOURCE_LIBRARY_INVENTORY_PATH
+    if arm_condition is None:
+        target = _SOURCE_LIBRARY_INVENTORY_PATH
+        parent = target.parent
+        expected_group = "sentient-cycle-library"
+        arm_root = None
+    else:
+        arm_slug = LIBRARY_ARMS.get(arm_condition)
+        if arm_slug is None:
+            raise CycleAcquisitionRunnerError(
+                "cycle_runner_library_inventory_arm_invalid")
+        target = (_ARM_LIBRARY_INVENTARIES_PATH / arm_slug
+            / "cycle-library-candidates.json")
+        expected_group = "sc-in-" + arm_slug
+        arm_root = _ARM_LIBRARY_INVENTARIES_PATH
     parent = target.parent
     try:
         parent_info = parent.lstat()
         file_info = target.lstat()
         custodian_uid = pwd.getpwnam("sentient-custodian").pw_uid
-        library_gid = grp.getgrnam("sentient-cycle-library").gr_gid
-        if (stat.S_ISLNK(parent_info.st_mode)
+        expected_gid = grp.getgrnam(expected_group).gr_gid
+        source_directory = _ROOT / "source-archive"
+        source_info = source_directory.lstat()
+        arm_root_info = arm_root.lstat() if arm_root is not None else None
+        arm_root_invalid = (arm_root is not None and (
+            arm_root.parent != source_directory
+            or arm_root_info is None
+            or stat.S_ISLNK(arm_root_info.st_mode)
+            or not stat.S_ISDIR(arm_root_info.st_mode)
+            or arm_root_info.st_uid != custodian_uid
+            or arm_root_info.st_gid
+                != grp.getgrnam("sentient-cycle-library").gr_gid
+            or stat.S_IMODE(arm_root_info.st_mode) != 0o2750
+            or arm_root.resolve(strict=True) != arm_root.absolute()))
+        if (stat.S_ISLNK(source_info.st_mode)
+                or not stat.S_ISDIR(source_info.st_mode)
+                or source_info.st_uid != custodian_uid
+                or source_info.st_gid
+                    != grp.getgrnam("sentient-cycle-library").gr_gid
+                or stat.S_IMODE(source_info.st_mode) != 0o2750
+                or arm_root_invalid
+                or (arm_condition is not None
+                    and parent.parent != arm_root)
+                or (arm_condition is None and parent != source_directory)
+                or stat.S_ISLNK(parent_info.st_mode)
                 or not stat.S_ISDIR(parent_info.st_mode)
                 or parent_info.st_uid != custodian_uid
-                or parent_info.st_gid != library_gid
+                or parent_info.st_gid != expected_gid
                 or stat.S_IMODE(parent_info.st_mode) != 0o2750
                 or stat.S_ISLNK(file_info.st_mode)
                 or not stat.S_ISREG(file_info.st_mode)
                 or file_info.st_uid != custodian_uid
-                or file_info.st_gid != library_gid
+                or file_info.st_gid != expected_gid
                 or stat.S_IMODE(file_info.st_mode) != 0o440
+                or source_directory.resolve(strict=True)
+                    != source_directory.absolute()
+                or (arm_root is not None
+                    and arm_root.resolve(strict=True) != arm_root.absolute())
                 or parent.resolve(strict=True) != parent.absolute()
                 or target.resolve(strict=True) != target.absolute()):
             raise CycleAcquisitionRunnerError(
@@ -788,6 +838,17 @@ def _validate_proposal_policy(request: Mapping[str, Any], *,
         raise CycleAcquisitionRunnerError(
             "cycle_runner_strategy_policy_digest_mismatch")
     return checked
+
+
+def _validate_library_inventory_policy(*, policy: Mapping[str, Any],
+        inventory: Mapping[str, Any]) -> None:
+    """Enforce the signed inventory pin when a v2 policy carries one."""
+    if (policy.get("schema_version")
+            == "sentientos.boolean_cycle_strategy_policy:v2"
+            and policy.get("library_inventory_digest")
+                != inventory.get("inventory_digest")):
+        raise CycleAcquisitionRunnerError(
+            "cycle_runner_library_inventory_policy_mismatch")
 
 def _publish_response(*, response_dir: Path, response_name: str,
         payload: Mapping[str, Any], response_group: int) -> str:
@@ -886,9 +947,12 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
                 else "boolean")
             library_inventory = _load_cycle_library_inventory(
                 expected_archive_digest=policy["procedure_archive_digest"],
+                arm_condition=arm_condition,
                 input_type=source_output_type if source_input_type == "sequence_text"
                     else source_input_type,
                 output_type=source_output_type)
+            _validate_library_inventory_policy(policy=policy,
+                inventory=library_inventory)
             if not library_inventory["candidates"]:
                 raise CycleAcquisitionRunnerError(
                     "cycle_runner_library_candidate_inventory_empty")
