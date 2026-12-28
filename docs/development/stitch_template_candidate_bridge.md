@@ -124,11 +124,15 @@ inventory instead of rerunning Stitch. The inventory can preserve zero
 extracted templates as a null result. The optional `.[stitch]` dependency
 pins the runtime without adding it to the default SentientOS installation.
 
-The three-generation supervisor does not yet invoke this action, load the
-published inventory, or bind a selected template to target treatment requests.
-The source-only aggregate audit is still not a runner input. Lifecycle binding
-and consumption remain the next integration dependency; this publication path
-alone does not establish transfer or cumulative learning.
+The lifecycle runtime now has a private loader that derives the inventory
+filename from the expected source-archive digest, reads it under the sealed
+custodian ownership and mode contract, and verifies the inventory digest and
+source binding. The three-generation coordinator still does not invoke the
+publication action or this loader, and it does not bind a selected template to
+target treatment requests. The source-only aggregate audit is still not a
+runner input. Coordinator invocation and treatment consumption remain the next
+integration dependency; this publication and loading path alone does not
+establish transfer or cumulative learning.
 
 ## Read-only audit on the qualified source archive
 
