@@ -41,6 +41,21 @@ recomputed totals match the lifecycle checkpoint. The private cohort, answer
 material, keys, and raw receipts remain in private custody. The run used no
 model inference, CUDA, or GPU.
 
+## Finite-grammar task complexity
+
+The preserved source, strategy-seed, and target rosters were audited with the
+frozen text candidate minimum-depth verifier. The verifier and cohort
+preparation implementation both match their recorded freeze digests. It
+checks the declared finite text grammar using acquisition and qualification
+rows only; held-out rows are not evaluated. All 54 tasks were verified as
+minimum-depth candidates in that grammar. Each of the three rosters contains
+six tasks at each depth: 1, 2, and 3. The verifier checked between 14 and
+10,672 shorter candidates per task.
+
+This establishes genuine depth variation under the declared grammar rather
+than relying on nominal program length alone. It does not establish general
+task difficulty or complexity outside that finite grammar.
+
 ## Qualification, held-out accuracy, and candidate work
 
 Each cell reports qualified target tasks out of six, exact held-out probes,
