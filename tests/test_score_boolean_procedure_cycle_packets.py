@@ -64,6 +64,45 @@ def test_oracle_request_name_allowlist_includes_only_fixed_source_close():
     assert not _valid_oracle_request_name("../source-seed-close.json")
 
 
+@pytest.mark.parametrize(("treatment_id", "slug"), [
+    ("retained_static", "treat-static-v2"),
+    ("retained_cumulative", "treat-cumulative-v2"),
+])
+def test_oracle_reads_v2_treatment_response_from_its_bound_identity(
+        monkeypatch, treatment_id, slug):
+    observed = {}
+
+    def check_directory(*, path, owner, group, mode):
+        observed["directory"] = path
+        observed["owner"] = owner
+        observed["group"] = group
+        observed["mode"] = mode
+
+    def read_json(*, path, owner, group, mode):
+        observed["response"] = path
+        observed["read_owner"] = owner
+        observed["read_group"] = group
+        observed["read_mode"] = mode
+        return {"response_name": "task.response.json"}
+
+    monkeypatch.setattr(cycle_packets, "_check_directory", check_directory)
+    monkeypatch.setattr(cycle_packets, "_read_json", read_json)
+    response = cycle_packets._read_treatment_runner_response(
+        treatment_id=treatment_id, response_name="task.response.json")
+
+    assert response == {"response_name": "task.response.json"}
+    assert observed == {
+        "directory": cycle_packets.RESPONSES / slug,
+        "owner": "sc-runner-" + slug,
+        "group": "sc-out-" + slug,
+        "mode": 0o2770,
+        "response": cycle_packets.RESPONSES / slug / "task.response.json",
+        "read_owner": "sc-runner-" + slug,
+        "read_group": "sc-out-" + slug,
+        "read_mode": 0o640,
+    }
+
+
 def test_cycle_history_profile_scope_uses_only_prior_composition_depths():
     seed_cohort, _ = prepare_cycle_seed_cohort(
         seed_design_digest="sha256:" + "9" * 64)
@@ -177,6 +216,8 @@ def test_cycle_freeze_pins_full_implementation_surface():
     cohort_digest = _digest(cohort)
     file_digests = current_implementation_file_digests()
     assert "tools/cognition_cycle_runner_process.py" in file_digests
+    assert "tools/cognition_cycle_os_boundary_contract.py" \
+        in cycle_packets._SCORER_FILES
     request = {"protocol_digest": PROTOCOL_DIGEST,
         "seed_cohort_digest": _digest(seed_cohort),
         "scorer_software_digest": current_scorer_software_digest(),
