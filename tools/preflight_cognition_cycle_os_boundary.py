@@ -20,12 +20,12 @@ from tools.cognition_cycle_paths import cycle_root
 
 try:
     from .cognition_cycle_os_boundary_contract import (
-        BASELINE_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS,
+        BASELINE_ARMS, LIBRARY_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS,
         valid_custodian_response_group_membership,
     )
 except ImportError:  # direct `python tools/preflight_...py` invocation
     from cognition_cycle_os_boundary_contract import (
-        BASELINE_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS,
+        BASELINE_ARMS, LIBRARY_ARMS, SOURCE_RESPONSE_GROUP, TREATMENT_ARMS,
         valid_custodian_response_group_membership,
     )
 
@@ -37,6 +37,7 @@ RESPONSES = ROOT / "responses"
 SCORES = ROOT / "scores"
 LEARNERS = ROOT / "learners"
 SOURCE_ARCHIVE = ROOT / "source-archive"
+ARM_LIBRARY_INVENTORIES = SOURCE_ARCHIVE / "arm-inventories"
 CUSTODIAN = "sentient-custodian"
 ORACLE = "sentient-oracle"
 SEALED_GROUP = "sentient-cycle-sealed"
@@ -153,6 +154,12 @@ def _check_layout(arms: dict[str, str]) -> None:
         ))
     expected_directories.append((SOURCE_ARCHIVE, CUSTODIAN,
         LIBRARY_GROUP, 0o2750))
+    if any(slug in LIBRARY_ARMS.values() for slug in arms.values()):
+        expected_directories.append((ARM_LIBRARY_INVENTORIES, CUSTODIAN,
+            LIBRARY_GROUP, 0o2750))
+        for slug in LIBRARY_ARMS.values():
+            expected_directories.append((ARM_LIBRARY_INVENTORIES / slug,
+                CUSTODIAN, f"sc-in-{slug}", 0o2750))
     for path, owner, group, mode in expected_directories:
         observed = os.stat(path)
         if (observed.st_uid != pwd.getpwnam(owner).pw_uid
@@ -174,6 +181,9 @@ def preflight(arms: dict[str, str] = ARMS) -> None:
     learner_files = {slug: LEARNERS / slug / f".preflight-state-{nonce}"
         for slug in arms.values()}
     inventory_file = SOURCE_ARCHIVE / f".preflight-library-{nonce}"
+    arm_inventory_files = {slug: ARM_LIBRARY_INVENTORIES / slug
+        / f".preflight-library-{nonce}"
+        for slug in LIBRARY_ARMS.values() if slug in arms.values()}
     oracle_process: subprocess.Popen[bytes] | None = None
     listener = socket.socket()
     try:
@@ -194,6 +204,12 @@ def preflight(arms: dict[str, str] = ARMS) -> None:
         os.chown(inventory_file, pwd.getpwnam(CUSTODIAN).pw_uid,
             grp.getgrnam(LIBRARY_GROUP).gr_gid)
         os.chmod(inventory_file, 0o440)
+        for slug, path in arm_inventory_files.items():
+            path.write_text(f"answer-free-library-inventory:{slug}",
+                encoding="ascii")
+            os.chown(path, pwd.getpwnam(CUSTODIAN).pw_uid,
+                grp.getgrnam(f"sc-in-{slug}").gr_gid)
+            os.chmod(path, 0o440)
 
         _assert_readable(ORACLE, private_file, nonce,
             "oracle-can-read-sealed")
@@ -205,6 +221,16 @@ def preflight(arms: dict[str, str] = ARMS) -> None:
                 _assert_readable(runner, inventory_file,
                     "answer-free-library-inventory",
                     f"library-runner-can-read-answer-free-inventory:{slug}")
+                own_inventory = arm_inventory_files.get(slug)
+                if own_inventory is not None:
+                    _assert_readable(runner, own_inventory,
+                        f"answer-free-library-inventory:{slug}",
+                        f"library-runner-can-read-own-inventory:{slug}")
+                    for other_slug, other_inventory in arm_inventory_files.items():
+                        if other_slug != slug:
+                            _assert_permission_denied(runner,
+                                f"open({str(other_inventory)!r}, encoding='ascii').read()",
+                                f"library-runner-cannot-read-other-inventory:{slug}:{other_slug}")
             else:
                 _assert_permission_denied(runner,
                     f"open({str(inventory_file)!r}, encoding='ascii').read()",
@@ -319,7 +345,8 @@ def preflight(arms: dict[str, str] = ARMS) -> None:
             oracle_process.wait(timeout=5)
         for path in (private_file, score_file, inventory_file,
                 *input_files.values(),
-                *response_files.values(), *learner_files.values()):
+                *response_files.values(), *learner_files.values(),
+                *arm_inventory_files.values()):
             try:
                 path.unlink()
             except FileNotFoundError:

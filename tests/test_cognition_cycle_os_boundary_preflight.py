@@ -1,5 +1,6 @@
 from tools.cognition_cycle_os_boundary_contract import (
     BASELINE_ARMS,
+    LIBRARY_ARMS,
     SOURCE_RESPONSE_GROUP,
     TREATMENT_ARMS,
     valid_custodian_response_group_membership,
@@ -38,3 +39,13 @@ def test_stitch_treatments_use_distinct_runner_identities_and_library_scope():
     assert (TREATMENT_ARMS["retained_procedure"].startswith("lib-")
         and not TREATMENT_ARMS["primitive"].startswith("lib-")
         and not TREATMENT_ARMS["stitch_abstraction"].startswith("lib-"))
+
+
+def test_main_library_arms_have_distinct_inventory_directories():
+    assert LIBRARY_ARMS == {
+        "library-no-history": "lib-none",
+        "library-static-history": "lib-static",
+        "library-cumulative-history": "lib-cum",
+    }
+    assert len(set(LIBRARY_ARMS.values())) == 3
+    assert all(slug.startswith("lib-") for slug in LIBRARY_ARMS.values())

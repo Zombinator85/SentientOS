@@ -867,20 +867,43 @@ class CycleLifecycleRuntime:
 
     def load_private_cycle_library_inventory(self, *,
             expected_archive_digest: str,
-            output_type: str = "boolean") -> dict[str, Any]:
-        """Load the sealed answer-free candidate projection for treatment."""
+            output_type: str = "boolean",
+            arm_condition: str | None = None) -> dict[str, Any]:
+        """Load a sealed answer-free library projection for one arm.
+
+        The default preserves the legacy shared inventory used by the
+        existing treatment protocol. New matched library conditions can
+        request their arm-scoped file, protected by that arm's existing
+        ``sc-in-*`` group.
+        """
         from tools.boolean_procedure_cycle_library import (
             CycleLibraryCandidateError,
             verify_cycle_library_candidate_inventory,
         )
+        from tools.cognition_cycle_os_boundary_contract import LIBRARY_ARMS
 
-        directory = ROOT / "source-archive"
-        self._directory(directory, owner=self._uid[CUSTODIAN],
+        source_directory = ROOT / "source-archive"
+        self._directory(source_directory, owner=self._uid[CUSTODIAN],
             group=self._gid[LIBRARY_GROUP], mode=0o2750)
+        if arm_condition is None:
+            directory = source_directory
+            group_name = LIBRARY_GROUP
+        else:
+            arm_slug = LIBRARY_ARMS.get(arm_condition)
+            if arm_slug is None:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_library_inventory_arm_invalid")
+            inventory_root = source_directory / "arm-inventories"
+            self._directory(inventory_root, owner=self._uid[CUSTODIAN],
+                group=self._gid[LIBRARY_GROUP], mode=0o2750)
+            directory = inventory_root / arm_slug
+            group_name = "sc-in-" + arm_slug
+            self._directory(directory, owner=self._uid[CUSTODIAN],
+                group=self._gid[group_name], mode=0o2750)
         try:
             inventory = self._read_json(
                 path=directory / "cycle-library-candidates.json",
-                owner=self._uid[CUSTODIAN], group=self._gid[LIBRARY_GROUP],
+                owner=self._uid[CUSTODIAN], group=self._gid[group_name],
                 mode=0o440, max_bytes=16 * 1024 * 1024)
             return verify_cycle_library_candidate_inventory(
                 inventory=inventory,
