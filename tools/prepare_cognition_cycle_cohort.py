@@ -714,7 +714,8 @@ def audit_sequence_cycle_minimum_depth(*, cohort: Mapping[str, Any],
     return {**semantic, "audit_digest": _digest(semantic)}
 
 
-def _task(*, generation: int, task_index: int) -> dict[str, Any]:
+def _task(*, generation: int, task_index: int,
+        program_depth: int | None = None) -> dict[str, Any]:
     nonce = secrets.token_hex(32)
     task_suffix = f"g{generation}-t{task_index}-{nonce[:8]}"
     probes: list[dict[str, Any]] = []
@@ -723,7 +724,8 @@ def _task(*, generation: int, task_index: int) -> dict[str, Any]:
         probes.append({"probe_id": f"{label}-{task_suffix}",
             "role": role, "input": value})
 
-    if generation == 0:
+    program_depth = generation + 1 if program_depth is None else program_depth
+    if program_depth == 1:
         marker = "mark" + _token()
         program = [{"op": "text_contains_literal", "value": marker}]
         acquisition = (f"start {marker} end", f"clear {_token()}",
@@ -731,7 +733,7 @@ def _task(*, generation: int, task_index: int) -> dict[str, Any]:
         qualification = (f"qual {marker} {_token()}", f"qual {_token()}")
         heldout = (f"held {_token()} {marker}", f"held {_token()}",
             f"{marker} held {_token()}")
-    elif generation == 1:
+    elif program_depth == 2:
         preceding = "pre" + _token()
         target = "target" + _token()
         replacement = "decoy" + _token()
@@ -761,7 +763,7 @@ def _task(*, generation: int, task_index: int) -> dict[str, Any]:
         acquisition = tuple(values[:3])
         qualification = tuple(values[3:5])
         heldout = tuple(values[5:])
-    elif generation == 2:
+    elif program_depth == 3:
         preceding_a = "prea" + _token()
         target_a = "targeta" + _token()
         replacement_a = "decoya" + _token()
@@ -836,7 +838,8 @@ def _task(*, generation: int, task_index: int) -> dict[str, Any]:
 
 
 def prepare_cognition_cycle_cohort(*, cycle_design_digest: str,
-        target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION
+        target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
+        target_depths_by_generation: tuple[int, int, int] | list[int] | None = None
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build a fresh matched 7-arm, 3-generation private roster in memory."""
     if (not isinstance(cycle_design_digest, str)
@@ -848,9 +851,20 @@ def prepare_cognition_cycle_cohort(*, cycle_design_digest: str,
                 <= MAX_TARGET_TASKS_PER_GENERATION):
         raise BooleanProcedureScoreError(
             "boolean_cycle_target_task_count_invalid")
+    if target_depths_by_generation is None:
+        target_depths = [1, 2, 3]
+    elif (not isinstance(target_depths_by_generation, (tuple, list))
+            or len(target_depths_by_generation) != 3
+            or any(type(depth) is not int or depth not in {1, 2, 3}
+                for depth in target_depths_by_generation)):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_target_depth_schedule_invalid")
+    else:
+        target_depths = list(target_depths_by_generation)
     generations = []
     for index in range(3):
-        tasks = [_task(generation=index, task_index=task_index)
+        tasks = [_task(generation=index, task_index=task_index,
+            program_depth=target_depths[index])
             for task_index in range(target_tasks_per_generation)]
         generations.append({"generation_index": index,
             "generation_id": f"generation-{index}",
@@ -861,6 +875,7 @@ def prepare_cognition_cycle_cohort(*, cycle_design_digest: str,
         "cohort_id": "cycle-" + secrets.token_hex(16),
         "cycle_design_digest": cycle_design_digest,
         "target_tasks_per_generation": target_tasks_per_generation,
+        "target_depths_by_generation": target_depths,
         "conditions": list(CYCLE_CONDITIONS),
         "generations": generations,
     }

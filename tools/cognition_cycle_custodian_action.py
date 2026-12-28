@@ -129,6 +129,15 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
             and set(request) == fields[action]
                 | {"external_source_evidence_digest"}):
         valid_fields = True
+    if (action == "prepare_confirmatory"
+            and set(request) == fields[action]
+                | {"target_depths_by_generation"}):
+        valid_fields = True
+    if (action == "prepare_confirmatory"
+            and set(request) == fields[action]
+                | {"external_source_evidence_digest",
+                    "target_depths_by_generation"}):
+        valid_fields = True
     if (action == "publish_library_inventory"
             and set(request) == fields[action] | {"output_type"}):
         valid_fields = True
@@ -181,6 +190,14 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
                         SEQUENCE_BALANCED_TASKS_PER_GENERATION})):
             raise CognitionCycleCustodianActionError(
                 "cycle_custodian_target_family_invalid")
+        schedule = request.get("target_depths_by_generation")
+        if (schedule is not None
+                and (target_family != "text-procedure-v1"
+                    or not isinstance(schedule, list) or len(schedule) != 3
+                    or any(type(depth) is not int or depth not in {1, 2, 3}
+                        for depth in schedule))):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_target_depth_schedule_invalid")
     if action == "prepare_binary_history_baseline" and "bundle_name" in request:
         from tools.prepare_binary_policy_history_baseline import (
             FREEZE_NAME, VERSIONED_FREEZE_NAME,
@@ -617,6 +634,8 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
             target_tasks_per_generation=(
                 request["target_tasks_per_generation"]),
             target_family=request["target_family"],
+            target_depths_by_generation=request.get(
+                "target_depths_by_generation"),
             external_source_evidence_digest=request.get(
                 "external_source_evidence_digest"))
     if action == "prepare_binary_history_baseline":
