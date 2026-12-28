@@ -1720,8 +1720,11 @@ def _select_cumulative_history(*, seed_receipt: Mapping[str, Any],
     for generation_index, close_result in enumerate(generation_close_results):
         source_tasks = cohort["generations"][generation_index][
             "tasks_by_condition"][arm_condition]
-        source_profiles = {cycle_task_profile_digest(task=task)
+        source_profile_depths = {
+            cycle_task_profile_digest(task=task):
+                cycle_scorer._recursive_program_cost(task["program"])
             for task in source_tasks}
+        source_profiles = set(source_profile_depths)
         selection_records_by_profile: dict[str, Mapping[str, Any]] = {}
         for profile_digest in source_profiles:
             replay = _select_cumulative_history(
@@ -1735,7 +1738,8 @@ def _select_cumulative_history(*, seed_receipt: Mapping[str, Any],
                 strategy_revision_digests=strategy_revision_digests,
                 protocol_digest=protocol_digest,
                 scorer_software_digest=scorer_software_digest,
-                signing_key_id=signing_key_id, public_key=public_key)
+                signing_key_id=signing_key_id, public_key=public_key,
+                target_program_depth=source_profile_depths[profile_digest])
             selection_records_by_profile[profile_digest] = replay
         generation_records, verifier = _build_generation_history_records(
             close_result=close_result, cohort=cohort,
