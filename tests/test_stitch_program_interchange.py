@@ -444,9 +444,13 @@ def test_repeated_stitch_calls_extract_independent_callsite_slots():
     body = body.replace(_scalar("before-marker"), "#0", 1)
     body = body.replace(_scalar("replacement-marker"), "#1", 1)
     rewritten = []
-    for packet, skill in zip(packets, archive["procedures"], strict=True):
+    for packet_index, (packet, skill) in enumerate(zip(
+            packets, archive["procedures"], strict=True)):
         expression = encode_stitch_program(program=skill["program"])
-        for operation in skill["program"][0]["program"]:
+        operations = skill["program"][0]["program"]
+        if packet_index == len(packets) - 1:
+            operations = operations[:1]
+        for operation in operations:
             call = ("(fn_0 " + _scalar(operation["preceding_token"]) + " "
                 + _scalar(operation["replacement"]) + ")")
             expression = expression.replace(_term(operation, depth=0,
@@ -469,8 +473,16 @@ def test_repeated_stitch_calls_extract_independent_callsite_slots():
     inventory = build_stitch_program_template_inventory(result=result,
         source_packets=packets)
 
-    assert inventory["template_count"] == 1
-    template = inventory["templates"][0]
+    assert inventory["template_count"] == 2
+    assert {template["abstraction_call_count"]
+        for template in inventory["templates"]} == {1, 2}
+    assert all(template["template_slot_count"] ==
+        template["abstraction_arity"] * template["abstraction_call_count"]
+        and len(template["slot_value_types"])
+            == template["template_slot_count"]
+        for template in inventory["templates"])
+    template = next(template for template in inventory["templates"]
+        if template["abstraction_call_count"] == 2)
     assert template["abstraction_arity"] == 2
     assert template["abstraction_call_count"] == 2
     assert template["template_slot_count"] == 4
@@ -488,7 +500,7 @@ def test_repeated_stitch_calls_extract_independent_callsite_slots():
     assert template["program_template"][1] == {
         "op": "sequence_contains_literal", "value": "hit"}
     assert template["slot_value_types"] == [["text"]] * 4
-    assert template["source_use_count"] == 2
+    assert template["source_use_count"] == 1
     assert template["source_qualification_inherited"] is False
     candidate = propose_stitch_program_template_candidate(
         template=template, acquisition_release=_sequence_target_release())
