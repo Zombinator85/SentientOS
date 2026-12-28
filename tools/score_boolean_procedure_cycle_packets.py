@@ -1654,6 +1654,8 @@ def _select_seed_history(*, receipt: Mapping[str, Any],
         outcome_evidence_verifier=outcome_verifier,
         history_task_profile_digests=history_profile_scope,
         history_procedure_archive_digests=[procedure_archive_digest],
+        allow_same_profile_history=(history_profile_scope is not None
+            and task_profile_digest in history_profile_scope),
         minimum_observations_per_strategy=2)
     counts = selection.get("strategy_observation_counts")
     if (selection.get("fallback_reason") is not None
@@ -1813,6 +1815,8 @@ def _select_cumulative_history(*, seed_receipt: Mapping[str, Any],
         outcome_evidence_verifier=verify_outcome,
         history_task_profile_digests=history_profile_scope,
         history_procedure_archive_digests=[procedure_archive_digest],
+        allow_same_profile_history=(history_profile_scope is not None
+            and task_profile_digest in history_profile_scope),
         minimum_observations_per_strategy=2)
     counts = selection.get("strategy_observation_counts")
     if (selection.get("fallback_reason") is not None

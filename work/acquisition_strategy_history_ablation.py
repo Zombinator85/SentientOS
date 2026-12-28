@@ -266,6 +266,7 @@ def select_experiment_acquisition_strategy(*,
         outcome_evidence_verifier: Any,
         history_task_profile_digests: Sequence[str] | None = None,
         history_procedure_archive_digests: Sequence[str] | None = None,
+        allow_same_profile_history: bool = False,
         minimum_observations_per_strategy: int = 2,
         event_observer: Any = None) -> dict[str, Any]:
     """Choose by prior qualification rate then measured work, with safe fallback.
@@ -273,7 +274,9 @@ def select_experiment_acquisition_strategy(*,
     The history inventory verifier must attest that the supplied record roster
     is complete. History is restricted to the explicitly declared profile set
     (the current profile by default), archive set (the current archive by
-    default), and exact strategy revisions.
+    default), and exact strategy revisions. Explicitly including the current
+    profile in a cross-profile scope is rejected unless the caller opts in
+    after independently authorizing that source history prefix.
     Failed and timed-out outcomes remain in the qualification-rate denominator.
     An optional event_observer receives answer-free notifications for each
     verified history outcome and each constructed strategy estimate. The
@@ -316,10 +319,12 @@ def select_experiment_acquisition_strategy(*,
             or not callable(history_inventory_verifier)
             or not callable(outcome_evidence_verifier)
             or (event_observer is not None and not callable(event_observer))
+            or type(allow_same_profile_history) is not bool
             or type(minimum_observations_per_strategy) is not int
             or minimum_observations_per_strategy < 2):
         raise ValueError("acquisition_strategy_history_selection_input_invalid")
-    if (history_task_profile_digests is not None
+    if (not allow_same_profile_history
+            and history_task_profile_digests is not None
             and task_profile_digest in profile_scope):
         raise ValueError(
             "acquisition_strategy_history_profile_scope_includes_target")

@@ -460,6 +460,20 @@ def test_explicit_profile_scope_rejects_evaluation_profile(matching_records):
         select_experiment_acquisition_strategy(**inputs)
 
 
+def test_explicit_profile_scope_can_allow_verified_same_profile_history(
+        matching_records):
+    target_profile = _digest({"profile": "small-text"})
+    inputs = _selection_inputs(matching_records, _proof,
+        history_task_profile_digests=[target_profile])
+
+    selection = select_experiment_acquisition_strategy(**inputs,
+        allow_same_profile_history=True)
+
+    assert selection["history_task_profile_digests"] == [target_profile]
+    assert selection["matching_history_record_count"] == len(matching_records)
+    assert selection["fallback_reason"] is None
+
+
 def test_other_archive_or_profile_history_cannot_influence_choice():
     records = [_outcome(strategy, f"other-{strategy}-{index}",
         qualified=True, work=1,
