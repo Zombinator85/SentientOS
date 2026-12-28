@@ -1879,6 +1879,10 @@ class CycleLifecycleRuntime:
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_treatment_acquisition_binding_invalid")
         costs: list[Any] = []
+        last_proposal: Mapping[str, Any] | None = None
+        last_response_name: str | None = None
+        last_score_packet: Mapping[str, Any] | None = None
+        last_feedback: Mapping[str, Any] | None = None
         for attempt in range(max_attempts):
             propose_name = f"{request_prefix}-p{attempt}.json"
             proposal_request = {"schema_version":
@@ -1961,6 +1965,10 @@ class CycleLifecycleRuntime:
                     "runner_packet": dict(proposal),
                     "qualification_packet": dict(score_packet),
                     "feedback_packet": dict(feedback)}, costs
+            last_proposal = proposal
+            last_response_name = response_name
+            last_score_packet = score_packet
+            last_feedback = feedback
             if proposal["search_status"] in {
                     "search_exhausted", "search_budget_exceeded"}:
                 return {"status": proposal["search_status"],
@@ -1969,8 +1977,16 @@ class CycleLifecycleRuntime:
                     "runner_packet": dict(proposal),
                     "qualification_packet": dict(score_packet),
                     "feedback_packet": dict(feedback)}, costs
+        if (last_proposal is None or last_response_name is None
+                or last_score_packet is None or last_feedback is None):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_attempt_limit_without_result")
         return {"status": "attempt_limit_reached", "task_digest": task_digest,
-            "treatment_id": treatment_id}, costs
+            "treatment_id": treatment_id,
+            "runner_response_name": last_response_name,
+            "runner_packet": dict(last_proposal),
+            "qualification_packet": dict(last_score_packet),
+            "feedback_packet": dict(last_feedback)}, costs
 
     def attest_target_policy(self, *, request_name: str,
             policy: Mapping[str, Any], cohort_digest: str,
@@ -3324,7 +3340,8 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
             task_costs.extend(acquisition_costs)
             response_name = acquired.get("runner_response_name")
             if (acquired.get("status") not in {"qualified",
-                    "search_exhausted", "search_budget_exceeded"}
+                    "search_exhausted", "search_budget_exceeded",
+                    "attempt_limit_reached"}
                     or not isinstance(response_name, str)
                     or re.fullmatch(r"[A-Za-z0-9_.-]{1,180}\.response\.json",
                         response_name) is None
