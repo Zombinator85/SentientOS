@@ -154,8 +154,28 @@ evidence that the system has become a better learner. No-history, static, and
 cumulative conditions all reached the same qualification and held-out
 outcomes. Cumulative outcome history demonstrably changed generation-1
 choices, but those choices sharply increased candidate work relative to
-static history without improving accuracy. The next analysis should explain
-which evidence drove those choices and why they caused the extra search work.
+static history without improving accuracy.
+
+A read-only replay of the frozen generation-1 selector, using the preserved
+seed and generation-0 close evidence, explains the choice. In both cumulative
+arms the replay found the same 12 eligible observations. All
+three strategies had 100% qualification and zero mean pair evaluations.
+`text_literal_predicate` had two observations and mean candidate-example work
+of 36; `single_conditional_rewrite` had eight observations and mean work of
+46.5; `double_conditional_rewrite` had two observations and mean work of 69.
+The selector's minimum-observation rule was met, so its cost ordering selected
+`text_literal_predicate` for every generation-1 target in both cumulative
+arms. The sparse estimate did not transfer to the fresh targets: the frozen
+results show 966 candidate evaluations without the library and 960 with it,
+versus 72 in each static-history arm, at the same held-out accuracy. This
+replay reads existing receipts only; it did not alter or rerun the cohort.
+
+The result identifies a concrete calibration problem for future work: a
+small number of successful low-cost observations can dominate selection even
+when their cost estimate does not predict fresh-target search work. The
+current evidence does not establish a remedy. A confirmatory test of any
+uncertainty-aware or transfer-aware selection change needs a new frozen cohort
+and must retain the existing matched controls.
 
 This result does not test typed-sequence transfer, Stitch abstractions, or
 cross-family competence. The typed-sequence pilot remains separately
