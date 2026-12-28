@@ -735,18 +735,20 @@ def _task(*, generation: int, task_index: int,
             f"{marker} held {_token()}")
     elif program_depth == 2:
         preceding = "pre" + _token()
-        target = "target" + _token()
-        replacement = "decoy" + _token()
+        # Keep the target in the actual learner grammar: it can delete the
+        # conditional token, but it cannot propose an arbitrary replacement.
+        target = "target" + _token() + "x"
+        spacer = "decoy" + _token()
         program = [{"op": "text_replace_after_token",
                 "preceding_token": preceding, "target_token": target,
-                "replacement": replacement},
+                "replacement": ""},
             {"op": "text_length_parity", "parity": 1}]
         flags = (True, False, True, False, True, False, True, False)
         values = []
         seen_values: set[str] = set()
         for matched in flags:
-            tokens = ([preceding, target, replacement, "tail"] if matched
-                else [preceding, replacement, target, "tail"])
+            tokens = ([preceding, target, spacer, "tail"] if matched
+                else [preceding, spacer, target, "tail"])
             while True:
                 separators = [" " * (1 + secrets.randbelow(3))
                     for _ in range(len(tokens) - 1)]
@@ -766,17 +768,17 @@ def _task(*, generation: int, task_index: int,
     elif program_depth == 3:
         preceding_a = "prea" + _token()
         target_a = "targeta" + _token()
-        replacement_a = "decoya" + _token()
+        spacer_a = "decoya" + _token()
         preceding_b = "preb" + _token()
         target_b = "targetb" + _token()
-        replacement_b = "decoyb" + _token()
+        spacer_b = "decoyb" + _token()
         program = [
             {"op": "text_replace_after_token",
                 "preceding_token": preceding_a, "target_token": target_a,
-                "replacement": replacement_a},
+                "replacement": ""},
             {"op": "text_replace_after_token",
                 "preceding_token": preceding_b, "target_token": target_b,
-                "replacement": replacement_b},
+                "replacement": ""},
             {"op": "text_length_parity", "parity": 1},
         ]
         flag_pairs = ((False, False), (False, True), (True, False),
@@ -785,10 +787,10 @@ def _task(*, generation: int, task_index: int,
         values = []
         seen_values: set[str] = set()
         for match_a, match_b in flag_pairs:
-            tokens_a = ([preceding_a, target_a, replacement_a] if match_a
-                else [preceding_a, replacement_a, target_a])
-            tokens_b = ([preceding_b, target_b, replacement_b] if match_b
-                else [preceding_b, replacement_b, target_b])
+            tokens_a = ([preceding_a, target_a, spacer_a] if match_a
+                else [preceding_a, spacer_a, target_a])
+            tokens_b = ([preceding_b, target_b, spacer_b] if match_b
+                else [preceding_b, spacer_b, target_b])
             tokens = [*tokens_a, *tokens_b, "tail"]
             while True:
                 separators = [" " * (1 + secrets.randbelow(3))

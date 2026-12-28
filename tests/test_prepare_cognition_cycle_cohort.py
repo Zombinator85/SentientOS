@@ -28,6 +28,7 @@ from tools.prepare_cognition_cycle_cohort import (
     prepare_cycle_seed_cohort,
     prepare_sequence_cycle_cohort,
     prepare_cognition_cycle_cohort,
+    _task,
     verify_cohort_matches_design,
 )
 from tools.prepare_cognition_cycle_frozen_cohorts import (
@@ -85,6 +86,27 @@ def test_prepared_roster_has_two_matched_tasks_at_each_increasing_depth():
     verified = verify_cohort_matches_design(cohort=cohort,
         cycle_design_digest=design_digest)
     assert verified["roster_digest"] == audit["roster_digest"]
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3])
+def test_generated_text_target_is_representable_by_actual_search_grammar(depth):
+    task = _task(generation=max(1, depth - 1), task_index=0,
+        program_depth=depth)
+    acquisition = [{"input": row["input"],
+        "expected_output": cycle_scorer._reference_answer(task, row["input"])}
+        for row in task["probe_rows"] if row["role"] == "acquisition"]
+    words = tuple(sorted({word for row in acquisition
+        for word in row["input"].split()}))
+    target_digest = runner_candidates._digest(task["program"])
+
+    target_candidate = next((program for _, program
+        in runner_candidates._candidate_programs(
+            words, runner_candidates.DEFAULT_STRATEGY_ORDER)
+        if runner_candidates._digest(program) == target_digest), None)
+
+    assert target_candidate is not None
+    assert runner_candidates._fits(target_candidate, acquisition,
+        candidate_digest=target_digest)
 
 
 def test_prepared_roster_binds_a_same_depth_schedule():
