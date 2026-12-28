@@ -25,8 +25,10 @@ from tools.cognition_cycle_lifecycle_supervisor import (
     CognitionCycleLifecycleError,
     LIFECYCLE_STAGES,
     EXTERNAL_SOURCE_LIFECYCLE_STAGES,
+    TREATMENT_LIFECYCLE_STAGES,
     advance_lifecycle_checkpoint,
     acquire_target_generation,
+    acquire_treatment_generation,
     build_lifecycle_protocol_plan,
     build_policy_attestation_request,
     build_policy_attestation_batch_request,
@@ -159,6 +161,32 @@ def test_protocol_plan_binds_same_depth_schedule():
             match="cycle_supervisor_target_depth_schedule_invalid"):
         build_lifecycle_protocol_plan(repository_root=root,
             target_depths_by_generation=[1, 2])
+
+
+def test_stitch_treatment_protocol_is_opt_in_and_has_bound_close_stages():
+    root = Path(__file__).resolve().parents[1]
+    ordinary = build_lifecycle_protocol_plan(repository_root=root,
+        target_tasks_per_generation=2,
+        target_depths_by_generation=[1, 2, 3])
+    treatment = build_lifecycle_protocol_plan(repository_root=root,
+        target_tasks_per_generation=2,
+        target_depths_by_generation=[1, 2, 3],
+        include_stitch_treatment_comparison=True)
+
+    assert "stitch_treatment_comparison" not in ordinary["manifest"]
+    assert tuple(ordinary["lifecycle_stage_plan"]) == LIFECYCLE_STAGES
+    assert tuple(treatment["lifecycle_stage_plan"]) == TREATMENT_LIFECYCLE_STAGES
+    assert treatment["manifest"]["stitch_treatment_comparison"][
+        "treatment_ids"] == ["primitive", "retained_procedure",
+            "stitch_abstraction"]
+    assert treatment["manifest"]["stitch_treatment_comparison"][
+        "maximum_candidate_evaluations_per_task"] == 100_000
+    assert treatment["protocol_digest"] != ordinary["protocol_digest"]
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_stitch_treatment_protocol_invalid"):
+        build_lifecycle_protocol_plan(repository_root=root,
+            target_family="sequence-procedure-typed-v1",
+            include_stitch_treatment_comparison=True)
 
 
 def test_protocol_plan_binds_typed_sequence_target_family():
@@ -981,14 +1009,17 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
                 target_tasks_per_generation=2,
                 target_family="text-procedure-v1",
                 target_depths_by_generation=None,
-                external_source_evidence_digest=None):
+                external_source_evidence_digest=None,
+                include_stitch_treatment_comparison=False):
             preflight_plan = build_lifecycle_protocol_plan(
                 repository_root=root,
                 target_tasks_per_generation=target_tasks_per_generation,
                 target_family=target_family,
                 target_depths_by_generation=target_depths_by_generation,
                 external_source_evidence_digest=(
-                    external_source_evidence_digest))
+                    external_source_evidence_digest),
+                include_stitch_treatment_comparison=(
+                    include_stitch_treatment_comparison))
             return {"status": "passed", "authority": False,
                 "protocol_digest": preflight_plan["protocol_digest"]}
 
@@ -1132,13 +1163,16 @@ def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
                 target_tasks_per_generation=2,
                 target_family="sequence-procedure-typed-v1",
                 target_depths_by_generation=None,
-                external_source_evidence_digest=None):
+                external_source_evidence_digest=None,
+                include_stitch_treatment_comparison=False):
             bound = build_lifecycle_protocol_plan(repository_root=root,
                 target_tasks_per_generation=target_tasks_per_generation,
                 target_family=target_family,
                 target_depths_by_generation=target_depths_by_generation,
                 external_source_evidence_digest=(
-                    external_source_evidence_digest))
+                    external_source_evidence_digest),
+                include_stitch_treatment_comparison=(
+                    include_stitch_treatment_comparison))
             return {"status": "passed", "authority": False,
                 "protocol_digest": bound["protocol_digest"]}
 
@@ -1421,9 +1455,114 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
         scorer_software_digest=scorer_digest, signing_key_id=key_id,
         oracle_public_key=public)
     assert result["status"] == result_status
+    assert result["runner_response_name"] == "treat-p0.response.json"
     assert [item[2]["action"] for item in requests] == [
         "propose", "qualification_feedback"]
     assert len(costs) == 3
+
+
+def test_treatment_generation_orchestrator_closes_all_matched_arms(
+        monkeypatch):
+    import tools.boolean_procedure_cycle_library as cycle_library
+    import tools.prepare_cognition_cycle_cohort as cohort_module
+    import tools.score_boolean_procedure_cycle_independent as cycle_scorer
+    import tools.stitch_program_candidate_search as stitch_search
+
+    protocol = "sha256:" + "a" * 64
+    archive = "sha256:" + "b" * 64
+    library_digest = "sha256:" + "c" * 64
+    template_digest = "sha256:" + "d" * 64
+    conditions = {"primitive": "no-library-no-history",
+        "retained_procedure": "library-no-history",
+        "stitch_abstraction": "ordinary-exposure"}
+    cohort = {"generations": [{"tasks_by_condition": {
+        condition: [{"fixture_task_digest": f"g{generation}-t{task_index}"}
+            for task_index in range(2)] for condition in CYCLE_CONDITIONS}}
+        for generation in range(3)]}
+    seed = {"fixture": "seed"}
+    library = {"procedure_archive_digest": archive,
+        "inventory_digest": library_digest, "input_type": "text",
+        "output_type": "boolean", "candidates": []}
+    template = {"source_archive_digest": archive,
+        "template_digest": template_digest, "source_input_type": "text",
+        "source_output_type": "boolean", "source_use_count": 4}
+    monkeypatch.setattr(cohort_module,
+        "audit_boolean_procedure_cycle_roster", lambda **kwargs: {})
+    monkeypatch.setattr(cohort_module,
+        "audit_cycle_seed_cohort", lambda **kwargs: {})
+    monkeypatch.setattr(cycle_library,
+        "verify_cycle_library_candidate_inventory",
+        lambda **kwargs: dict(kwargs["inventory"]))
+    monkeypatch.setattr(stitch_search, "verify_stitch_program_template",
+        lambda **kwargs: dict(kwargs["template"]))
+    monkeypatch.setattr(supervisor, "boolean_procedure_task_digest",
+        lambda *, task: "sha256:" + task["fixture_task_digest"].encode()
+            .hex().ljust(64, "0")[:64])
+    monkeypatch.setattr(cycle_scorer,
+        "release_boolean_procedure_acquisition_examples",
+        lambda *, task: {"task_digest": supervisor.boolean_procedure_task_digest(
+            task=task), "release_digest": "sha256:" + "e" * 64})
+
+    class FakeRuntime:
+        calls = []
+
+        @staticmethod
+        def process_cost_record(measurement):
+            return measurement
+
+        def attest_treatment_binding(self, **kwargs):
+            self.calls.append(("attest", kwargs["treatment_binding"]))
+            return {"attestation": {"binding_digest":
+                kwargs["treatment_binding"]["binding_digest"]}}, {
+                    "wall_clock_ns": 1, "cpu_time_ns": 1,
+                    "peak_memory_bytes": 1}
+
+        def acquire_treatment_task(self, **kwargs):
+            treatment_id = kwargs["treatment_binding"]["treatment_id"]
+            self.calls.append(("acquire", treatment_id, kwargs))
+            response_name = kwargs["request_prefix"] + "-p0.response.json"
+            packet = {"candidate_evaluations": 9,
+                "candidate_example_evaluations": 18}
+            return {"status": "qualified",
+                "runner_response_name": response_name,
+                "runner_packet": packet}, [{
+                    "wall_clock_ns": 2, "cpu_time_ns": 1,
+                    "peak_memory_bytes": 2}]
+
+        def close_treatment_generation(self, **kwargs):
+            self.calls.append(("close", kwargs["treatment_results"]))
+            assert set(kwargs["treatment_results"]) == set(conditions)
+            assert all(len(rows) == 2
+                for rows in kwargs["treatment_results"].values())
+            return {"close_receipt": {"generation_index": 1,
+                "source_archive_digest": archive,
+                "close_digest": "sha256:" + "f" * 64}}, {
+                    "wall_clock_ns": 3, "cpu_time_ns": 2,
+                    "peak_memory_bytes": 3}
+
+    runtime = FakeRuntime()
+    packet, results, costs, close_cost = acquire_treatment_generation(
+        runtime=runtime, cohort=cohort, seed_cohort=seed,
+        generation_index=1, procedure_archive_digest=archive,
+        library_inventory=library, stitch_template=template,
+        protocol_digest=protocol, scorer_software_digest="sha256:" + "1" * 64,
+        signing_key_id="cycle-oracle-test", oracle_public_key=b"k" * 32,
+        request_prefix="stitch-treatment")
+
+    assert packet["close_receipt"]["generation_index"] == 1
+    assert set(results) == set(conditions)
+    assert all(len(rows) == 2 for rows in results.values())
+    assert len(costs) == 13
+    assert close_cost == {"wall_clock_ns": 3, "cpu_time_ns": 2,
+        "peak_memory_bytes": 3}
+    acquired = [call for call in runtime.calls if call[0] == "acquire"]
+    assert len(acquired) == 6
+    by_treatment = {call[1]: call[2] for call in acquired}
+    assert by_treatment["primitive"]["library_inventory"] is None
+    assert by_treatment["primitive"]["stitch_template"] is None
+    assert by_treatment["retained_procedure"]["library_inventory"] == library
+    assert by_treatment["stitch_abstraction"]["stitch_template"] == template
+    assert all(call[2]["max_attempts"] == 100 for call in acquired)
 
 
 def test_runner_boundary_accepts_only_fixed_answer_free_request_shapes():

@@ -26,8 +26,13 @@ from tools.boolean_procedure_cycle_strategy_policy import (
     build_cycle_strategy_seed_policy,
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
+    build_cycle_treatment_binding,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
+)
+from tools.boolean_procedure_cycle_treatment_runner import (
+    TREATMENT_ARM_CONDITION,
+    current_treatment_search_implementation_digest,
 )
 from tools.prepare_cognition_cycle_cohort import (
     COHORT_FAMILIES,
@@ -84,6 +89,16 @@ EXTERNAL_SOURCE_LIFECYCLE_STAGES = (
     "generation_2_closed",
     "lifecycle_reduced",
 )
+TREATMENT_LIFECYCLE_STAGES = tuple(
+    stage for base_stage in LIFECYCLE_STAGES
+    for stage in ((base_stage, "stitch_treatment_" + base_stage)
+        if base_stage.startswith("generation_") and base_stage.endswith("_closed")
+        else (base_stage,)))
+TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT = 1_000
+TREATMENT_MAX_ATTEMPTS_PER_TASK = 100
+TREATMENT_MAX_CANDIDATE_EVALUATIONS_PER_TASK = (
+    TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT
+    * TREATMENT_MAX_ATTEMPTS_PER_TASK)
 ROOT = cycle_root()
 PRIVATE = ROOT / "private"
 PROCESS_COSTS = PRIVATE / "runtime-process-costs"
@@ -94,6 +109,7 @@ SCORES = ROOT / "scores"
 CUSTODIAN = "sentient-custodian"
 ORACLE = "sentient-oracle"
 SEALED_GROUP = "sentient-cycle-sealed"
+LIBRARY_GROUP = "sentient-cycle-library"
 
 
 def _library_inventory_output_type(target_family: str) -> str:
@@ -318,7 +334,8 @@ def _validate_checkpoint_value(*, checkpoint: Any) -> dict[str, Any]:
                 for stage in stage_plan)
             or len(set(stage_plan)) != len(stage_plan)
             or tuple(stage_plan) not in {tuple(LIFECYCLE_STAGES),
-                tuple(EXTERNAL_SOURCE_LIFECYCLE_STAGES)}
+                tuple(EXTERNAL_SOURCE_LIFECYCLE_STAGES),
+                tuple(TREATMENT_LIFECYCLE_STAGES)}
             or len(completed) > len(stage_plan)
             or completed != stage_plan[:len(completed)]
             or not isinstance(evidence, Mapping)
@@ -372,7 +389,8 @@ def new_lifecycle_checkpoint(*, protocol_digest: str,
                 for stage in plan)
             or len(set(plan)) != len(plan)
             or tuple(plan) not in {tuple(LIFECYCLE_STAGES),
-                tuple(EXTERNAL_SOURCE_LIFECYCLE_STAGES)}):
+                tuple(EXTERNAL_SOURCE_LIFECYCLE_STAGES),
+                tuple(TREATMENT_LIFECYCLE_STAGES)}):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_stage_plan_invalid")
     return _seal_checkpoint({
@@ -658,6 +676,7 @@ class CycleLifecycleRuntime:
             ORACLE: pwd.getpwnam(ORACLE).pw_uid,
         }
         self._gid = {SEALED_GROUP: grp.getgrnam(SEALED_GROUP).gr_gid}
+        self._gid[LIBRARY_GROUP] = grp.getgrnam(LIBRARY_GROUP).gr_gid
         self._arm_slugs = dict(_RUNNER_SLUGS)
         self._uid.update({condition: pwd.getpwnam(
             "sc-runner-" + slug).pw_uid
@@ -846,6 +865,31 @@ class CycleLifecycleRuntime:
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_stitch_template_inventory_invalid") from exc
 
+    def load_private_cycle_library_inventory(self, *,
+            expected_archive_digest: str,
+            output_type: str = "boolean") -> dict[str, Any]:
+        """Load the sealed answer-free candidate projection for treatment."""
+        from tools.boolean_procedure_cycle_library import (
+            CycleLibraryCandidateError,
+            verify_cycle_library_candidate_inventory,
+        )
+
+        directory = ROOT / "source-archive"
+        self._directory(directory, owner=self._uid[CUSTODIAN],
+            group=self._gid[LIBRARY_GROUP], mode=0o2750)
+        try:
+            inventory = self._read_json(
+                path=directory / "cycle-library-candidates.json",
+                owner=self._uid[CUSTODIAN], group=self._gid[LIBRARY_GROUP],
+                mode=0o440, max_bytes=16 * 1024 * 1024)
+            return verify_cycle_library_candidate_inventory(
+                inventory=inventory,
+                expected_archive_digest=expected_archive_digest,
+                input_type="text", output_type=output_type)
+        except (CycleLibraryCandidateError, TypeError, ValueError) as exc:
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_library_inventory_invalid") from exc
+
     def load_binary_history_bundle(self, *, bundle_name: str =
             "binary-history-baseline-bundle.json") -> dict[str, Any]:
         """Load the sealed binary baseline only inside the trusted supervisor."""
@@ -865,7 +909,8 @@ class CycleLifecycleRuntime:
             target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
             target_family: str = TEXT_COHORT_FAMILY,
             target_depths_by_generation: tuple[int, int, int] | list[int] | None = None,
-            external_source_evidence_digest: str | None = None
+            external_source_evidence_digest: str | None = None,
+            include_stitch_treatment_comparison: bool = False
             ) -> dict[str, Any]:
         """Run the disposable sentinel preflight before any cohort stage."""
         import contextlib
@@ -893,7 +938,9 @@ class CycleLifecycleRuntime:
                 target_family=target_family,
                 target_depths_by_generation=target_depths_by_generation,
                 external_source_evidence_digest=(
-                    external_source_evidence_digest))[
+                    external_source_evidence_digest),
+                include_stitch_treatment_comparison=(
+                    include_stitch_treatment_comparison))[
                     "protocol_digest"],
             "preflight_source_digest": preflight_source_digest,
             "sentinel_check_count": len(lines),
@@ -1910,6 +1957,7 @@ class CycleLifecycleRuntime:
             if expected_status == "qualified":
                 return {"status": "qualified", "task_digest": task_digest,
                     "treatment_id": treatment_id,
+                    "runner_response_name": response_name,
                     "runner_packet": dict(proposal),
                     "qualification_packet": dict(score_packet),
                     "feedback_packet": dict(feedback)}, costs
@@ -1917,6 +1965,7 @@ class CycleLifecycleRuntime:
                     "search_exhausted", "search_budget_exceeded"}:
                 return {"status": proposal["search_status"],
                     "task_digest": task_digest, "treatment_id": treatment_id,
+                    "runner_response_name": response_name,
                     "runner_packet": dict(proposal),
                     "qualification_packet": dict(score_packet),
                     "feedback_packet": dict(feedback)}, costs
@@ -2175,6 +2224,118 @@ class CycleLifecycleRuntime:
         if not valid_receipt:
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_close_receipt_invalid")
+        return packet, measurement
+
+    def close_treatment_generation(self, *, request_name: str,
+            cohort_digest: str, seed_cohort_digest: str,
+            protocol_digest: str, scorer_software_digest: str,
+            signing_key_id: str, oracle_public_key: bytes,
+            generation_index: int, source_archive_digest: str,
+            treatment_results: Mapping[str, Mapping[str, Mapping[str, Any]]]
+            ) -> tuple[Mapping[str, Any], Any]:
+        """Close one complete matched treatment generation behind its barrier."""
+        from tools.score_boolean_procedure_cycle_packets import (
+            verify_treatment_generation_close_attestation,
+        )
+
+        treatment_ids = set(TREATMENT_ARM_CONDITION)
+        if (not _valid_runtime_request_name(role="oracle",
+                request_name=request_name)
+                or not isinstance(cohort_digest, str)
+                or _DIGEST.fullmatch(cohort_digest) is None
+                or not isinstance(seed_cohort_digest, str)
+                or _DIGEST.fullmatch(seed_cohort_digest) is None
+                or not isinstance(protocol_digest, str)
+                or _DIGEST.fullmatch(protocol_digest) is None
+                or not isinstance(scorer_software_digest, str)
+                or _DIGEST.fullmatch(scorer_software_digest) is None
+                or not isinstance(signing_key_id, str)
+                or type(generation_index) is not int
+                or not 0 <= generation_index < 3
+                or not isinstance(source_archive_digest, str)
+                or _DIGEST.fullmatch(source_archive_digest) is None
+                or not isinstance(oracle_public_key, bytes)
+                or len(oracle_public_key) != 32
+                or not isinstance(treatment_results, Mapping)
+                or set(treatment_results) != treatment_ids):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_close_binding_invalid")
+        for treatment_id in treatment_ids:
+            rows = treatment_results[treatment_id]
+            if not isinstance(rows, Mapping) or not rows:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_close_binding_invalid")
+            for task_digest, row in rows.items():
+                try:
+                    binding = verify_cycle_treatment_binding(
+                        binding=row["treatment_binding"])
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_close_binding_invalid") from exc
+                if (not isinstance(task_digest, str)
+                        or _DIGEST.fullmatch(task_digest) is None
+                        or not isinstance(row, Mapping)
+                        or set(row) != {"response_name", "treatment_binding",
+                            "treatment_binding_attestation"}
+                        or not isinstance(row.get("response_name"), str)
+                        or re.fullmatch(r"[A-Za-z0-9_.-]{1,180}\.response\.json",
+                            row["response_name"]) is None
+                        or binding["treatment_id"] != treatment_id
+                        or binding["task_digest"] != task_digest
+                        or binding["protocol_digest"] != protocol_digest
+                        or binding["source_archive_digest"]
+                            != source_archive_digest):
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_close_binding_invalid")
+        request = {"schema_version":
+                "sentientos.boolean_procedure_cycle_oracle_request:v1",
+            "action": "treatment_generation_close",
+            "cohort_digest": cohort_digest,
+            "seed_cohort_digest": seed_cohort_digest,
+            "protocol_digest": protocol_digest,
+            "scorer_software_digest": scorer_software_digest,
+            "signing_key_id": signing_key_id,
+            "generation_index": generation_index,
+            "treatment_results": {key: dict(value)
+                for key, value in treatment_results.items()}}
+        packet, measurement = self.oracle_request(request_name=request_name,
+            payload=request)
+        semantic = {key: value for key, value in packet.items()
+            if key not in {"packet_digest", "oracle_public_key_hex"}}
+        close_receipt = packet.get("close_receipt")
+        if (set(packet) != {"schema_version", "action", "cohort_digest",
+                "generation_index", "protocol_digest", "scorer_software_digest",
+                "signing_key_id", "close_receipt", "close_attestation",
+                "final_score_packets", "answer_values_revealed", "authority",
+                "packet_digest", "oracle_public_key_hex"}
+                or packet.get("schema_version")
+                    != "sentientos.boolean_procedure_cycle_oracle_packet:v1"
+                or packet.get("action") != "treatment_generation_close"
+                or packet.get("cohort_digest") != cohort_digest
+                or packet.get("generation_index") != generation_index
+                or packet.get("protocol_digest") != protocol_digest
+                or packet.get("scorer_software_digest") != scorer_software_digest
+                or packet.get("signing_key_id") != signing_key_id
+                or packet.get("answer_values_revealed") is not False
+                or packet.get("authority") is not False
+                or packet.get("oracle_public_key_hex") != oracle_public_key.hex()
+                or packet.get("packet_digest") != _digest(semantic)
+                or not isinstance(close_receipt, Mapping)
+                or close_receipt.get("source_archive_digest")
+                    != source_archive_digest
+                or close_receipt.get("treatment_ids")
+                    != ["primitive", "retained_procedure", "stitch_abstraction"]
+                or not isinstance(packet.get("final_score_packets"), Mapping)
+                or not verify_treatment_generation_close_attestation(
+                    attestation=packet.get("close_attestation"),
+                    close_receipt=close_receipt,
+                    cohort_digest=cohort_digest,
+                    protocol_digest=protocol_digest,
+                    scorer_software_digest=scorer_software_digest,
+                    signing_key_id=signing_key_id,
+                    public_key=oracle_public_key)):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_close_receipt_invalid")
         return packet, measurement
 
     def treatment_runner_request(self, *, treatment_id: str,
@@ -3005,6 +3166,293 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
     return close_packet, task_results, costs
 
 
+def _select_stitch_treatment_template(*, inventory: Mapping[str, Any],
+        expected_archive_digest: str) -> dict[str, Any]:
+    """Select one source-only template under the frozen treatment rule."""
+    from tools.stitch_program_candidate_search import (
+        StitchCandidateSearchError,
+        verify_stitch_program_template,
+        verify_stitch_program_template_inventory,
+    )
+
+    try:
+        checked = verify_stitch_program_template_inventory(
+            inventory=inventory,
+            expected_archive_digest=expected_archive_digest)
+        templates = [verify_stitch_program_template(template=item)
+            for item in checked["templates"]]
+    except (StitchCandidateSearchError, TypeError, ValueError) as exc:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_stitch_treatment_inventory_invalid") from exc
+    eligible = [template for template in templates
+        if type(template.get("source_use_count")) is int
+            and template["source_use_count"] >= 2]
+    if not eligible:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_stitch_treatment_template_unavailable")
+    eligible.sort(key=lambda template: (-template["source_use_count"],
+        template["template_digest"]))
+    return eligible[0]
+
+
+def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
+        cohort: Mapping[str, Any], seed_cohort: Mapping[str, Any],
+        generation_index: int, procedure_archive_digest: str,
+        library_inventory: Mapping[str, Any], stitch_template: Mapping[str, Any],
+        protocol_digest: str, scorer_software_digest: str,
+        signing_key_id: str, oracle_public_key: bytes,
+        request_prefix: str) -> tuple[Mapping[str, Any],
+            dict[str, list[dict[str, Any]]], list[dict[str, Any]],
+            Mapping[str, Any] | None]:
+    """Acquire and independently close all three matched source treatments."""
+    from tools.boolean_procedure_cycle_treatment_runner import (
+        TREATMENT_ARM_CONDITION,
+    )
+    from tools.prepare_cognition_cycle_cohort import (
+        audit_boolean_procedure_cycle_roster,
+        audit_cycle_seed_cohort,
+    )
+    from tools.boolean_procedure_cycle_library import (
+        CycleLibraryCandidateError,
+        verify_cycle_library_candidate_inventory,
+    )
+    from tools.score_boolean_procedure_cycle_independent import (
+        release_boolean_procedure_acquisition_examples,
+    )
+    from tools.stitch_program_candidate_search import (
+        StitchCandidateSearchError,
+        verify_stitch_program_template,
+    )
+
+    if (type(generation_index) is not int or not 0 <= generation_index < 3
+            or not isinstance(request_prefix, str)
+            or re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", request_prefix) is None
+            or not isinstance(procedure_archive_digest, str)
+            or _DIGEST.fullmatch(procedure_archive_digest) is None
+            or not isinstance(oracle_public_key, bytes)
+            or len(oracle_public_key) != 32):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_treatment_generation_binding_invalid")
+    try:
+        audit_boolean_procedure_cycle_roster(cohort=cohort)
+        audit_cycle_seed_cohort(cohort=seed_cohort)
+        library = verify_cycle_library_candidate_inventory(
+            inventory=library_inventory,
+            expected_archive_digest=procedure_archive_digest,
+            input_type="text", output_type="boolean")
+        template = verify_stitch_program_template(template=stitch_template)
+    except (CycleLibraryCandidateError, StitchCandidateSearchError,
+            TypeError, ValueError) as exc:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_treatment_generation_material_invalid") from exc
+    if (template["source_archive_digest"] != procedure_archive_digest
+            or template["source_input_type"] != "text"
+            or template["source_output_type"] != "boolean"
+            or library["procedure_archive_digest"] != procedure_archive_digest):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_treatment_generation_material_invalid")
+
+    cohort_digest = _digest(cohort)
+    seed_cohort_digest = _digest(seed_cohort)
+    generation = cohort["generations"][generation_index]
+    treatment_results: dict[str, dict[str, dict[str, Any]]] = {}
+    task_results: dict[str, list[dict[str, Any]]] = {}
+    costs: list[dict[str, Any]] = []
+    search_digest = current_treatment_search_implementation_digest()
+
+    for treatment_id, arm_condition in TREATMENT_ARM_CONDITION.items():
+        tasks = generation["tasks_by_condition"][arm_condition]
+        treatment_results[treatment_id] = {}
+        task_results[treatment_id] = []
+        for task_index, task in enumerate(tasks):
+            task_digest = boolean_procedure_task_digest(task=task)
+            material_digest = (None if treatment_id == "primitive" else
+                library["inventory_digest"] if treatment_id == "retained_procedure"
+                else template["template_digest"])
+            try:
+                binding = build_cycle_treatment_binding(
+                    treatment_id=treatment_id, task_digest=task_digest,
+                    protocol_digest=protocol_digest,
+                    source_archive_digest=procedure_archive_digest,
+                    search_implementation_digest=search_digest,
+                    max_candidate_evaluations=(
+                        TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT),
+                    authorized_material_digest=material_digest)
+            except ValueError as exc:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_binding_invalid") from exc
+            binding_packet, measurement = runtime.attest_treatment_binding(
+                request_name=(f"cycle-score-treatment-binding-g{generation_index}-"
+                    f"{treatment_id}-t{task_index}.json"),
+                treatment_binding=binding, cohort_digest=cohort_digest,
+                seed_cohort_digest=seed_cohort_digest,
+                generation_index=generation_index,
+                arm_condition=arm_condition, protocol_digest=protocol_digest,
+                scorer_software_digest=scorer_software_digest,
+                signing_key_id=signing_key_id,
+                oracle_public_key=oracle_public_key)
+            treatment_attestation = binding_packet.get("attestation")
+            if not isinstance(treatment_attestation, Mapping):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_attestation_invalid")
+            task_costs: list[Mapping[str, Any]] = []
+            if measurement is not None:
+                cost = runtime.process_cost_record(measurement)
+                costs.append(cost)
+                task_costs.append(cost)
+            acquisition_release = release_boolean_procedure_acquisition_examples(
+                task=task)
+            task_prefix = (f"{request_prefix}-g{generation_index}-"
+                f"{treatment_id}-t{task_index}")
+            acquired, acquisition_costs = runtime.acquire_treatment_task(
+                request_prefix=task_prefix, cohort_digest=cohort_digest,
+                seed_cohort_digest=seed_cohort_digest,
+                generation_index=generation_index,
+                arm_condition=arm_condition, treatment_binding=binding,
+                treatment_binding_attestation=treatment_attestation,
+                acquisition_release=acquisition_release,
+                protocol_digest=protocol_digest,
+                scorer_software_digest=scorer_software_digest,
+                signing_key_id=signing_key_id,
+                oracle_public_key=oracle_public_key,
+                max_attempts=TREATMENT_MAX_ATTEMPTS_PER_TASK,
+                library_inventory=(library if treatment_id ==
+                    "retained_procedure" else None),
+                stitch_template=(template if treatment_id ==
+                    "stitch_abstraction" else None))
+            costs.extend(acquisition_costs)
+            task_costs.extend(acquisition_costs)
+            response_name = acquired.get("runner_response_name")
+            if (acquired.get("status") not in {"qualified",
+                    "search_exhausted", "search_budget_exceeded"}
+                    or not isinstance(response_name, str)
+                    or re.fullmatch(r"[A-Za-z0-9_.-]{1,180}\.response\.json",
+                        response_name) is None
+                    or not isinstance(acquired.get("runner_packet"), Mapping)):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_candidate_unresolved")
+            treatment_results[treatment_id][task_digest] = {
+                "response_name": response_name,
+                "treatment_binding": dict(binding),
+                "treatment_binding_attestation": dict(treatment_attestation)}
+            runner_packet = acquired["runner_packet"]
+            task_results[treatment_id].append({
+                "task_digest": task_digest,
+                "acquisition_status": acquired["status"],
+                "treatment_binding_digest": binding["binding_digest"],
+                "runner_response_name": response_name,
+                "candidate_evaluations": runner_packet.get(
+                    "candidate_evaluations", 0),
+                "candidate_example_evaluations": runner_packet.get(
+                    "candidate_example_evaluations", 0),
+                "process_cost": summarize_process_costs(task_costs)})
+
+    close_packet, measurement = runtime.close_treatment_generation(
+        request_name=(f"cycle-score-treatment-generation-{generation_index}-"
+            "close.json"), cohort_digest=cohort_digest,
+        seed_cohort_digest=seed_cohort_digest,
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_software_digest,
+        signing_key_id=signing_key_id, oracle_public_key=oracle_public_key,
+        generation_index=generation_index,
+        source_archive_digest=procedure_archive_digest,
+        treatment_results=treatment_results)
+    close_cost = None
+    if measurement is not None:
+        close_cost = runtime.process_cost_record(measurement)
+        costs.append(close_cost)
+    return close_packet, task_results, costs, close_cost
+
+
+def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
+        task_results: Mapping[str, Sequence[Mapping[str, Any]]],
+        shared_close_process_cost: Mapping[str, Any] | None
+        ) -> dict[str, Any]:
+    """Reduce treatment close evidence to answers-free comparison metrics."""
+    receipt = packet.get("close_receipt")
+    final = packet.get("final_score_packets")
+    if (not isinstance(receipt, Mapping) or not isinstance(final, Mapping)
+            or receipt.get("qualification_complete_before_heldout_scoring")
+                is not True):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_treatment_summary_invalid")
+    summary: dict[str, Any] = {}
+    for treatment_id in TREATMENT_ARM_CONDITION:
+        rows = task_results.get(treatment_id)
+        scores = final.get(treatment_id)
+        if not isinstance(rows, Sequence) or not isinstance(scores, Mapping):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_treatment_summary_invalid")
+        status_counts: dict[str, int] = {}
+        qualified = heldout_numerator = heldout_denominator = 0
+        candidate_evaluations = example_evaluations = 0
+        task_costs = []
+        for row in rows:
+            if not isinstance(row, Mapping):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_summary_invalid")
+            status = row.get("acquisition_status")
+            task_digest = row.get("task_digest")
+            if (not isinstance(status, str) or not isinstance(task_digest, str)
+                    or task_digest not in scores):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_summary_invalid")
+            status_counts[status] = status_counts.get(status, 0) + 1
+            for field in ("candidate_evaluations",
+                    "candidate_example_evaluations"):
+                if type(row.get(field)) is not int or row[field] < 0:
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_summary_invalid")
+            candidate_evaluations += row["candidate_evaluations"]
+            example_evaluations += row["candidate_example_evaluations"]
+            process_cost = row.get("process_cost")
+            if not isinstance(process_cost, Mapping):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_summary_invalid")
+            task_costs.append(process_cost)
+            final_task = scores[task_digest]
+            qualification = final_task.get("qualification_score")
+            heldout = final_task.get("heldout_score")
+            if (not isinstance(qualification, Mapping)
+                    or type(qualification.get("candidate_qualified")) is not bool
+                    or (heldout is not None and not isinstance(heldout, Mapping))):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_summary_invalid")
+            if qualification["candidate_qualified"]:
+                qualified += 1
+                if heldout is None:
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_summary_invalid")
+                top = heldout.get("heldout_accuracy_numerator")
+                bottom = heldout.get("heldout_accuracy_denominator")
+                if (type(top) is not int or type(bottom) is not int
+                        or bottom < 1 or not 0 <= top <= bottom):
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_summary_invalid")
+                heldout_numerator += top
+                heldout_denominator += bottom
+            elif heldout is not None:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_summary_invalid")
+        summary[treatment_id] = {
+            "task_count": len(rows), "qualified_task_count": qualified,
+            "acquisition_status_counts": status_counts,
+            "heldout_scored_task_count": qualified,
+            "heldout_accuracy_numerator": heldout_numerator,
+            "heldout_accuracy_denominator": heldout_denominator,
+            "candidate_evaluations": candidate_evaluations,
+            "candidate_example_evaluations": example_evaluations,
+            "process_cost": summarize_process_costs(task_costs)}
+    return {"generation_index": receipt.get("generation_index"),
+        "close_digest": receipt.get("close_digest"),
+        "source_archive_digest": receipt.get("source_archive_digest"),
+        "qualification_complete_before_heldout_scoring": True,
+        "treatment_summary": summary,
+        "shared_close_process_cost": (dict(shared_close_process_cost)
+            if shared_close_process_cost is not None else None),
+        "answer_values_revealed": False, "authority": False}
+
+
 def _custodian_summary(*, response: Mapping[str, Any], action: str
         ) -> Mapping[str, Any]:
     """Validate the fixed custodian envelope and return its safe summary."""
@@ -3195,6 +3643,7 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         target_depths_by_generation: tuple[int, int, int] | list[int] | None = None,
         external_source: bool = False,
         external_source_directory: str | Path | None = None,
+        include_stitch_treatment_comparison: bool = False,
         runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
     """Run or safely resume the fixed three-generation CPU lifecycle.
 
@@ -3207,6 +3656,11 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         runtime = CycleLifecycleRuntime(repository_root=repository_root)
     if isinstance(runtime, CycleLifecycleRuntime):
         runtime.ensure_run_namespace()
+    if (type(include_stitch_treatment_comparison) is not bool
+            or (include_stitch_treatment_comparison
+                and (target_family != TEXT_COHORT_FAMILY or external_source))):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_stitch_treatment_protocol_invalid")
     root = runtime.repository_root
     external_evidence: dict[str, Any] | None = None
     external_verify_cost: Mapping[str, Any] | None = None
@@ -3255,7 +3709,9 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         target_family=target_family,
         target_depths_by_generation=target_depths_by_generation,
         external_source_evidence_digest=(external_evidence["evidence_digest"]
-            if external_evidence is not None else None))
+            if external_evidence is not None else None),
+        include_stitch_treatment_comparison=(
+            include_stitch_treatment_comparison))
     checkpoint = load_lifecycle_checkpoint()
     if checkpoint is None:
         checkpoint = new_lifecycle_checkpoint(
@@ -3270,7 +3726,9 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         target_family=target_family,
         target_depths_by_generation=target_depths_by_generation,
         external_source_evidence_digest=(external_evidence["evidence_digest"]
-            if external_evidence is not None else None))
+            if external_evidence is not None else None),
+        include_stitch_treatment_comparison=(
+            include_stitch_treatment_comparison))
     if preflight.get("protocol_digest") != plan["protocol_digest"]:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_os_boundary_protocol_mismatch")
@@ -3396,6 +3854,52 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
                 and inventory_summary.get("output_type") != "text")):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_library_inventory_invalid")
+    stitch_inventory_summary: Mapping[str, Any] | None = None
+    stitch_template: Mapping[str, Any] | None = None
+    stitch_template_cost: Mapping[str, Any] | None = None
+    if include_stitch_treatment_comparison:
+        stitch_envelope, stitch_template_cost = runtime.custodian_action(
+            request_name="cycle-stitch-template-inventory.json",
+            payload={"action": "publish_stitch_templates"})
+        stitch_inventory_summary = _custodian_summary(
+            response=stitch_envelope, action="publish_stitch_templates")
+        if (stitch_inventory_summary.get("status") not in {
+                "stitch_template_inventory_published",
+                "stitch_template_inventory_reused"}
+                or stitch_inventory_summary.get("source_archive_digest")
+                    != archive_summary["archive_digest"]
+                or type(stitch_inventory_summary.get("template_count")) is not int
+                or stitch_inventory_summary["template_count"] < 1
+                or stitch_inventory_summary.get(
+                    "all_source_round_trips_verified") is not True
+                or stitch_inventory_summary.get("qualification_inherited") is not False
+                or stitch_inventory_summary.get("qualification_answers_accessed") is not False
+                or stitch_inventory_summary.get("heldout_answers_accessed") is not False):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_stitch_treatment_inventory_invalid")
+        stitch_inventory = runtime.load_private_stitch_template_inventory(
+            expected_archive_digest=archive_summary["archive_digest"])
+        stitch_template = _select_stitch_treatment_template(
+            inventory=stitch_inventory,
+            expected_archive_digest=archive_summary["archive_digest"])
+        library_inventory = runtime.load_private_cycle_library_inventory(
+            expected_archive_digest=archive_summary["archive_digest"],
+            output_type="boolean")
+        treatment_material_summary = {
+            "stitch_inventory_digest": stitch_inventory["inventory_digest"],
+            "selected_template_digest": stitch_template["template_digest"],
+            "selected_template_source_use_count":
+                stitch_template["source_use_count"],
+            "library_inventory_digest": library_inventory["inventory_digest"],
+            "treatment_search_implementation_digest":
+                current_treatment_search_implementation_digest(),
+            "candidate_evaluations_per_attempt":
+                TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT,
+            "maximum_attempts_per_task": TREATMENT_MAX_ATTEMPTS_PER_TASK,
+            "authority": False}
+    else:
+        library_inventory = None
+        treatment_material_summary = None
     checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
         stage=("external_source_archive_published"
             if external_evidence is not None else "source_archive_published"),
@@ -3407,8 +3911,11 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
             "historical_process_cost_complete": (False
                 if external_evidence is not None else True),
             "archive_summary": archive_summary,
-            "inventory_summary": inventory_summary},
-        process_measurements=[m for m in (archive_cost, inventory_cost)
+            "inventory_summary": inventory_summary,
+            "stitch_inventory_summary": stitch_inventory_summary,
+            "treatment_material_summary": treatment_material_summary},
+        process_measurements=[m for m in (archive_cost, inventory_cost,
+            stitch_template_cost)
             if m is not None])
 
     confirmatory_payload = {"action": "prepare_confirmatory",
@@ -3490,8 +3997,24 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
             seed_close["close_digest"], "task_results": seed_task_results},
         process_measurements=seed_costs)
 
+    treatment_shared_setup_cost = None
+    if include_stitch_treatment_comparison:
+        setup_measurements = [
+            key_cost,
+            *(source_costs if external_evidence is None else []),
+            *(seed_costs if external_evidence is None else []),
+            source_prepare_cost if external_evidence is None else None,
+            archive_cost, inventory_cost, stitch_template_cost,
+            confirmatory_cost,
+        ]
+        treatment_shared_setup_cost = summarize_process_costs([
+            runtime.process_cost_record(measurement)
+            for measurement in setup_measurements if measurement is not None
+        ])
+
     close_results: list[Mapping[str, Any]] = []
     generation_summaries: list[dict[str, Any]] = []
+    treatment_generation_summaries: list[dict[str, Any]] = []
     for generation_index in range(3):
         close_packet, task_results, generation_costs = acquire_target_generation(
             runtime=runtime, cohort=cohort, seed_cohort=seed_cohort,
@@ -3511,6 +4034,30 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
             stage=f"generation_{generation_index}_closed",
             evidence=public_summary, process_measurements=generation_costs)
+        if include_stitch_treatment_comparison:
+            if library_inventory is None or stitch_template is None:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_material_unavailable")
+            treatment_close, treatment_task_results, treatment_costs, close_cost = (
+                acquire_treatment_generation(runtime=runtime, cohort=cohort,
+                    seed_cohort=seed_cohort,
+                    generation_index=generation_index,
+                    procedure_archive_digest=archive_summary["archive_digest"],
+                    library_inventory=library_inventory,
+                    stitch_template=stitch_template,
+                    protocol_digest=protocol,
+                    scorer_software_digest=scorer,
+                    signing_key_id=signing_key_id,
+                    oracle_public_key=public_key,
+                    request_prefix="stitch-treatment"))
+            treatment_public_summary = _treatment_generation_public_summary(
+                packet=treatment_close, task_results=treatment_task_results,
+                shared_close_process_cost=close_cost)
+            treatment_generation_summaries.append(treatment_public_summary)
+            checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
+                stage=f"stitch_treatment_generation_{generation_index}_closed",
+                evidence=treatment_public_summary,
+                process_measurements=treatment_costs)
 
     observed_receipt_refs = getattr(
         runtime, "observed_process_cost_receipt_refs", None)
@@ -3542,6 +4089,17 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         "process_cost": checkpoint["process_cost"],
         "model_inference": False, "gpu": False,
         "answer_values_revealed": False, "authority": False}
+    if include_stitch_treatment_comparison:
+        reduced["stitch_treatment_comparison"] = {
+            "protocol": plan["manifest"]["stitch_treatment_comparison"],
+            "source_archive_digest": archive_summary["archive_digest"],
+            "template_digest": stitch_template["template_digest"]
+                if stitch_template is not None else None,
+            "generations": treatment_generation_summaries,
+            "shared_lifecycle_setup_process_cost":
+                treatment_shared_setup_cost,
+            "treatment_history_feed": False,
+            "authority": False}
     checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
         stage="lifecycle_reduced", evidence=reduced, process_measurements=[])
     return {**reduced, "checkpoint_digest": checkpoint["state_digest"],
@@ -3566,6 +4124,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="use a custodian-verified prior typed-sequence archive")
     parser.add_argument("--external-source-directory", type=Path,
         help="directory containing the four fixed prior-run evidence files")
+    parser.add_argument("--include-stitch-treatment-comparison",
+        action="store_true",
+        help="add the matched primitive, retained-procedure, and Stitch arms")
     args = parser.parse_args(argv)
     try:
         depth_schedule = (None if args.target_depths_by_generation is None
@@ -3577,7 +4138,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             target_family=args.target_family,
             target_depths_by_generation=depth_schedule,
             external_source=args.external_source,
-            external_source_directory=args.external_source_directory)
+            external_source_directory=args.external_source_directory,
+            include_stitch_treatment_comparison=(
+                args.include_stitch_treatment_comparison))
         print(json.dumps(result, sort_keys=True, separators=(",", ":")))
         return 0
     except (CognitionCycleLifecycleError, OSError, ValueError) as exc:
@@ -3601,7 +4164,8 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
         target_family: str = TEXT_COHORT_FAMILY,
         target_depths_by_generation: tuple[int, int, int] | list[int] | None = None,
-        external_source_evidence_digest: str | None = None
+        external_source_evidence_digest: str | None = None,
+        include_stitch_treatment_comparison: bool = False
         ) -> dict[str, Any]:
     """Return the staged design plus digests used by both freeze stages."""
     root = Path(repository_root).resolve(strict=True)
@@ -3636,6 +4200,12 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
                 or _DIGEST.fullmatch(external_source_evidence_digest) is None)):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_external_source_evidence_invalid")
+    if (type(include_stitch_treatment_comparison) is not bool
+            or (include_stitch_treatment_comparison
+                and (target_family != TEXT_COHORT_FAMILY
+                    or external_source_evidence_digest is not None))):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_stitch_treatment_protocol_invalid")
     design = {
         "schema_version": _MANIFEST_SCHEMA,
         "run_namespace_id": cycle_run_id(),
@@ -3652,7 +4222,9 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
         "source_mode": ("external_retained_archive"
             if external_source_evidence_digest is not None else "fresh_acquisition"),
         "external_source_evidence_digest": external_source_evidence_digest,
-        "lifecycle_stage_plan": list(EXTERNAL_SOURCE_LIFECYCLE_STAGES
+        "lifecycle_stage_plan": list(TREATMENT_LIFECYCLE_STAGES
+            if include_stitch_treatment_comparison else
+            EXTERNAL_SOURCE_LIFECYCLE_STAGES
             if external_source_evidence_digest is not None
             else LIFECYCLE_STAGES),
         "historical_source_process_cost_complete": (
@@ -3670,6 +4242,27 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
         "gpu": False,
         "authority": False,
     }
+    if include_stitch_treatment_comparison:
+        design["stitch_treatment_comparison"] = {
+            "schema_version":
+                "sentientos.stitch_treatment_comparison_protocol:v1",
+            "treatment_ids": ["primitive", "retained_procedure",
+                "stitch_abstraction"],
+            "source_archive_must_be_fresh_text_to_boolean": True,
+            "template_selection":
+                "highest_verified_source_use_count_then_template_digest",
+            "candidate_evaluations_per_attempt":
+                TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT,
+            "maximum_attempts_per_task": TREATMENT_MAX_ATTEMPTS_PER_TASK,
+            "maximum_candidate_evaluations_per_task":
+                TREATMENT_MAX_CANDIDATE_EVALUATIONS_PER_TASK,
+            "treatment_history_feed": False,
+            "heldout_scoring":
+                "treatment_generation_close_after_all_acquisitions_resolve",
+            "model_inference": False,
+            "gpu": False,
+            "authority": False,
+        }
     manifest_digest = _digest(design)
     protocol_digest = _digest({
         "schema_version": "sentientos.boolean_cycle_protocol_binding:v1",
