@@ -100,6 +100,21 @@ The candidate search adapter is not yet wired into the three-generation
 lifecycle's fixed strategy policy. A versioned protocol and runner integration
 are still required before a confirmatory cycle can use this arm.
 
+## Text-to-Boolean treatment runner compatibility
+
+The bounded treatment proposal path now accepts answer-free text-to-Boolean
+acquisition releases. Its retained-procedure arm verifies a text-to-Boolean
+inventory and tries those exact source-qualified programs before its primitive
+search. Its Stitch arm accepts a matching text-to-Boolean template. Each
+proposal remains unqualified; the independent target scorer retains authority.
+Focused fixture tests cover both paths and their type binding.
+
+This closes a runner-level type mismatch only. The treatment proposal path is
+still not called by the three-generation lifecycle coordinator, so the change
+does not constitute a cumulative comparison or establish transfer. A fresh,
+matched, independently scored cycle and full lifecycle cost accounting remain
+necessary.
+
 ## Read-only audit on the qualified source archive
 
 A later custodian-side, CPU-only audit used the existing 18-member qualified

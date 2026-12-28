@@ -113,7 +113,7 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
     if task_digest != binding["task_digest"]:
         raise CycleTreatmentRunnerError(
             "cycle_treatment_runner_task_mismatch")
-    if input_type != "sequence_text":
+    if input_type not in {"text", "sequence_text"}:
         raise CycleTreatmentRunnerError(
             "cycle_treatment_runner_input_type_invalid")
     treatment_id = binding["treatment_id"]
@@ -144,7 +144,8 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
             inventory = verify_cycle_library_candidate_inventory(
                 inventory=library_inventory,
                 expected_archive_digest=binding["source_archive_digest"],
-                input_type="text", output_type="text")
+                input_type="text",
+                output_type="boolean" if input_type == "text" else "text")
         except (CycleLibraryCandidateError, TypeError) as exc:
             raise CycleTreatmentRunnerError(
                 "cycle_treatment_runner_library_invalid") from exc
