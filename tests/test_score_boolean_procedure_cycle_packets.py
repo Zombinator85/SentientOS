@@ -86,6 +86,39 @@ def test_cycle_history_profile_scope_uses_only_prior_composition_depths():
     assert not (set(scope) & future)
 
 
+def test_cycle_history_profile_scope_allows_same_shape_from_prior_generation():
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "9" * 64)
+    prior_task = seed_cohort["tasks"][0]["task"]
+    target_task = {**prior_task,
+        "task_id": prior_task["task_id"] + "-fresh",
+        "recurrence_context_id": "ctx_" + "a" * 64,
+        "custody_nonce": "b" * 64}
+    target_profile = cycle_task_profile_digest(task=target_task)
+    assert target_profile == cycle_task_profile_digest(task=prior_task)
+    assert cycle_packets.boolean_procedure_task_digest(
+        task=target_task) != cycle_packets.boolean_procedure_task_digest(
+            task=prior_task)
+    cohort = {"generations": [
+        {"generation_index": 0, "tasks_by_condition": {
+            "library-cumulative-history": [target_task]}},
+        {"generation_index": 1, "tasks_by_condition": {
+            "library-cumulative-history": []}},
+        {"generation_index": 2, "tasks_by_condition": {
+            "library-cumulative-history": []}}]}
+
+    scope = cycle_packets._cycle_history_profile_scope(
+        seed_cohort=seed_cohort, target_generation_index=1,
+        task_profile_digest=target_profile, cohort=cohort,
+        arm_condition="library-cumulative-history")
+    assert target_profile in scope
+    assert cycle_packets._filter_cycle_history_records(
+        records=[{"task_profile_digest": target_profile}],
+        task_profile_digest=target_profile,
+        history_profile_scope=scope) == [
+            {"task_profile_digest": target_profile}]
+
+
 def test_generation_zero_unmatched_profile_uses_frozen_seed_profiles():
     seed_cohort, _ = prepare_cycle_seed_cohort(
         seed_design_digest="sha256:" + "9" * 64)
