@@ -4261,6 +4261,19 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
             if procedure_history_inventories is None:
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_treatment_material_unavailable")
+            def source_skill_ids(inventory: Any) -> tuple[Any, ...]:
+                candidates = (inventory.get("candidates")
+                    if isinstance(inventory, Mapping) else None)
+                if not isinstance(candidates, list):
+                    return ()
+                return tuple(row.get("source_skill_id")
+                    if isinstance(row, Mapping) else None
+                    for row in candidates)
+
+            prior_cumulative_skill_ids = source_skill_ids(
+                procedure_history_inventories["retained_cumulative"])
+            prior_candidate_growth = len(set(prior_cumulative_skill_ids)
+                - set(procedure_history_seed_skill_ids or ()))
             current_archive_digest = procedure_history_inventories[
                 "retained_cumulative"]["procedure_archive_digest"]
             treatment_close, treatment_task_results, treatment_costs, close_cost = (
@@ -4325,14 +4338,6 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
             archive_name = material.get("archive_name")
             static_inventory = material.get("static_inventory")
             cumulative_inventory = material.get("cumulative_inventory")
-            def source_skill_ids(inventory: Any) -> tuple[Any, ...]:
-                candidates = (inventory.get("candidates")
-                    if isinstance(inventory, Mapping) else None)
-                if not isinstance(candidates, list):
-                    return ()
-                return tuple(row.get("source_skill_id")
-                    if isinstance(row, Mapping) else None
-                    for row in candidates)
             static_skill_ids = source_skill_ids(static_inventory)
             cumulative_skill_ids = source_skill_ids(cumulative_inventory)
             candidate_growth = receipt.get("candidate_growth") \
@@ -4383,7 +4388,7 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
                         != current_archive_digest)
                     or type(receipt.get("qualified_procedure_count")) is not int
                     or receipt["qualified_procedure_count"] < 0
-                    or candidate_growth != receipt[
+                    or candidate_growth - prior_candidate_growth != receipt[
                         "qualified_procedure_count"]):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_treatment_material_invalid")
