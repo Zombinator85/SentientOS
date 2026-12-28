@@ -160,6 +160,33 @@ from it, even in the bounded parameter sweep below. A confirmatory comparison
 must either use a fresh text-to-Boolean target cohort with a matching runner
 contract, or obtain a separately qualified sequence-compatible template bank.
 
+## Sealed template inventory publication check
+
+The fixed isolated custodian action was then run against the existing private
+18-member text-to-Boolean source archive. The PyPI `stitch-core` 0.1.29
+CPython 3.12 manylinux wheel was checked against its published SHA-256
+`850d0f29acda59011e25acf3f05060eb51f3aff371a5307838ad53d12e8e8adf` before
+use. The action verified exact source round trips and published an answer-free
+inventory with source archive digest
+`sha256:1241e858383fafd77076a6bf43579f5ef7c6596dd9deabe072ea2a0936393ef8`,
+source result digest
+`sha256:f8cade05231c36dbe43d2e4d73858b448929e482830aa898c76e18071777153a`,
+and inventory digest
+`sha256:f081d8e73aa779071456324f66881a2b3608a373dfaee071451d2e8e6c2a8ad8`.
+It retained 18/18 exact round trips and two templates. Qualification was not
+inherited; no target or held-out answers, model inference, or CUDA were used.
+
+A separate supervisor process loaded the inventory through the sealed
+archive-bound loader and verified its digest and permissions. A second fresh
+custodian process reported reuse with the identical inventory digest. Both
+process-cost receipts are saved in private custody. The initial publication
+used 220 ms CPU, 370 ms wall time, and 26,042,368 bytes peak memory; the reuse
+check used 90 ms CPU, 217 ms wall time, and 22,544,384 bytes peak memory. These
+measurements cover publication and reuse only; they do not include source
+acquisition, target search, qualification, or held-out scoring. This verifies
+the private source inventory lifecycle, not template transfer or cumulative
+learning.
+
 ## Follow-up source-only audit on a text-to-text archive
 
 A separate saved 16-member qualified text-to-text archive was audited with
