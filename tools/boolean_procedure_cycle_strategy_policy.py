@@ -17,6 +17,7 @@ from tools.score_boolean_procedure_cycle_independent import CYCLE_CONDITIONS
 from tools.search_boolean_procedure_cycle_candidates import DEFAULT_STRATEGY_ORDER
 
 POLICY_SCHEMA = "sentientos.boolean_cycle_strategy_policy:v1"
+POLICY_SCHEMA_V2 = "sentientos.boolean_cycle_strategy_policy:v2"
 SEED_POLICY_SCHEMA = "sentientos.boolean_cycle_strategy_seed_policy:v1"
 ATTESTATION_SCHEMA = "sentientos.boolean_cycle_strategy_policy_attestation:v1"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -84,7 +85,8 @@ def build_cycle_strategy_policy(*, arm_condition: str, task_digest: str,
         history_closure_digests: Sequence[str],
         strategy_revision_digests: Mapping[str, str],
         selection_record: Mapping[str, Any] | None,
-        procedure_archive_digest: str) -> dict[str, Any]:
+        procedure_archive_digest: str,
+        library_inventory_digest: str | None = None) -> dict[str, Any]:
     """Bind arm, generation, archive, and exact history sources to search order.
 
     History arms require a selection record already reverified by the existing
@@ -123,6 +125,10 @@ def build_cycle_strategy_policy(*, arm_condition: str, task_digest: str,
     uses_library = arm_condition.startswith("library-")
     if not _valid_digest(procedure_archive_digest):
         raise CycleStrategyPolicyError("cycle_strategy_archive_binding_invalid")
+    if (library_inventory_digest is not None
+            and (not uses_library or not _valid_digest(library_inventory_digest))):
+        raise CycleStrategyPolicyError(
+            "cycle_strategy_library_inventory_binding_invalid")
 
     if history_policy == "none" or history_policy == "ordinary_exposure":
         if history_source_ids or history_closure_digests or selection_record is not None:
@@ -153,8 +159,10 @@ def build_cycle_strategy_policy(*, arm_condition: str, task_digest: str,
             strategy for strategy in DEFAULT_STRATEGY_ORDER
             if strategy != selected)]
 
+    schema = (POLICY_SCHEMA_V2 if library_inventory_digest is not None
+        else POLICY_SCHEMA)
     semantic = {
-        "schema_version": POLICY_SCHEMA,
+        "schema_version": schema,
         "arm_condition": arm_condition,
         "task_digest": task_digest,
         "task_profile_digest": task_profile_digest,
@@ -173,6 +181,8 @@ def build_cycle_strategy_policy(*, arm_condition: str, task_digest: str,
         "heldout_answers_accessed": False,
         "authority": False,
     }
+    if schema == POLICY_SCHEMA_V2:
+        semantic["library_inventory_digest"] = library_inventory_digest
     return {**semantic, "policy_digest": _digest(semantic)}
 
 
@@ -244,12 +254,16 @@ def verify_cycle_strategy_policy(*, policy: Mapping[str, Any]) -> dict[str, Any]
         "policy_digest"}
     is_seed_policy = (isinstance(policy, Mapping)
         and policy.get("schema_version") == SEED_POLICY_SCHEMA)
+    is_v2_policy = (isinstance(policy, Mapping)
+        and policy.get("schema_version") == POLICY_SCHEMA_V2)
+    if is_v2_policy:
+        required.add("library_inventory_digest")
     if is_seed_policy:
         required.update({"seed_design_digest", "seed_task_index",
             "seed_priority_strategy_id"})
     if (not isinstance(policy, Mapping) or set(policy) != required
             or policy.get("schema_version") not in {
-                POLICY_SCHEMA, SEED_POLICY_SCHEMA}
+                POLICY_SCHEMA, POLICY_SCHEMA_V2, SEED_POLICY_SCHEMA}
             or not isinstance(policy.get("arm_condition"), str)
             or policy.get("answer_values_recorded") is not False
             or policy.get("heldout_answers_accessed") is not False
@@ -312,6 +326,10 @@ def verify_cycle_strategy_policy(*, policy: Mapping[str, Any]) -> dict[str, Any]
         return dict(policy)
     if policy["library_available"] is not condition.startswith("library-"):
         raise CycleStrategyPolicyError("cycle_strategy_archive_binding_invalid")
+    if is_v2_policy and (not policy["library_available"]
+            or not _valid_digest(policy.get("library_inventory_digest"))):
+        raise CycleStrategyPolicyError(
+            "cycle_strategy_library_inventory_binding_invalid")
     sources = policy["history_source_ids"]
     closures = policy["history_closure_digests"]
     if (not isinstance(closures, list)

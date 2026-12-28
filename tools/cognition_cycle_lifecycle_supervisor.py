@@ -3078,6 +3078,12 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
         condition_responses[arm_condition] = {}
         condition_bindings[arm_condition] = {}
         task_results[arm_condition] = []
+        library_inventory_digest = None
+        if arm_condition.startswith("library-"):
+            arm_inventory = runtime.load_private_cycle_library_inventory(
+                expected_archive_digest=procedure_archive_digest,
+                output_type="boolean", arm_condition=arm_condition)
+            library_inventory_digest = arm_inventory["inventory_digest"]
         policies = [build_target_policy(cohort=cohort,
             seed_cohort=seed_cohort, task=task,
             arm_condition=arm_condition,
@@ -3089,7 +3095,9 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
             protocol_digest=protocol_digest,
             scorer_software_digest=scorer_software_digest,
             signing_key_id=signing_key_id,
-            oracle_public_key=oracle_public_key) for task in tasks]
+            oracle_public_key=oracle_public_key,
+            library_inventory_digest=library_inventory_digest)
+            for task in tasks]
         policy_costs_by_task: list[list[dict[str, Any]]] = [
             [] for _ in tasks]
         batch_policy_cost: Mapping[str, int | None] | None = None
@@ -4370,7 +4378,8 @@ def build_target_policy(*, cohort: Mapping[str, Any], seed_cohort: Mapping[str, 
         procedure_archive_digest: str,
         strategy_revisions: Mapping[str, str], protocol_digest: str,
         scorer_software_digest: str, signing_key_id: str,
-        oracle_public_key: bytes) -> dict[str, Any]:
+        oracle_public_key: bytes,
+        library_inventory_digest: str | None = None) -> dict[str, Any]:
     """Construct a target policy from exact seed and closed-prefix evidence."""
     history_policy = {
         "no-library-no-history": "none", "library-no-history": "none",
@@ -4441,7 +4450,8 @@ def build_target_policy(*, cohort: Mapping[str, Any], seed_cohort: Mapping[str, 
         history_source_ids=sources, history_closure_digests=closures,
         strategy_revision_digests=strategy_revisions,
         selection_record=selection,
-        procedure_archive_digest=procedure_archive_digest)
+        procedure_archive_digest=procedure_archive_digest,
+        library_inventory_digest=library_inventory_digest)
 
 
 def build_policy_attestation_request(*, policy: Mapping[str, Any],

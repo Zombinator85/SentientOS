@@ -839,6 +839,17 @@ def _validate_proposal_policy(request: Mapping[str, Any], *,
             "cycle_runner_strategy_policy_digest_mismatch")
     return checked
 
+
+def _validate_library_inventory_policy(*, policy: Mapping[str, Any],
+        inventory: Mapping[str, Any]) -> None:
+    """Enforce the signed inventory pin when a v2 policy carries one."""
+    if (policy.get("schema_version")
+            == "sentientos.boolean_cycle_strategy_policy:v2"
+            and policy.get("library_inventory_digest")
+                != inventory.get("inventory_digest")):
+        raise CycleAcquisitionRunnerError(
+            "cycle_runner_library_inventory_policy_mismatch")
+
 def _publish_response(*, response_dir: Path, response_name: str,
         payload: Mapping[str, Any], response_group: int) -> str:
     if (Path(response_name).name != response_name
@@ -940,6 +951,8 @@ def run_cycle_acquisition_runner_request(*, request_name: str) -> dict[str, Any]
                 input_type=source_output_type if source_input_type == "sequence_text"
                     else source_input_type,
                 output_type=source_output_type)
+            _validate_library_inventory_policy(policy=policy,
+                inventory=library_inventory)
             if not library_inventory["candidates"]:
                 raise CycleAcquisitionRunnerError(
                     "cycle_runner_library_candidate_inventory_empty")
