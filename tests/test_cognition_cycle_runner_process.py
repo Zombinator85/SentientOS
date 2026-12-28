@@ -262,6 +262,24 @@ def test_custodian_response_accepts_binary_history_freeze_summary():
             "prepare_binary_history_baseline")
 
 
+def test_custodian_response_accepts_procedure_history_generation_material():
+    from tools.cognition_cycle_custodian_action import _canonical, _digest
+
+    semantic = {"action": "build_procedure_history_generation_material",
+        "result_summary": {"generation_index": 0,
+            "answer_values_recorded": False, "authority": False},
+        "authority": False}
+    packet = {**semantic, "result_digest": _digest(semantic)}
+
+    assert _parse_response(role="custodian",
+        output=_canonical(packet))["action"] == (
+            "build_procedure_history_generation_material")
+    changed = {**packet, "result_summary": {
+        **semantic["result_summary"], "answer_values_recorded": True}}
+    with pytest.raises(CycleRunnerProcessError,
+            match="cycle_process_response_invalid"):
+        _parse_response(role="custodian", output=_canonical(changed))
+
 def test_custodian_response_accepts_stitch_template_publication_summary():
     from tools.cognition_cycle_custodian_action import _canonical, _digest
 
