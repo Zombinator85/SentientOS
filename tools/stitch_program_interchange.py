@@ -228,18 +228,29 @@ def _decode_stitch_json_term(term: Any) -> Any:
 
 def _expand_stitch_json_term(*, expression: str, abstractions: Any,
         override_name: str | None = None,
-        override_arguments: Sequence[Any] = ()) -> Any:
+        override_arguments: Sequence[Any] = (),
+        override_argument_sets: Sequence[Sequence[Any]] | None = None) -> Any:
     """Expand Stitch terms, optionally replacing one abstraction's arguments.
 
     ``abstractions`` is a sequence of closed ``{name, arity, body}`` mappings,
     in Stitch's returned order. De Bruijn-style ``#0`` variables in a body
     refer to the first call argument, ``#1`` to the second, and so on. Unknown
     function names, arity mismatches, recursive definitions, free variables,
-    and over-budget expansions are rejected.
+    and over-budget expansions are rejected. ``override_argument_sets`` can
+    bind separate slot markers at each call site of ``override_name``; its
+    count must exactly match the expanded expression's call count.
     """
     if (not isinstance(abstractions, list)
             or len(abstractions) > _MAX_ABSTRACTIONS):
         raise StitchInterchangeError("stitch_abstractions_invalid")
+    if (override_argument_sets is not None
+            and (override_name is None or override_arguments
+                or not isinstance(override_argument_sets, Sequence)
+                or isinstance(override_argument_sets, (str, bytes, bytearray))
+                or any(not isinstance(arguments, Sequence)
+                    or isinstance(arguments, (str, bytes, bytearray))
+                    for arguments in override_argument_sets))):
+        raise StitchInterchangeError("stitch_abstraction_override_invalid")
     definitions: dict[str, tuple[int, Any]] = {}
     for raw in abstractions:
         if (not isinstance(raw, Mapping)
@@ -255,6 +266,7 @@ def _expand_stitch_json_term(*, expression: str, abstractions: Any,
         definitions[raw["name"]] = (raw["arity"], body)
 
     budget = [0]
+    override_use_index = [0]
 
     def apply_remaining_arguments(function: Any, arguments: Sequence[Any], *,
             bindings: list[Any] | None, stack: tuple[str, ...], depth: int
@@ -315,7 +327,15 @@ def _expand_stitch_json_term(*, expression: str, abstractions: Any,
             if head in stack:
                 raise StitchInterchangeError("stitch_abstraction_cycle_invalid")
             if head == override_name:
-                resolved_arguments = list(override_arguments)
+                if override_argument_sets is None:
+                    resolved_arguments = list(override_arguments)
+                else:
+                    if override_use_index[0] >= len(override_argument_sets):
+                        raise StitchInterchangeError(
+                            "stitch_abstraction_override_use_mismatch")
+                    resolved_arguments = list(
+                        override_argument_sets[override_use_index[0]])
+                    override_use_index[0] += 1
                 if len(resolved_arguments) != arity:
                     raise StitchInterchangeError(
                         "stitch_abstraction_arity_mismatch")
@@ -333,7 +353,12 @@ def _expand_stitch_json_term(*, expression: str, abstractions: Any,
 
     if override_name is not None and override_name not in definitions:
         raise StitchInterchangeError("stitch_abstraction_unknown")
-    return expand(_parse_term(expression), bindings=None, stack=(), depth=0)
+    expanded = expand(_parse_term(expression), bindings=None, stack=(), depth=0)
+    if (override_argument_sets is not None
+            and override_use_index[0] != len(override_argument_sets)):
+        raise StitchInterchangeError(
+            "stitch_abstraction_override_use_mismatch")
+    return expanded
 
 
 def expand_stitch_program(*, expression: str,

@@ -7,6 +7,7 @@ import pytest
 
 from sentientos.experimental_procedural_skill import (
     build_experimental_procedure,
+    build_sequence_map_text_operation,
     build_target_validated_procedure_from_skill,
     validate_experimental_procedure,
 )
@@ -24,6 +25,7 @@ from tools.stitch_program_interchange import (
     verify_stitch_program_rewrite,
     _digest,
     _scalar,
+    _term,
 )
 from tools.stitch_program_candidate_search import (
     build_stitch_program_template_inventory,
@@ -78,6 +80,63 @@ def _verified_archive():
         procedures=procedures, source_protocol_digest="sha256:" + "d" * 64)
 
 
+def _verified_repeated_call_archive():
+    mapper_context = "ctx_" + f"{11:064x}"
+    mapper_program = [
+        {"op": "text_replace_after_token", "preceding_token": "left",
+            "target_token": "target", "replacement": "hit"},
+        {"op": "text_replace_after_token", "preceding_token": "right",
+            "target_token": "target", "replacement": "other"},
+    ]
+    mapper = build_experimental_procedure(
+        skill_id="stitch-repeated-call-mapper",
+        task_family_id="stitch-repeated-call-fixture-mapper",
+        input_type="text", output_type="text", program=mapper_program,
+        source_bindings=[{"source_id": "fixture",
+            "source_digest": "sha256:" + "1" * 64}],
+        recurrence_context_id=mapper_context)
+    mapper_receipt = validate_experimental_procedure(skill=mapper,
+        acquisition_examples=[{"input": "plain", "expected_output": "plain",
+            "recurrence_context_id": mapper_context}],
+        validation_examples=[
+            {"input": "different words", "expected_output": "different words",
+                "recurrence_context_id": mapper_context},
+            {"input": "still unchanged", "expected_output": "still unchanged",
+                "recurrence_context_id": mapper_context},
+        ])
+    qualified_mapper = build_target_validated_procedure_from_skill(
+        skill=mapper, validation_receipt=mapper_receipt,
+        skill_id="stitch-repeated-call-mapper-qualified")
+    procedures = []
+    for index in (1, 2):
+        context = "ctx_" + f"{index:064x}"
+        program = [build_sequence_map_text_operation(qualified_mapper),
+            {"op": "sequence_contains_literal", "value": "hit"}]
+        source = build_experimental_procedure(
+            skill_id=f"stitch-repeated-call-source-{index}",
+            task_family_id="stitch-repeated-call-fixture",
+            input_type="sequence_text", output_type="boolean", program=program,
+            source_bindings=[{"source_id": "fixture",
+                "source_digest": "sha256:" + str(index + 2) * 64}],
+            recurrence_context_id=context)
+        acquisition = [{"input": ["hit"], "expected_output": True,
+            "recurrence_context_id": context}]
+        validation = [
+            {"input": ["other"], "expected_output": False,
+                "recurrence_context_id": context},
+            {"input": ["blank"], "expected_output": False,
+                "recurrence_context_id": context},
+        ]
+        receipt = validate_experimental_procedure(skill=source,
+            acquisition_examples=acquisition, validation_examples=validation)
+        procedures.append(build_target_validated_procedure_from_skill(
+            skill=source, validation_receipt=receipt,
+            skill_id=f"stitch-repeated-call-source-{index}-qualified"))
+    return build_experimental_procedure_archive(
+        archive_id="stitch-repeated-call-source-archive",
+        procedures=procedures, source_protocol_digest="sha256:" + "f" * 64)
+
+
 def _target_release():
     semantic = {
         "schema_version": ACQUISITION_SCHEMA,
@@ -89,6 +148,25 @@ def _target_release():
                 "expected_output": False},
             {"probe_id": "support-3", "input": "blank",
                 "expected_output": False},
+        ],
+        "qualification_answers_released": False,
+        "heldout_answers_released": False,
+        "authority": False,
+    }
+    return {**semantic, "release_digest": _digest(semantic)}
+
+
+def _sequence_target_release():
+    semantic = {
+        "schema_version": ACQUISITION_SCHEMA,
+        "task_digest": "sha256:" + "c" * 64,
+        "examples": [
+            {"probe_id": "sequence-support-1",
+                "input": ["left target"], "expected_output": True},
+            {"probe_id": "sequence-support-2",
+                "input": ["right target"], "expected_output": False},
+            {"probe_id": "sequence-support-3",
+                "input": ["hit blank"], "expected_output": True},
         ],
         "qualification_answers_released": False,
         "heldout_answers_released": False,
@@ -323,6 +401,8 @@ def test_extracted_stitch_template_builds_input_only_unqualified_candidate():
     template = inventory["templates"][0]
     assert template["program_template"] == [{"op": "text_contains_literal",
         "value": {"sentientos_stitch_slot": 0}}]
+    assert template["abstraction_call_count"] == 1
+    assert template["template_slot_count"] == 1
     assert template["slot_value_types"] == [["text"]]
     assert template["source_use_count"] == 2
 
@@ -350,6 +430,72 @@ def test_extracted_stitch_template_builds_input_only_unqualified_candidate():
             match="stitch_template_invalid|stitch_template_inventory"):
         verify_stitch_program_template_inventory(inventory=tampered,
             expected_archive_digest=archive["archive_digest"])
+
+
+def test_repeated_stitch_calls_extract_independent_callsite_slots():
+    archive = _verified_repeated_call_archive()
+    packets = [build_stitch_program_packet(source_archive=archive,
+        source_skill_digest=skill["skill_digest"])
+        for skill in archive["procedures"]]
+    body_program = [{"op": "text_replace_after_token",
+        "preceding_token": "before-marker", "target_token": "target",
+        "replacement": "replacement-marker"}]
+    body = _term(body_program[0], depth=0, budget=[0])
+    body = body.replace(_scalar("before-marker"), "#0", 1)
+    body = body.replace(_scalar("replacement-marker"), "#1", 1)
+    rewritten = []
+    for packet, skill in zip(packets, archive["procedures"], strict=True):
+        expression = encode_stitch_program(program=skill["program"])
+        for operation in skill["program"][0]["program"]:
+            call = ("(fn_0 " + _scalar(operation["preceding_token"]) + " "
+                + _scalar(operation["replacement"]) + ")")
+            expression = expression.replace(_term(operation, depth=0,
+                budget=[0]), call, 1)
+        rewritten.append(expression)
+
+    def fake_compress(programs, *, iterations, max_arity, silent,
+            rewritten_intermediates):
+        assert programs == [packet["stitch_expression"] for packet in packets]
+        assert iterations == 1 and max_arity == 3
+        assert silent is True and rewritten_intermediates is True
+        return SimpleNamespace(
+            abstractions=[SimpleNamespace(name="fn_0", arity=2, body=body)],
+            rewritten=rewritten,
+            json={"original_cost": 30, "final_cost": 16,
+                "compression_ratio": 1.875})
+
+    result = run_stitch_program_abstraction_search(packets=packets,
+        stitch_compress=fake_compress, stitch_version="fixture-1")
+    inventory = build_stitch_program_template_inventory(result=result,
+        source_packets=packets)
+
+    assert inventory["template_count"] == 1
+    template = inventory["templates"][0]
+    assert template["abstraction_arity"] == 2
+    assert template["abstraction_call_count"] == 2
+    assert template["template_slot_count"] == 4
+    assert template["program_template"][0]["op"] == "sequence_map_text"
+    assert template["program_template"][0]["program"] == [
+        {"op": "text_replace_after_token",
+            "preceding_token": {"sentientos_stitch_slot": 0},
+            "target_token": "target",
+            "replacement": {"sentientos_stitch_slot": 1}},
+        {"op": "text_replace_after_token",
+            "preceding_token": {"sentientos_stitch_slot": 2},
+            "target_token": "target",
+            "replacement": {"sentientos_stitch_slot": 3}},
+    ]
+    assert template["program_template"][1] == {
+        "op": "sequence_contains_literal", "value": "hit"}
+    assert template["slot_value_types"] == [["text"]] * 4
+    assert template["source_use_count"] == 2
+    assert template["source_qualification_inherited"] is False
+    candidate = propose_stitch_program_template_candidate(
+        template=template, acquisition_release=_sequence_target_release())
+    assert candidate["status"] == "candidate_found"
+    assert candidate["candidate_qualification_status"] == "unqualified"
+    assert candidate["qualification_answers_accessed"] is False
+    assert candidate["heldout_answers_accessed"] is False
 
 
 def test_extracted_stitch_template_preserves_context_around_nested_abstraction():
