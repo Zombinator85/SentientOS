@@ -1573,6 +1573,25 @@ def test_oracle_scores_treatment_response_under_its_bound_frozen_task():
     assert packet["score"]["heldout_answers_accessed"] is False
     assert packet["answer_values_revealed"] is False
 
+    budget_packet = {**runner_packet,
+        "search_status": "search_budget_exceeded",
+        "program_response": {
+            "schema_version":
+                "sentientos.boolean_procedure_cycle_program_response:v1",
+            "task_digest": task_digest, "status": "abstained",
+            "candidate_program": None},
+        "proposal_digest": "sha256:" + "c" * 64,
+        "candidate_program_digest": None}
+    budget_score = cycle_packets.score_treatment_qualification_packet(
+        cohort=cohort, generation_index=0, arm_condition=arm,
+        task_digest=task_digest, treatment_binding=binding,
+        treatment_binding_attestation=binding_attestation,
+        runner_packet=budget_packet, protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        public_key=public_key, signer=private_key.sign)
+    assert budget_score["score"]["candidate_qualified"] is False
+    assert budget_score["score"]["heldout_evaluated"] is False
+
     altered_packet = {**runner_packet, "candidate_program_digest":
         "sha256:" + "c" * 64}
     with pytest.raises(CycleOraclePacketError,

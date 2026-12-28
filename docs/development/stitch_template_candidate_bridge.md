@@ -133,6 +133,17 @@ does not constitute a cumulative comparison or establish transfer. A fresh,
 matched, independently scored cycle and full lifecycle cost accounting remain
 necessary.
 
+The isolated treatment runner now accepts the separate
+`stitch_text_rewrite_template:v1` packet as well as the executable-program
+template packet. It dispatches text tasks to the text candidate search and
+sequence tasks to the existing typed text-mapper search. Both paths bind the
+template digest and source archive to the scorer-attested treatment binding,
+and every target candidate remains unqualified until ordinary independent
+qualification. Search-budget exhaustion is recorded as an abstention, scored
+without held-out access, and stops that task's treatment loop. This closes the
+runner schema mismatch; it does not wire treatment generation orchestration
+into the whole-cycle coordinator or demonstrate transfer.
+
 The custodian now has a `publish_stitch_templates` action and a fixed CPU
 entrypoint that runs the pinned `stitch-core` 0.1.29 runtime over typed,
 qualified source-program packets. It exact-checks source round trips and

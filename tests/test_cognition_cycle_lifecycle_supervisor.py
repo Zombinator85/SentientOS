@@ -1346,7 +1346,15 @@ def test_runtime_launches_treatment_request_and_binds_response_digest(
     assert cost["wall_clock_ns"] == 10
 
 
-def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch):
+@pytest.mark.parametrize(("search_status", "response_status",
+        "candidate_qualified", "feedback_status", "result_status"), [
+    ("candidate_found", "candidate", True, "qualified", "qualified"),
+    ("search_budget_exceeded", "abstained", False,
+        "rejected_and_excluded", "search_budget_exceeded"),
+])
+def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
+        search_status, response_status, candidate_qualified, feedback_status,
+        result_status):
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw)
@@ -1374,15 +1382,15 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch):
         signing_key_id=key_id, signer=key.sign)
     candidate = {"schema_version":
             "sentientos.boolean_procedure_cycle_program_response:v1",
-        "task_digest": task_digest, "status": "candidate",
-        "candidate_program": []}
+        "task_digest": task_digest, "status": response_status,
+        "candidate_program": ([] if response_status == "candidate" else None)}
     proposal = {"action": "propose", "treatment_id": "primitive",
         "task_digest": task_digest, "status": "qualification_pending",
-        "search_status": "candidate_found", "program_response": candidate}
+        "search_status": search_status, "program_response": candidate}
     feedback = {"action": "qualification_feedback",
         "treatment_id": "primitive", "task_digest": task_digest,
-        "status": "qualified"}
-    score_packet = {"score": {"candidate_qualified": True},
+        "status": feedback_status}
+    score_packet = {"score": {"candidate_qualified": candidate_qualified},
         "attestation": {"signature": "synthetic"}}
     requests = []
 
@@ -1412,7 +1420,7 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch):
         acquisition_release=release, protocol_digest=protocol_digest,
         scorer_software_digest=scorer_digest, signing_key_id=key_id,
         oracle_public_key=public)
-    assert result["status"] == "qualified"
+    assert result["status"] == result_status
     assert [item[2]["action"] for item in requests] == [
         "propose", "qualification_feedback"]
     assert len(costs) == 3
