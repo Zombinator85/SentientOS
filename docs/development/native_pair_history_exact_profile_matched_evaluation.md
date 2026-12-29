@@ -180,3 +180,11 @@ Evidence bindings:
 - Post-score audit digest: sha256:fe51122f722319d8d56db04936504588d3fd858bc6b5d6af1eb7dc5fefbb806f
 
 The answer key, private key, target inputs, raw responses, and process-cost receipts remain outside Git. No GPU, CUDA, or model inference was used.
+
+## Exact bounded grammar complexity audit
+
+To check that depth two was not only the stored sequence length, an answer-free exhaustive audit evaluated the two one-step source procedures and all four ordered compositions admitted by the frozen archive. Using the run-pinned composition and executor modules, which match both the recorded implementation commit and current `main`, it compared all six programs over the 30,000 integer inputs in the declared target domain, 1,000,001 through 1,030,000.
+
+All six programs were pairwise distinct over that domain. Each ordered composition differed from both source procedures on every domain input. Each target selected from this inventory therefore has minimum composition depth two within this frozen grammar and finite domain. This does not establish complexity under a broader integer-program grammar or outside the declared domain.
+
+The audit did not open task rosters or answer keys and did not modify either scored cohort. Its answer-free receipt digest is `sha256:5e7d2ca4e9b9897cf5589861b632274ea45c2b8344d66867e4c3fd4c0d629d3d`. This validates the bounded composition baseline; it does not add evidence of acquisition or learning.
