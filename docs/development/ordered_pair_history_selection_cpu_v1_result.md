@@ -66,7 +66,7 @@ search-receipt counts, not the number of returned candidates.
 
 | Stage | Ordered-pair evaluations | Candidate-example executions | Selector work units | Runner wall time | Runner CPU time | Peak memory |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Source acquisition, two procedures | n/a | n/a | n/a | 2.285 ms | 2.305 ms | 17.3 MB |
+| Source acquisition, two procedures | n/a | n/a | n/a | 2.286 ms | 2.305 ms | 17.3 MB |
 | History-bank creation, two tasks | 8 | 64 | n/a | 4.376 ms | 4.278 ms | 18.9 MB |
 | Fresh evaluation, history-on | 16 | 32 | 48 | 30.509 ms | 15.130 ms | 19.0 MB |
 | Fresh evaluation, history-withheld | 16 | 128 | 0 | 26.738 ms | 12.714 ms | 19.0 MB |
