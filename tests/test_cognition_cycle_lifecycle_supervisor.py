@@ -236,6 +236,10 @@ def test_procedure_history_protocol_binds_sequential_material_stages():
     assert history["manifest"]["procedure_history_treatment"][
         "treatment_ids"] == ["primitive", "retained_static",
             "retained_cumulative"]
+    assert history["manifest"]["procedure_history_treatment"][
+        "candidate_evaluations_per_attempt"] == 4_096
+    assert history["manifest"]["procedure_history_treatment"][
+        "maximum_candidate_evaluations_per_task"] == 409_600
     assert history["protocol_digest"] != ordinary["protocol_digest"]
     with pytest.raises(CognitionCycleLifecycleError,
             match="cycle_supervisor_treatment_protocol_invalid"):
@@ -1165,16 +1169,26 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
         receipt = {"generation_index": index,
             "close_digest": "sha256:" + str(index + 1) * 64,
             "condition_scores": {condition: [{
+                "task_digest": "sha256:" + str(index + 1) * 64,
                 "heldout_accuracy_numerator": 1,
                 "heldout_accuracy_denominator": 2}
-                for _ in range(target_count)]
+                for index in range(target_count)]
                 for condition in CYCLE_CONDITIONS}}
         tasks = {condition: [{"acquisition_status": "qualified",
+            "task_digest": "sha256:" + str(index + 1) * 64,
+            "task_depth": 1,
             "search_work": {"candidate_evaluations": 4},
+            "acquisition_process_cost": {"wall_clock_ns": 1,
+                "cpu_time_ns": 1, "peak_memory_bytes": 1},
+            "per_task_policy_process_cost": {"wall_clock_ns": 1,
+                "cpu_time_ns": 1, "peak_memory_bytes": 1},
+            "shared_policy_process_cost": {"wall_clock_ns": 1,
+                "cpu_time_ns": 1, "peak_memory_bytes": 1},
             "process_cost": {"wall_clock_ns": 1, "cpu_time_ns": 1,
-                "peak_memory_bytes": 1}} for _ in range(target_count)]
+                "peak_memory_bytes": 1}}
+            for index in range(target_count)]
             for condition in CYCLE_CONDITIONS}
-        return ({"close_receipt": receipt}, tasks, [])
+        return ({"close_receipt": receipt}, tasks, [], None)
     monkeypatch.setattr(supervisor, "acquire_target_generation", fake_generation)
 
     runtime = FakeRuntime()
@@ -1359,14 +1373,25 @@ def test_procedure_history_lifecycle_feeds_each_closed_archive_forward(
             "close_digest": "sha256:" + str(
                 kwargs["generation_index"] + 8) * 64,
             "condition_scores": {condition: [{
+                "task_digest": "sha256:" + str(index + 1) * 64,
                 "heldout_accuracy_numerator": 1,
-                "heldout_accuracy_denominator": 2} for _ in range(2)]
+                "heldout_accuracy_denominator": 2}
+                for index in range(2)]
                 for condition in CYCLE_CONDITIONS}}},
             {condition: [{"acquisition_status": "qualified",
+                "task_digest": "sha256:" + str(index + 1) * 64,
+                "task_depth": 1,
                 "search_work": {"candidate_evaluations": 4},
+                "acquisition_process_cost": {"wall_clock_ns": 1,
+                    "cpu_time_ns": 1, "peak_memory_bytes": 1},
+                "per_task_policy_process_cost": {"wall_clock_ns": 1,
+                    "cpu_time_ns": 1, "peak_memory_bytes": 1},
+                "shared_policy_process_cost": {"wall_clock_ns": 1,
+                    "cpu_time_ns": 1, "peak_memory_bytes": 1},
                 "process_cost": {"wall_clock_ns": 1,
                     "cpu_time_ns": 1, "peak_memory_bytes": 1}}
-                for _ in range(2)] for condition in CYCLE_CONDITIONS}, []))
+                for index in range(2)] for condition in CYCLE_CONDITIONS},
+            [], None))
 
     def fake_treatment(**kwargs):
         index = kwargs["generation_index"]
@@ -1382,6 +1407,7 @@ def test_procedure_history_lifecycle_feeds_each_closed_archive_forward(
                 task_digest = "sha256:" + str(task_index + 1) * 64
                 task_results[treatment].append({
                     "task_digest": task_digest,
+                    "task_depth": 1,
                     "acquisition_status": "qualified",
                     "candidate_evaluations": 5,
                     "candidate_example_evaluations": 10,
@@ -1823,7 +1849,8 @@ def test_treatment_generation_orchestrator_closes_all_matched_arms(
         "retained_procedure": "library-no-history",
         "stitch_abstraction": "ordinary-exposure"}
     cohort = {"generations": [{"tasks_by_condition": {
-        condition: [{"fixture_task_digest": f"g{generation}-t{task_index}"}
+        condition: [{"fixture_task_digest": f"g{generation}-t{task_index}",
+            "program": []}
             for task_index in range(2)] for condition in CYCLE_CONDITIONS}}
         for generation in range(3)]}
     seed = {"fixture": "seed"}
@@ -1915,6 +1942,8 @@ def test_treatment_generation_orchestrator_closes_all_matched_arms(
     assert by_treatment["retained_procedure"]["library_inventory"] == library
     assert by_treatment["stitch_abstraction"]["stitch_template"] == template
     assert all(call[2]["max_attempts"] == 100 for call in acquired)
+    assert all(call[2]["treatment_binding"]["max_candidate_evaluations"]
+        == 1_000 for call in acquired)
 
 
 def test_v2_generation_orchestrator_binds_static_and_cumulative_inventories(
@@ -1928,7 +1957,8 @@ def test_v2_generation_orchestrator_binds_static_and_cumulative_inventories(
         "retained_static": "library-no-history",
         "retained_cumulative": "ordinary-exposure"}
     cohort = {"generations": [{"tasks_by_condition": {
-        condition: [{"fixture_task_digest": f"g{generation}-t{task_index}"}
+        condition: [{"fixture_task_digest": f"g{generation}-t{task_index}",
+            "program": []}
             for task_index in range(2)] for condition in CYCLE_CONDITIONS}}
         for generation in range(3)]}
     inventories = {
@@ -2018,6 +2048,8 @@ def test_v2_generation_orchestrator_binds_static_and_cumulative_inventories(
         inventories["retained_static"]["inventory_digest"])
     assert bound["retained_cumulative"]["authorized_material_digest"] == (
         inventories["retained_cumulative"]["inventory_digest"])
+    assert all(binding["max_candidate_evaluations"] == 4_096
+        for binding in bound.values())
     close = next(call[1] for call in runtime.calls if call[0] == "close")
     assert close["treatment_version"] == "v2"
 

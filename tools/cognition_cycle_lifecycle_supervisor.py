@@ -109,6 +109,10 @@ TREATMENT_MAX_ATTEMPTS_PER_TASK = 100
 TREATMENT_MAX_CANDIDATE_EVALUATIONS_PER_TASK = (
     TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT
     * TREATMENT_MAX_ATTEMPTS_PER_TASK)
+PROCEDURE_HISTORY_CANDIDATE_EVALUATIONS_PER_ATTEMPT = 4_096
+PROCEDURE_HISTORY_MAX_CANDIDATE_EVALUATIONS_PER_TASK = (
+    PROCEDURE_HISTORY_CANDIDATE_EVALUATIONS_PER_ATTEMPT
+    * TREATMENT_MAX_ATTEMPTS_PER_TASK)
 ROOT = cycle_root()
 PRIVATE = ROOT / "private"
 PROCESS_COSTS = PRIVATE / "runtime-process-costs"
@@ -3396,6 +3400,10 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
 
     treatment_conditions = (TREATMENT_ARM_CONDITION if treatment_version == "v1"
         else TREATMENT_ARM_CONDITION_V2)
+    candidate_evaluations_per_attempt = (
+        PROCEDURE_HISTORY_CANDIDATE_EVALUATIONS_PER_ATTEMPT
+        if treatment_version == "v2" else
+        TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT)
     for treatment_id, arm_condition in treatment_conditions.items():
         tasks = generation["tasks_by_condition"][arm_condition]
         treatment_results[treatment_id] = {}
@@ -3417,7 +3425,7 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                     source_archive_digest=procedure_archive_digest,
                     search_implementation_digest=search_digest,
                     max_candidate_evaluations=(
-                        TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT),
+                        candidate_evaluations_per_attempt),
                     authorized_material_digest=material_digest,
                     schema_version=(TREATMENT_BINDING_SCHEMA_V2
                         if treatment_version == "v2" else
@@ -4201,7 +4209,7 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
             "treatment_search_implementation_digest":
                 current_treatment_search_implementation_digest(),
             "candidate_evaluations_per_attempt":
-                TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT,
+                PROCEDURE_HISTORY_CANDIDATE_EVALUATIONS_PER_ATTEMPT,
             "maximum_attempts_per_task": TREATMENT_MAX_ATTEMPTS_PER_TASK,
             "authority": False}
     else:
@@ -4851,10 +4859,10 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
             "archive_persistence": "immutable_digest_named_custodian_archive",
             "restart_binding": "generation_close_and_archive_digests",
             "candidate_evaluations_per_attempt":
-                TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT,
+                PROCEDURE_HISTORY_CANDIDATE_EVALUATIONS_PER_ATTEMPT,
             "maximum_attempts_per_task": TREATMENT_MAX_ATTEMPTS_PER_TASK,
             "maximum_candidate_evaluations_per_task":
-                TREATMENT_MAX_CANDIDATE_EVALUATIONS_PER_TASK,
+                PROCEDURE_HISTORY_MAX_CANDIDATE_EVALUATIONS_PER_TASK,
             "model_inference": False,
             "gpu": False,
             "authority": False,
