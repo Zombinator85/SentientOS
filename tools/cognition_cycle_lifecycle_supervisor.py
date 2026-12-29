@@ -46,6 +46,7 @@ from tools.prepare_cognition_cycle_cohort import (
     SEQUENCE_COHORT_FAMILY,
     SEQUENCE_BALANCED_TASKS_PER_GENERATION,
     TEXT_COHORT_FAMILY,
+    TEXT_PROFILE_DEPTHS,
     TARGET_TASKS_PER_GENERATION,
     boolean_procedure_task_digest,
     cycle_task_profile_digest,
@@ -952,6 +953,7 @@ class CycleLifecycleRuntime:
             target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
             target_family: str = TEXT_COHORT_FAMILY,
             target_depths_by_generation: Sequence[Any] | None = None,
+            target_profile_ids_by_generation: Sequence[Any] | None = None,
             external_source_evidence_digest: str | None = None,
             include_stitch_treatment_comparison: bool = False,
             include_procedure_history_treatment: bool = False
@@ -981,6 +983,8 @@ class CycleLifecycleRuntime:
                 target_tasks_per_generation=target_tasks_per_generation,
                 target_family=target_family,
                 target_depths_by_generation=target_depths_by_generation,
+                target_profile_ids_by_generation=(
+                    target_profile_ids_by_generation),
                 external_source_evidence_digest=(
                     external_source_evidence_digest),
                 include_stitch_treatment_comparison=(
@@ -3917,6 +3921,7 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
         target_family: str = TEXT_COHORT_FAMILY,
         target_depths_by_generation: Sequence[Any] | None = None,
+        target_profile_ids_by_generation: Sequence[Any] | None = None,
         external_source: bool = False,
         external_source_directory: str | Path | None = None,
         include_stitch_treatment_comparison: bool = False,
@@ -3994,6 +3999,7 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         target_tasks_per_generation=target_tasks_per_generation,
         target_family=target_family,
         target_depths_by_generation=target_depths_by_generation,
+        target_profile_ids_by_generation=target_profile_ids_by_generation,
         external_source_evidence_digest=(external_evidence["evidence_digest"]
             if external_evidence is not None else None),
         include_stitch_treatment_comparison=(
@@ -4013,6 +4019,7 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         target_tasks_per_generation=target_tasks_per_generation,
         target_family=target_family,
         target_depths_by_generation=target_depths_by_generation,
+        target_profile_ids_by_generation=target_profile_ids_by_generation,
         external_source_evidence_digest=(external_evidence["evidence_digest"]
             if external_evidence is not None else None),
         include_stitch_treatment_comparison=(
@@ -4244,6 +4251,9 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
     if target_depths_by_generation is not None:
         confirmatory_payload["target_depths_by_generation"] = list(
             target_depths_by_generation)
+    if target_profile_ids_by_generation is not None:
+        confirmatory_payload["target_profile_ids_by_generation"] = list(
+            target_profile_ids_by_generation)
     if external_evidence is not None:
         confirmatory_payload["external_source_evidence_digest"] = (
             external_evidence["evidence_digest"])
@@ -4645,6 +4655,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=("optional frozen text depth schedule: three scalar depths "
             "(2,2,2), or three semicolon-separated per-task rows "
             "(1,1,2,2,3,3;1,1,2,2,3,3;1,1,2,2,3,3)"))
+    parser.add_argument("--target-profile-ids-by-generation",
+        help=("optional text operator-profile schedule, with comma-separated "
+            "profile IDs within each generation and semicolons between "
+            "generations"))
     parser.add_argument("--external-source", action="store_true",
         help="use a custodian-verified prior typed-sequence archive")
     parser.add_argument("--external-source-directory", type=Path,
@@ -4665,11 +4679,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             depth_schedule = [int(value) for value in
                 args.target_depths_by_generation.split(",")]
+        if args.target_profile_ids_by_generation is None:
+            profile_schedule = None
+        else:
+            profile_schedule = [row.split(",")
+                for row in args.target_profile_ids_by_generation.split(";")]
         result = run_cumulative_acquisition_lifecycle(
             repository_root=args.repository_root,
             target_tasks_per_generation=(args.target_tasks_per_generation),
             target_family=args.target_family,
             target_depths_by_generation=depth_schedule,
+            target_profile_ids_by_generation=profile_schedule,
             external_source=args.external_source,
             external_source_directory=args.external_source_directory,
             include_stitch_treatment_comparison=(
@@ -4699,6 +4719,7 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
         target_family: str = TEXT_COHORT_FAMILY,
         target_depths_by_generation: Sequence[Any] | None = None,
+        target_profile_ids_by_generation: Sequence[Any] | None = None,
         external_source_evidence_digest: str | None = None,
         include_stitch_treatment_comparison: bool = False,
         include_procedure_history_treatment: bool = False
@@ -4738,6 +4759,22 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
                 flat_schedule or task_schedule):
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_target_depth_schedule_invalid")
+    profile_schedule = None
+    if target_profile_ids_by_generation is not None:
+        if (target_depths_by_generation is not None
+                or target_family != TEXT_COHORT_FAMILY
+                or not isinstance(target_profile_ids_by_generation,
+                    (tuple, list))
+                or len(target_profile_ids_by_generation) != 3
+                or any(not isinstance(row, (tuple, list))
+                    or len(row) != target_tasks_per_generation
+                    or any(profile_id not in TEXT_PROFILE_DEPTHS
+                        for profile_id in row)
+                    for row in target_profile_ids_by_generation)):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_target_profile_schedule_invalid")
+        profile_schedule = [list(row)
+            for row in target_profile_ids_by_generation]
     if (external_source_evidence_digest is not None
             and (target_family != SEQUENCE_COHORT_FAMILY
                 or not isinstance(external_source_evidence_digest, str)
@@ -4770,7 +4807,10 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
             for row in sequence_depths]
         default_generation_depths = [2, 3, 4]
     else:
-        text_depths = (list(target_depths_by_generation)
+        text_depths = ([[TEXT_PROFILE_DEPTHS[profile_id]
+                for profile_id in row] for row in profile_schedule]
+            if profile_schedule is not None else
+            list(target_depths_by_generation)
             if target_depths_by_generation is not None else [1, 2, 3])
         target_task_depth_counts = []
         for depths in text_depths:
@@ -4793,6 +4833,9 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
         "target_tasks_per_condition_generation": target_tasks_per_generation,
         "target_family": target_family,
         "target_depths_by_generation": (
+            [[TEXT_PROFILE_DEPTHS[profile_id] for profile_id in row]
+                for row in profile_schedule]
+            if profile_schedule is not None else
             list(target_depths_by_generation)
             if target_depths_by_generation is not None
             else default_generation_depths),
@@ -4822,6 +4865,8 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
         "gpu": False,
         "authority": False,
     }
+    if profile_schedule is not None:
+        design["target_profile_ids_by_generation"] = profile_schedule
     if include_stitch_treatment_comparison:
         design["stitch_treatment_comparison"] = {
             "schema_version":

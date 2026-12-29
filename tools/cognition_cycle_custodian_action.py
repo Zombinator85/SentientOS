@@ -132,19 +132,12 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
     if (action == "prepare_binary_history_baseline"
             and set(request) == fields[action] | {"bundle_name"}):
         valid_fields = True
-    if (action == "prepare_confirmatory"
-            and set(request) == fields[action]
-                | {"external_source_evidence_digest"}):
-        valid_fields = True
-    if (action == "prepare_confirmatory"
-            and set(request) == fields[action]
-                | {"target_depths_by_generation"}):
-        valid_fields = True
-    if (action == "prepare_confirmatory"
-            and set(request) == fields[action]
-                | {"external_source_evidence_digest",
-                    "target_depths_by_generation"}):
-        valid_fields = True
+    if action == "prepare_confirmatory":
+        optional = {"external_source_evidence_digest",
+            "target_depths_by_generation",
+            "target_profile_ids_by_generation"}
+        valid_fields = (set(fields[action]).issubset(request)
+            and set(request).issubset(set(fields[action]) | optional))
     if (action == "publish_library_inventory"
             and set(request) == fields[action] | {"output_type"}):
         valid_fields = True
@@ -211,6 +204,18 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
                             for depths in schedule)))):
             raise CognitionCycleCustodianActionError(
                 "cycle_custodian_target_depth_schedule_invalid")
+        profile_schedule = request.get("target_profile_ids_by_generation")
+        if profile_schedule is not None:
+            from tools.prepare_cognition_cycle_cohort import TEXT_PROFILE_DEPTHS
+            if (schedule is not None or target_family != "text-procedure-v1"
+                    or not isinstance(profile_schedule, list)
+                    or len(profile_schedule) != 3
+                    or any(not isinstance(row, list) or len(row) != task_count
+                        or any(profile_id not in TEXT_PROFILE_DEPTHS
+                            for profile_id in row)
+                        for row in profile_schedule)):
+                raise CognitionCycleCustodianActionError(
+                    "cycle_custodian_target_profile_schedule_invalid")
     if action == "prepare_binary_history_baseline" and "bundle_name" in request:
         from tools.prepare_binary_policy_history_baseline import (
             FREEZE_NAME, VERSIONED_FREEZE_NAME,
@@ -687,6 +692,8 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
             target_family=request["target_family"],
             target_depths_by_generation=request.get(
                 "target_depths_by_generation"),
+            target_profile_ids_by_generation=request.get(
+                "target_profile_ids_by_generation"),
             external_source_evidence_digest=request.get(
                 "external_source_evidence_digest"))
     if action == "prepare_binary_history_baseline":

@@ -29,6 +29,8 @@ from tools.prepare_cognition_cycle_cohort import (
     prepare_cycle_seed_cohort,
     prepare_sequence_cycle_cohort,
     prepare_cognition_cycle_cohort,
+    TEXT_PROFILE_CONDITIONAL_MODULO3,
+    TEXT_PROFILE_DOUBLE_CONDITIONAL_MODULO3,
     _task,
     verify_cohort_matches_design,
 )
@@ -110,6 +112,40 @@ def test_generated_text_target_is_representable_by_actual_search_grammar(depth):
         candidate_digest=target_digest)
 
 
+@pytest.mark.parametrize(("profile_id", "depth"), [
+    (TEXT_PROFILE_CONDITIONAL_MODULO3, 2),
+    (TEXT_PROFILE_DOUBLE_CONDITIONAL_MODULO3, 3),
+])
+def test_modulo3_profiles_are_searchable_balanced_and_minimum_depth(
+        profile_id, depth):
+    task = _task(generation=1, task_index=0, program_depth=depth,
+        operator_profile_id=profile_id)
+    visible = [{"input": row["input"],
+        "expected_output": cycle_scorer._reference_answer(task, row["input"])}
+        for row in task["probe_rows"]
+        if row["role"] in {"acquisition", "qualification"}]
+    heldout = [row for row in task["probe_rows"] if row["role"] == "heldout"]
+    heldout_answers = [cycle_scorer._reference_answer(task, row["input"])
+        for row in heldout]
+    words = tuple(sorted({word for row in task["probe_rows"]
+        if row["role"] == "acquisition" for word in row["input"].split()}))
+    target_digest = runner_candidates._digest(task["program"])
+    target_candidate = next((program for _, program
+        in runner_candidates._candidate_programs(
+            words, runner_candidates.DEFAULT_STRATEGY_ORDER)
+        if runner_candidates._digest(program) == target_digest), None)
+
+    assert task["program"][-1]["op"] == "text_length_modulo"
+    assert task["program"][-1]["modulus"] == 3
+    assert len(heldout_answers) == 8
+    assert sum(heldout_answers) == 4
+    assert target_candidate == task["program"]
+    assert runner_candidates._fits(target_candidate, visible,
+        candidate_digest=target_digest)
+    assert audit_text_candidate_minimum_depth(task=task)[
+        "minimum_depth_verified"] is True
+
+
 @pytest.mark.parametrize("depth", [2, 3])
 def test_generated_composed_text_tasks_reject_actual_one_stage_shortcuts(depth):
     task = _task(generation=max(1, depth - 1), task_index=0,
@@ -188,6 +224,35 @@ def test_generated_text_heldout_probes_balance_and_partition_candidates(depth):
     assert target_found
     assert len(visible_fit_predictions) > 1
     assert target_match_count < candidate_count
+
+
+def test_prepared_roster_binds_novel_related_profile_schedule():
+    design_digest = "sha256:" + "d" * 64
+    schedule = [
+        [TEXT_PROFILE_CONDITIONAL_MODULO3] * 2,
+        [TEXT_PROFILE_DOUBLE_CONDITIONAL_MODULO3] * 2,
+        [TEXT_PROFILE_DOUBLE_CONDITIONAL_MODULO3] * 2,
+    ]
+    cohort, audit = prepare_cognition_cycle_cohort(
+        cycle_design_digest=design_digest,
+        target_profile_ids_by_generation=schedule)
+
+    assert cohort["target_profile_ids_by_generation"] == schedule
+    assert cohort["target_depths_by_generation"] == [[2, 2], [3, 3], [3, 3]]
+    assert [row["minimum_program_depth"] for row in
+        audit["generation_rows"]] == [2, 3, 3]
+    assert all(row["minimum_candidate_depth_verified"]
+        for row in audit["generation_rows"])
+    assert verify_cohort_matches_design(cohort=cohort,
+        cycle_design_digest=design_digest)["roster_digest"] == (
+            audit["roster_digest"])
+
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_profile_depth_schedule_conflict"):
+        prepare_cognition_cycle_cohort(
+            cycle_design_digest=design_digest,
+            target_depths_by_generation=[2, 3, 3],
+            target_profile_ids_by_generation=schedule)
 
 
 def test_prepared_roster_binds_a_same_depth_schedule():

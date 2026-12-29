@@ -396,6 +396,7 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
         target_family: str = TEXT_COHORT_FAMILY,
         target_depths_by_generation: Sequence[Any] | None = None,
+        target_profile_ids_by_generation: Sequence[Any] | None = None,
         external_source_evidence_digest: str | None = None
         ) -> dict[str, Any]:
     """Generate disjoint confirmatory rosters bound to the source archive."""
@@ -443,7 +444,9 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
         cohort, cohort_audit = prepare_cognition_cycle_cohort(
             cycle_design_digest=cycle_design_digest,
             target_tasks_per_generation=target_tasks_per_generation,
-            target_depths_by_generation=target_depths_by_generation)
+            target_depths_by_generation=target_depths_by_generation,
+            target_profile_ids_by_generation=(
+                target_profile_ids_by_generation))
         sequence_audit = None
     elif target_family == SEQUENCE_COHORT_FAMILY:
         if target_tasks_per_generation not in {

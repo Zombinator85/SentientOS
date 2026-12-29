@@ -20,6 +20,8 @@ from tools.score_boolean_procedure_cycle_independent import (
     MAX_TARGET_TASKS_PER_GENERATION,
     MIN_TARGET_TASKS_PER_GENERATION,
     TEXT_CANDIDATE_GRAMMAR,
+    TEXT_OPERATOR_PROFILE_DEPTHS,
+    TEXT_OPERATOR_PROFILE_OPERATORS,
     TASK_SCHEMA_V2,
     BooleanProcedureScoreError,
     audit_text_candidate_minimum_depth,
@@ -67,6 +69,10 @@ _MAX_SEQUENCE_PREFREEZE_CANDIDATES = (
 _MAX_TEXT_HELDOUT_CANDIDATE_PROGRAMS = 100_000
 _MAX_TEXT_HELDOUT_INPUTS = 16_384
 _TEXT_HELDOUT_PROBE_COUNT = 8
+TEXT_PROFILE_CONDITIONAL_MODULO3 = "conditional-modulo3"
+TEXT_PROFILE_DOUBLE_CONDITIONAL_MODULO3 = "double-conditional-modulo3"
+TEXT_PROFILE_DEPTHS = TEXT_OPERATOR_PROFILE_DEPTHS
+_TEXT_PROFILE_OPERATORS = TEXT_OPERATOR_PROFILE_OPERATORS
 
 
 def sequence_target_depth_schedule(*, target_tasks_per_generation: int
@@ -880,7 +886,8 @@ def audit_sequence_cycle_minimum_depth(*, cohort: Mapping[str, Any],
 
 
 def _task(*, generation: int, task_index: int,
-        program_depth: int | None = None) -> dict[str, Any]:
+        program_depth: int | None = None,
+        operator_profile_id: str | None = None) -> dict[str, Any]:
     nonce = secrets.token_hex(32)
     task_suffix = f"g{generation}-t{task_index}-{nonce[:8]}"
     probes: list[dict[str, Any]] = []
@@ -954,6 +961,21 @@ def _task(*, generation: int, task_index: int,
     else:
         raise ValueError("cognition_cycle_generation_index_invalid")
 
+    if operator_profile_id is not None:
+        expected_depth = TEXT_PROFILE_DEPTHS.get(operator_profile_id)
+        if (expected_depth is None or expected_depth != program_depth
+                or len(program) != expected_depth):
+            raise ValueError("cognition_cycle_operator_profile_invalid")
+        rewrite_targets = [operation["target_token"]
+            for operation in program
+            if operation["op"] == "text_replace_after_token"]
+        if (not rewrite_targets
+                or len(rewrite_targets) != expected_depth - 1):
+            raise ValueError("cognition_cycle_operator_profile_invalid")
+        residue = (len(acquisition[0]) - len(rewrite_targets[0])) % 3
+        program[-1] = {"op": "text_length_modulo", "modulus": 3,
+            "residue": residue}
+
     for index, value in enumerate(acquisition):
         add("acquisition", f"a{index}", value)
     for index, value in enumerate(qualification):
@@ -990,7 +1012,8 @@ def _task(*, generation: int, task_index: int,
 
 def prepare_cognition_cycle_cohort(*, cycle_design_digest: str,
         target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
-        target_depths_by_generation: Sequence[Any] | None = None
+        target_depths_by_generation: Sequence[Any] | None = None,
+        target_profile_ids_by_generation: Sequence[Any] | None = None
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build a fresh matched 7-arm, 3-generation private roster in memory."""
     if (not isinstance(cycle_design_digest, str)
@@ -1019,13 +1042,37 @@ def prepare_cognition_cycle_cohort(*, cycle_design_digest: str,
     else:
         target_depths = [list(depths) if isinstance(depths, (tuple, list))
             else depths for depths in target_depths_by_generation]
+    if target_profile_ids_by_generation is not None:
+        if target_depths_by_generation is not None:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_profile_depth_schedule_conflict")
+        if (not isinstance(target_profile_ids_by_generation, (tuple, list))
+                or len(target_profile_ids_by_generation) != 3
+                or any(not isinstance(row, (tuple, list))
+                    or len(row) != target_tasks_per_generation
+                    or any(profile_id not in TEXT_PROFILE_DEPTHS
+                        for profile_id in row)
+                    for row in target_profile_ids_by_generation)):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_target_profile_schedule_invalid")
+        target_profile_ids = [list(row)
+            for row in target_profile_ids_by_generation]
+        target_depths = [[TEXT_PROFILE_DEPTHS[profile_id]
+            for profile_id in row] for row in target_profile_ids]
+    else:
+        target_profile_ids = None
+
     generations = []
     for index in range(3):
         task_depths = (target_depths[index]
             if isinstance(target_depths[index], list)
             else [target_depths[index]] * target_tasks_per_generation)
+        task_profiles = (target_profile_ids[index]
+            if target_profile_ids is not None else
+            [None] * target_tasks_per_generation)
         tasks = [_task(generation=index, task_index=task_index,
-            program_depth=task_depths[task_index])
+            program_depth=task_depths[task_index],
+            operator_profile_id=task_profiles[task_index])
             for task_index in range(target_tasks_per_generation)]
         generations.append({"generation_index": index,
             "generation_id": f"generation-{index}",
@@ -1040,7 +1087,19 @@ def prepare_cognition_cycle_cohort(*, cycle_design_digest: str,
         "conditions": list(CYCLE_CONDITIONS),
         "generations": generations,
     }
+    if target_profile_ids is not None:
+        cohort["target_profile_ids_by_generation"] = target_profile_ids
     audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
+    if target_profile_ids is not None:
+        for generation_index, generation in enumerate(generations):
+            tasks = generation["tasks_by_condition"][CYCLE_CONDITIONS[0]]
+            for task_index, task in enumerate(tasks):
+                profile_id = target_profile_ids[generation_index][task_index]
+                operator_names = tuple(operation.get("op")
+                    for operation in task["program"])
+                if operator_names != _TEXT_PROFILE_OPERATORS[profile_id]:
+                    raise BooleanProcedureScoreError(
+                        "boolean_cycle_generated_profile_mismatch")
     if (audit["generation_count"] != 3
             or audit["unique_task_count"] != 3 * target_tasks_per_generation
             or not audit["matched_task_rosters_verified"]
@@ -1062,6 +1121,29 @@ def verify_cohort_matches_design(*, cohort: Mapping[str, Any],
                 <= MAX_TARGET_TASKS_PER_GENERATION):
         raise BooleanProcedureScoreError(
             "boolean_cycle_target_task_count_invalid")
+    profile_schedule = cohort.get("target_profile_ids_by_generation")
+    if profile_schedule is not None:
+        if (not isinstance(profile_schedule, list) or len(profile_schedule) != 3
+                or any(not isinstance(row, list) or len(row) != target_count
+                    or any(profile_id not in TEXT_PROFILE_DEPTHS
+                        for profile_id in row)
+                    for row in profile_schedule)):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_target_profile_schedule_invalid")
+        depth_schedule = cohort.get("target_depths_by_generation")
+        expected_depths = [[TEXT_PROFILE_DEPTHS[profile_id]
+            for profile_id in row] for row in profile_schedule]
+        if depth_schedule != expected_depths:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_roster_profile_depth_mismatch")
+        for generation_index, generation in enumerate(
+                cohort.get("generations", [])):
+            tasks = generation["tasks_by_condition"][CYCLE_CONDITIONS[0]]
+            for task_index, task in enumerate(tasks):
+                if tuple(operation.get("op") for operation in task["program"])                         != _TEXT_PROFILE_OPERATORS[
+                            profile_schedule[generation_index][task_index]]:
+                    raise BooleanProcedureScoreError(
+                        "boolean_cycle_roster_profile_mismatch")
     audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
     if audit["unique_task_count"] != 3 * target_count:
         raise BooleanProcedureScoreError("boolean_cycle_task_count_mismatch")

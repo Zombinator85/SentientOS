@@ -35,7 +35,18 @@ _MAX_INT = 1_000_000
 _MAX_STRING = 4096
 _MAX_SEQUENCE = 256
 _MAX_PROGRAM = 16
-TEXT_CANDIDATE_GRAMMAR = "sentientos.text_candidate_grammar:tokens-v1"
+TEXT_CANDIDATE_GRAMMAR = "sentientos.text_candidate_grammar:tokens-v2"
+TEXT_OPERATOR_PROFILE_DEPTHS = {
+    "conditional-modulo3": 2,
+    "double-conditional-modulo3": 3,
+}
+TEXT_OPERATOR_PROFILE_OPERATORS = {
+    "conditional-modulo3": (
+        "text_replace_after_token", "text_length_modulo"),
+    "double-conditional-modulo3": (
+        "text_replace_after_token", "text_replace_after_token",
+        "text_length_modulo"),
+}
 TEXT_MODULO_CANDIDATE_GRAMMAR = (
     "sentientos.text_modulo_candidate_grammar:tokens-v1")
 SEQUENCE_CANDIDATE_GRAMMAR = (
@@ -439,12 +450,16 @@ def audit_boolean_procedure_cycle_roster(*,
     expected_fields = {"schema_version", "cohort_id", "cycle_design_digest",
         "target_tasks_per_generation", "conditions", "generations"}
     scheduled_fields = expected_fields | {"target_depths_by_generation"}
+    profiled_fields = scheduled_fields | {"target_profile_ids_by_generation"}
     schedule = (cohort.get("target_depths_by_generation")
+        if isinstance(cohort, Mapping) else None)
+    profile_schedule = (cohort.get("target_profile_ids_by_generation")
         if isinstance(cohort, Mapping) else None)
     target_count = (cohort.get("target_tasks_per_generation")
         if isinstance(cohort, Mapping) else None)
     if (not isinstance(cohort, Mapping)
-            or set(cohort) not in (expected_fields, scheduled_fields)
+            or set(cohort) not in (expected_fields, scheduled_fields,
+            profiled_fields)
             or cohort.get("schema_version") != ROSTER_SCHEMA
             or not isinstance(cohort.get("cohort_id"), str)
             or _ID.fullmatch(cohort["cohort_id"]) is None
@@ -461,6 +476,16 @@ def audit_boolean_procedure_cycle_roster(*,
                             and all(type(depth) is int and depth in {1, 2, 3}
                                 for depth in depths)
                             for depths in schedule))))
+            or ("target_profile_ids_by_generation" in cohort
+                and (not isinstance(profile_schedule, list)
+                    or len(profile_schedule) != 3
+                    or not isinstance(schedule, list)
+                    or any(not isinstance(row, list) or len(row) != target_count
+                        or any(profile_id not in TEXT_OPERATOR_PROFILE_DEPTHS
+                            for profile_id in row)
+                        for row in profile_schedule)
+                    or schedule != [[TEXT_OPERATOR_PROFILE_DEPTHS[profile_id]
+                        for profile_id in row] for row in profile_schedule]))
             or not isinstance(cohort.get("conditions"), list)
             or tuple(cohort["conditions"]) != CYCLE_CONDITIONS
             or any(not isinstance(condition, str)
@@ -536,8 +561,15 @@ def audit_boolean_procedure_cycle_roster(*,
         depth_certificates: list[dict[str, Any]] = []
         generation_programs: set[str] = set()
         generation_contexts: set[str] = set()
-        for task_digest in reference_digests:
+        for task_index, task_digest in enumerate(reference_digests):
             task = checked_tasks_by_digest[task_digest]
+            if profile_schedule is not None:
+                profile_id = profile_schedule[expected_index][task_index]
+                if (tuple(operation.get("op")
+                        for operation in task["program"])
+                        != TEXT_OPERATOR_PROFILE_OPERATORS[profile_id]):
+                    raise BooleanProcedureScoreError(
+                        "boolean_cycle_roster_profile_mismatch")
             if task["task_family_id"] == _CERTIFIED_TEXT_TASK_FAMILY:
                 depth_certificate = audit_text_candidate_minimum_depth(task=task)
                 if not depth_certificate["minimum_depth_verified"]:
@@ -774,10 +806,16 @@ def audit_text_candidate_minimum_depth(*, task: Mapping[str, Any]
     terminal = checked["program"][-1]
     if terminal["op"] not in {"text_contains_literal",
             "text_starts_with_literal", "text_ends_with_literal",
-            "text_length_parity"}:
+            "text_length_parity", "text_length_modulo"}:
         raise BooleanProcedureScoreError(
             "text_candidate_reference_outside_grammar")
-    if (terminal["op"] != "text_length_parity"
+    if terminal["op"] == "text_length_modulo":
+        if (terminal["modulus"] != 3
+                or type(terminal["residue"]) is not int
+                or terminal["residue"] not in range(3)):
+            raise BooleanProcedureScoreError(
+                "text_candidate_reference_outside_grammar")
+    elif (terminal["op"] != "text_length_parity"
             and terminal["value"] not in word_set):
         raise BooleanProcedureScoreError(
             "text_candidate_reference_outside_grammar")
@@ -803,6 +841,8 @@ def audit_text_candidate_minimum_depth(*, task: Mapping[str, Any]
     predicates: list[dict[str, Any]] = [
         {"op": "text_length_parity", "parity": parity}
         for parity in (0, 1)]
+    predicates.extend({"op": "text_length_modulo", "modulus": 3,
+        "residue": residue} for residue in range(3))
     for word in words:
         predicates.extend((
             {"op": "text_contains_literal", "value": word},
