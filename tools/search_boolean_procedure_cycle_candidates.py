@@ -252,7 +252,9 @@ def _candidate_programs(words: Sequence[str],
         strategy_order: Sequence[str]) -> Iterable[tuple[str, list[dict[str, Any]]]]:
     predicates = tuple(_predicates(words))
     length_predicates = tuple(predicate for predicate in predicates
-        if predicate["op"] == "text_length_parity")
+        if predicate["op"] == "text_length_parity"
+            or (predicate["op"] == "text_length_modulo"
+                and predicate["modulus"] == 3))
     rewrites = tuple(_conditional_rewrites(words))
     for strategy_id in strategy_order:
         if strategy_id == "text_literal_predicate":

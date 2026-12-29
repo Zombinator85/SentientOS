@@ -190,6 +190,38 @@ def test_custodian_validates_optional_text_depth_schedule():
             "target_depths_by_generation": [[1, 2, 3] for _ in range(3)]})
 
 
+def test_custodian_validates_and_passes_profile_schedule(monkeypatch):
+    request = {"action": "prepare_confirmatory",
+        "cycle_design_digest": "sha256:" + "a" * 64,
+        "seed_design_digest": "sha256:" + "b" * 64,
+        "protocol_digest": "sha256:" + "c" * 64,
+        "signing_key_id": "cycle-oracle-0123456789abcdef",
+        "oracle_public_key_hex": "d" * 64,
+        "target_tasks_per_generation": 2,
+        "target_family": "text-procedure-v1",
+        "target_profile_ids_by_generation": [
+            ["conditional-modulo3"] * 2,
+            ["double-conditional-modulo3"] * 2,
+            ["double-conditional-modulo3"] * 2]}
+    assert _check_request(request=request) == "prepare_confirmatory"
+    observed = {}
+    def prepare(**kwargs):
+        observed.update(kwargs)
+        return {"authority": False}
+    from tools import prepare_cognition_cycle_frozen_cohorts
+    monkeypatch.setattr(prepare_cognition_cycle_frozen_cohorts,
+        "prepare_and_freeze_cycle_cohorts", prepare)
+    assert _execute(request=request,
+        action=_check_request(request=request)) == {"authority": False}
+    assert observed["target_profile_ids_by_generation"] == request[
+        "target_profile_ids_by_generation"]
+    with pytest.raises(CognitionCycleCustodianActionError,
+            match="cycle_custodian_target_profile_schedule_invalid"):
+        _check_request(request={**request,
+            "target_profile_ids_by_generation": [
+                ["unknown"] * 2, ["unknown"] * 2, ["unknown"] * 2]})
+
+
 def test_custodian_action_passes_frozen_task_count_to_cohort_builder(
         monkeypatch):
     observed = {}

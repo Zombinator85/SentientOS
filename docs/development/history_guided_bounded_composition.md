@@ -43,3 +43,20 @@ therefore does not validate reduced pre-search enumeration here. This path
 remains fixture-verified infrastructure until a result binds complete pair
 coverage and measures the full inventory and history-bank costs against an
 appropriate control.
+
+
+## Coverage audit for the pre-enumeration pair selector
+
+A metadata-only aggregate check of saved history banks found 752 outcome
+records across five banks with source archives. Those archives contain 53
+eligible same-context ordered source pairs in total. None of the saved outcome
+records used the selector's exact `pair_...` strategy identity, and every
+record reported zero pair evaluations. The banks therefore provide no exact
+ordered-pair coverage for the pre-enumeration selector. Gen 3 post-search
+strategy outcomes and Gen 5 shared-search records remain distinct evidence.
+
+This check counted saved archive and outcome metadata only. It did not
+revalidate the records' score receipts, open private answers, or rerun any
+cohort. A future pair-history trial still needs a frozen roster and a
+receipt-verified, independently scored outcome for every eligible pair before
+history can guide pre-enumeration.

@@ -191,6 +191,34 @@ def test_protocol_plan_binds_per_task_depth_distribution():
             target_depths_by_generation=[[1, 2, 3]] * 3)
 
 
+def test_protocol_plan_binds_novel_related_operator_profile_schedule():
+    root = Path(__file__).resolve().parents[1]
+    from tools.prepare_cognition_cycle_cohort import (
+        TEXT_PROFILE_CONDITIONAL_MODULO3 as profile2,
+        TEXT_PROFILE_DOUBLE_CONDITIONAL_MODULO3 as profile3,
+    )
+    schedule = [[profile2, profile2], [profile3, profile3],
+        [profile3, profile3]]
+    plan = build_lifecycle_protocol_plan(repository_root=root,
+        target_profile_ids_by_generation=schedule,
+        include_procedure_history_treatment=True)
+    assert plan["manifest"]["target_profile_ids_by_generation"] == schedule
+    assert plan["manifest"]["target_depths_by_generation"] == [
+        [2, 2], [3, 3], [3, 3]]
+    ordinary = build_lifecycle_protocol_plan(repository_root=root)
+    assert plan["protocol_digest"] != ordinary["protocol_digest"]
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_target_profile_schedule_invalid"):
+        build_lifecycle_protocol_plan(repository_root=root,
+            target_profile_ids_by_generation=[[profile2], [profile3],
+                [profile3]])
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_target_profile_schedule_invalid"):
+        build_lifecycle_protocol_plan(repository_root=root,
+            target_depths_by_generation=[2, 3, 3],
+            target_profile_ids_by_generation=schedule)
+
+
 def test_stitch_treatment_protocol_is_opt_in_and_has_bound_close_stages():
     root = Path(__file__).resolve().parents[1]
     ordinary = build_lifecycle_protocol_plan(repository_root=root,
@@ -1099,6 +1127,7 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
                 target_tasks_per_generation=2,
                 target_family="text-procedure-v1",
                 target_depths_by_generation=None,
+                target_profile_ids_by_generation=None,
                 external_source_evidence_digest=None,
                 include_stitch_treatment_comparison=False,
                 include_procedure_history_treatment=False):
@@ -1107,6 +1136,8 @@ def test_full_lifecycle_coordinator_orders_all_stages_without_real_children(
                 target_tasks_per_generation=target_tasks_per_generation,
                 target_family=target_family,
                 target_depths_by_generation=target_depths_by_generation,
+                target_profile_ids_by_generation=(
+                    target_profile_ids_by_generation),
                 external_source_evidence_digest=(
                     external_source_evidence_digest),
                 include_stitch_treatment_comparison=(
@@ -1250,6 +1281,7 @@ def test_procedure_history_lifecycle_feeds_each_closed_archive_forward(
         def run_os_boundary_preflight(self, *,
                 target_tasks_per_generation=2, target_family="text-procedure-v1",
                 target_depths_by_generation=None,
+                target_profile_ids_by_generation=None,
                 external_source_evidence_digest=None,
                 include_stitch_treatment_comparison=False,
                 include_procedure_history_treatment=False):
@@ -1258,6 +1290,8 @@ def test_procedure_history_lifecycle_feeds_each_closed_archive_forward(
                 target_tasks_per_generation=target_tasks_per_generation,
                 target_family=target_family,
                 target_depths_by_generation=target_depths_by_generation,
+                target_profile_ids_by_generation=(
+                    target_profile_ids_by_generation),
                 external_source_evidence_digest=(
                     external_source_evidence_digest),
                 include_stitch_treatment_comparison=(
@@ -1521,6 +1555,7 @@ def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
                 target_tasks_per_generation=2,
                 target_family="sequence-procedure-typed-v1",
                 target_depths_by_generation=None,
+                target_profile_ids_by_generation=None,
                 external_source_evidence_digest=None,
                 include_stitch_treatment_comparison=False,
                 include_procedure_history_treatment=False):
@@ -1528,6 +1563,8 @@ def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
                 target_tasks_per_generation=target_tasks_per_generation,
                 target_family=target_family,
                 target_depths_by_generation=target_depths_by_generation,
+                target_profile_ids_by_generation=(
+                    target_profile_ids_by_generation),
                 external_source_evidence_digest=(
                     external_source_evidence_digest),
                 include_stitch_treatment_comparison=(
