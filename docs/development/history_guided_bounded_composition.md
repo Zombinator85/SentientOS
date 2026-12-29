@@ -30,19 +30,20 @@ post-search support-fit inventory. This workbench selects from a separately
 bound ordered source-pair inventory and requires independently scored history
 for every eligible pair. Reusing the generation-three records would require
 an independently verified identity mapping and complete pair coverage; the
-existing public result does not establish either. Until those conditions are
-met, the generation-three result supports only its reported selection result,
-not reduced work from this pre-search mechanism.
+existing public result does not establish either. The later exact-profile
+bank and matched evaluation below validate coverage and selector wiring for
+one frozen inventory, but do not show improved qualification or complete
+lifecycle savings.
 
 The public multi-target generation-five result reports 142 independently
 replayed candidate-outcome records in its history phase and 1,400 ordered-pair
 evaluations shared by its paired evaluation arms. It does not publish or bind a
 complete ordered source-pair identity roster for this selector, and its search
 is shared rather than a comparison of pre-search enumeration strategies. It
-therefore does not validate reduced pre-search enumeration here. This path
-remains fixture-verified infrastructure until a result binds complete pair
-coverage and measures the full inventory and history-bank costs against an
-appropriate control.
+therefore does not validate reduced pre-search enumeration here. The later
+exact-profile bank and matched evaluation below provide relevant evidence for
+one inventory; they do not establish a benefit across other archives or
+profiles.
 
 
 ## Coverage audit for the pre-enumeration pair selector
@@ -56,33 +57,22 @@ ordered-pair coverage for the pre-enumeration selector. Gen 3 post-search
 strategy outcomes and Gen 5 shared-search records remain distinct evidence.
 
 This check counted saved archive and outcome metadata only. It did not
-revalidate the records' score receipts, open private answers, or rerun any
-cohort. A first bounded CPU trial now binds a frozen four-pair roster to
-eight independently scored outcomes and compares history-on with
-history-withheld on four fresh matched tasks. The signed aggregate and cost
-limits are documented in [ordered-pair history selection](ordered_pair_history_selection_cpu_v1_result.md).
-It establishes exact coverage for that trial's four-pair inventory, not
-coverage for other archives. The result found two task-mismatched selections,
-no reduction in ordered-pair evaluations, and higher measured evaluation
-process time with history enabled.
+revalidate those records' score receipts, open private answers, or rerun any
+cohort. It described the banks available before the later exact-profile pair
+pilot.
 
-## Support-fit fallback implementation
+The later [exact-profile bank preflight](native_pair_history_exact_profile_bank_cpu_preflight.md)
+bound one frozen four-pair inventory to eight independently scored outcomes,
+two for every eligible pair. This establishes complete coverage only for that
+archive, inventory, and task profile. The separate
+[matched evaluation](native_pair_history_exact_profile_matched_evaluation.md)
+found 2/4 tasks qualified with history versus 4/4 with history withheld. The
+history selector ranked the default pair from the bank evidence but did not
+improve qualification. Worker costs were recorded; setup, bank scoring, and
+other lifecycle costs remain incomplete. The support-fit fallback was not an
+arm in that experiment, and the saved-response support diagnostic is not a
+scored fallback result.
 
-The ordered-pair pilot found two fresh tasks where complete history selected a
-pair that failed the task's support gate. The opt-in
-`search_compositions_with_support_fit_fallback` helper now probes the
-history-selected candidate on the authorized support examples and performs an
-exhaustive search over the same frozen archive and pair inventory if that
-candidate does not fit. It binds the support packet digest, primary search,
-fallback search, and total pair-evaluation count in its replayable result.
-The caller supplies both the per-search cap and an explicit total pair budget;
-the helper rejects a budget that cannot cover both the primary search and a
-full bounded fallback.
-
-This helper does not qualify candidates or access held-out answers. The
-history-selected probe and any fallback search are separately counted; a
-caller must charge both. Fixture tests cover matching, task-mismatched, and
-incomplete-history paths. They validate the policy wiring only. A fresh
-independently scored roster is still required to measure whether the fallback
-restores the two observed negative-transfer cases and whether its costs are
-worth the additional search.
+The old input pool has only five unused values. Any fresh matched evaluation
+needs a disjoint pool and, if it changes the declared profile, a new
+independently scored bank bound to that profile.
