@@ -18,9 +18,9 @@ The four evaluation tasks used the same declared profile as the two history task
 | Exact-profile history on | 2/4 | 8/8 across the two qualified tasks | 4 | 32 | 48 |
 | History withheld | 4/4 | 16/16 | 16 | 128 | 0 |
 
-History did **not** change the selected strategy from the declared default on any task. The selected pair matched the target on 2/4 history-on tasks; the other two were counted as negative-transfer tasks. In the history-withheld arm, the exhaustive search found a qualifying target candidate for all four tasks.
+History did **not** change the chosen strategy ID from the declared default on any task. The history data were not a no-op, though: the signed source-bank receipt contains two observations per pair. The default pair qualified on 2/2 source tasks; each of the other three pairs qualified on 0/2. All four pairs had the same recorded source costs (two pair evaluations, eight candidate-example evaluations, and four feedback labels). The selector ranks qualification rate first, so these outcomes made the default pair the unique empirical winner. The `history_selection_changed_from_default: false` aggregate means the chosen ID did not switch away from the default; it does not mean the selector ignored or lacked outcome evidence.
 
-Thus the bank and pre-enumeration route were available, and they reduced the observed pair and candidate-example search counts. But this run provides no evidence that earlier outcomes changed the choice or improved acquisition. The history-on arm qualified fewer tasks. The held-out results are conditional on qualification and do not erase the two qualification failures.
+On the fresh target tasks, the selected pair matched the target on 2/4 history-on tasks; the other two were counted as negative-transfer tasks. In the history-withheld arm, exhaustive search found a qualifying target candidate for all four tasks. The bank and pre-enumeration route were available and reduced observed pair and candidate-example search counts, while the history-on arm qualified fewer tasks. Held-out results are conditional on qualification and do not erase the two qualification failures.
 
 ## Recorded process costs
 
@@ -37,8 +37,8 @@ The shared evaluation scorer process was measured coarsely at 0.02 seconds wall 
 
 ## Interpretation and next diagnostic
 
-This is a small, single-profile, four-task negative-transfer result. It is not evidence of durable learning, improved acquisition efficiency, or general transfer. It does show why counting only reduced search work would be misleading: the history-on arm spent less candidate-example work and qualified only half as many tasks.
+This is a small, single-profile, four-task negative-transfer result. It is not evidence of durable learning, improved acquisition efficiency, or general transfer. It shows that history-based ranking can confirm the default from prior source outcomes while that same pair transfers to only half of these fresh targets. Counting only reduced search work would miss that loss in qualification.
 
-The immediate follow-up should diagnose the selector’s unchanged default choice and the two mismatched pairs before increasing the roster or expanding composition. Keep history-on and history-withheld inventories and qualification gates matched, and account for history-bank creation and scoring costs. A future result should report selector decisions and negative transfer alongside candidate work and end-to-end costs.
+The next useful experiment should test the stability of that source-bank ranking on a larger, still matched set of fresh targets and source outcomes. Keep history-on and history-withheld inventories and qualification gates matched, and account for history-bank creation and scoring costs. Report whether history changes the selected ID separately from whether it changes the ranking, alongside negative transfer, candidate work, and end-to-end costs.
 
 No GPU, CUDA, or model inference was used.
