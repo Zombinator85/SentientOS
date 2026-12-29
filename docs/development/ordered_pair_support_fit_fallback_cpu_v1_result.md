@@ -49,7 +49,7 @@ The history-enabled policy used 31.25% fewer candidate-example executions when i
 
 The reused source history bank was generated from an input pool declared as `[-50, 50]`; this pilot's target protocol declared `[20001, 50000]`. Both carry the same task-profile digest, but that digest binds task family, input and output types, operator sequence, and composition depth. It deliberately omits the numeric input range.
 
-The independently scored result remains valid for its frozen targets and matched controls. However, “exact profile” here means an exact match under the encoded structural profile, not a matched numeric input domain. This pilot therefore does not establish that source-history rankings transfer across the range change or estimate performance with a range-matched bank. A confirmatory comparison should either use the same declared domain for bank and targets or preregister and justify range-invariance as part of its task-family definition.
+The independently scored result remains valid for its frozen targets and matched controls. “Exact profile” here means an exact match under the encoded structural profile, not a matched numeric input domain. This is a cross-range evaluation of the reused source history. The four-task roster also deliberately split targets between the history-selected relation and a different relation, so it does not isolate the effect of numeric range from relation mismatch. The observed 2/4 support-fit success and 2/4 fallback cases are small-cohort evidence for this combined transfer setting, not a range-only effect. A follow-up that isolates range transfer should hold the target-relation roster fixed and include matched same-range and shifted-range conditions.
 
 ## Measured process cost and limits
 
