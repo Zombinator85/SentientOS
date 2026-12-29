@@ -22,6 +22,12 @@ History did **not** change the chosen strategy ID from the declared default on a
 
 On the fresh target tasks, the selected pair matched the target on 2/4 history-on tasks; the other two were counted as negative-transfer tasks. In the history-withheld arm, exhaustive search found a qualifying target candidate for all four tasks. The bank and pre-enumeration route were available and reduced observed pair and candidate-example search counts, while the history-on arm qualified fewer tasks. Held-out results are conditional on qualification and do not erase the two qualification failures.
 
+## Post-hoc support-only diagnostic
+
+The saved worker responses also contain predictions for the authorized support examples. Rechecking those predictions against the support labels, without using qualification or held-out answers, found exactly one support-fitting candidate among the four exhaustive candidates for each target task. The history-selected candidate fit support on two tasks and missed on two; on both misses, the exhaustive arm had one unique support-fitting pair. The existing `search_compositions_with_support_fit_fallback` path would therefore trigger exhaustive fallback for those two tasks. Its behavior is fixture-tested in [`test_history_guided_bounded_composition.py`](../../tests/test_history_guided_bounded_composition.py), but it was not an arm in this frozen experiment. This diagnostic is not a scored fallback result and does not establish the fallback arm's qualification or lifecycle cost.
+
+The frozen input pool contained 53 unused inputs before this cohort; its six task packets consumed 48, leaving five. Another four-task target roster needs 32 disjoint inputs before adding any new source-history tasks. A follow-up therefore needs a newly frozen disjoint input pool and, if its domain changes, a matching new profile and independently scored history bank.
+
 ## Recorded process costs
 
 These are the instrumented worker costs, not complete end-to-end lifecycle costs. Wall times below are sums over worker processes, not elapsed experiment duration.
@@ -39,6 +45,6 @@ The shared evaluation scorer process was measured coarsely at 0.02 seconds wall 
 
 This is a small, single-profile, four-task negative-transfer result. It is not evidence of durable learning, improved acquisition efficiency, or general transfer. It shows that history-based ranking can confirm the default from prior source outcomes while that same pair transfers to only half of these fresh targets. Counting only reduced search work would miss that loss in qualification.
 
-The next useful experiment should test the stability of that source-bank ranking on a larger, still matched set of fresh targets and source outcomes. Keep history-on and history-withheld inventories and qualification gates matched, and account for history-bank creation and scoring costs. Report whether history changes the selected ID separately from whether it changes the ranking, alongside negative transfer, candidate work, and end-to-end costs.
+The next useful experiment should compare three matched arms on fresh tasks: history-guided selection alone, the existing support-fit fallback, and history-withheld exhaustive search. Freeze a disjoint task pool and exact-profile bank first. Keep inventories, budgets, qualification gates, and scoring identical; count bank creation, support probes, fallback search, scoring, and later acquisition costs. Report whether history changes the selected ID separately from whether it changes ranking, and include negative transfer and end-to-end costs.
 
 No GPU, CUDA, or model inference was used.
