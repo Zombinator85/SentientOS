@@ -20,6 +20,9 @@ from sentientos.experimental_procedural_skill_archive import (
     search_experimental_procedure_compositions,
     verify_experimental_procedure_archive,
 )
+from sentientos.experimental_procedural_skill import (
+    execute_experimental_candidate,
+)
 from work.acquisition_strategy_history_ablation import (
     select_experiment_acquisition_strategy,
 )
@@ -320,6 +323,140 @@ def reverify_history_guided_composition_search(*,
         "search_plan_digest": expected["search_plan_digest"],
         "history_selection_reverified": True,
         "bounded_composition_search_replayed": True,
+        "candidate_lineage_preserved": True,
+        "heldout_answers_accessed": False,
+        "authority": False}
+
+
+_SUPPORT_FALLBACK_SCHEMA = (
+    "sentientos.history_guided_composition_support_fallback:v1")
+
+
+def search_compositions_with_support_fit_fallback(*,
+        support_examples: Sequence[Mapping[str, Any]],
+        max_total_pair_evaluations: int,
+        **search_inputs: Any) -> dict[str, Any]:
+    """Fall back to the full pair inventory when a history-selected pair misses support.
+
+    The selected pair receives one support-fit probe. If it fails, the same
+    frozen archive and inventory are searched exhaustively under the same
+    per-search pair budget. This does not qualify candidates or inspect held-out
+    answers; those remain separate gates. Search and probe costs are exposed
+    separately so callers can charge the fallback rather than treating it as
+    free.
+    """
+    if (not isinstance(support_examples, Sequence)
+            or isinstance(support_examples, (str, bytes))
+            or not support_examples
+            or any(not isinstance(row, Mapping)
+                or "input" not in row or "observed_output" not in row
+                for row in support_examples)):
+        raise ValueError("composition_pair_support_examples_invalid")
+    per_search_budget = search_inputs.get("max_pair_evaluations")
+    if (type(max_total_pair_evaluations) is not int
+            or max_total_pair_evaluations < 1
+            or type(per_search_budget) is not int
+            or per_search_budget < 1
+            or max_total_pair_evaluations < 2 * per_search_budget):
+        raise ValueError("composition_pair_support_fallback_budget_invalid")
+
+    primary = search_compositions_with_strategy_history(**search_inputs)
+    archive = verify_experimental_procedure_archive(search_inputs["archive"])
+    inventory = search_inputs["pair_inventory"]
+    fallback_triggered = False
+    fallback_receipt = None
+    support_probe = None
+    final_candidates = primary["selected_candidates"]
+    search_mode = primary["search_mode"]
+
+    if primary["search_mode"] == "history_guided_pair":
+        if len(final_candidates) != 1:
+            raise ValueError("composition_pair_support_probe_candidate_invalid")
+        candidate = final_candidates[0]
+        predictions = [execute_experimental_candidate(candidate, row["input"])
+            for row in support_examples]
+        support_fit = predictions == [row["observed_output"]
+            for row in support_examples]
+        support_probe = {"candidate_digest": candidate["candidate_digest"],
+            "support_fit": support_fit,
+            "support_example_evaluations": len(support_examples)}
+        if not support_fit:
+            remaining_budget = (max_total_pair_evaluations
+                - primary["ordered_pair_evaluations"])
+            if remaining_budget < per_search_budget:
+                raise ValueError("composition_pair_support_fallback_budget_exhausted")
+            fallback_triggered = True
+            fallback_candidates, fallback_receipt = (
+                search_experimental_procedure_compositions(
+                    archive=archive,
+                    input_type=inventory["input_type"],
+                    output_type=inventory["output_type"],
+                    allowed_task_family_ids=inventory[
+                        "allowed_task_family_ids"],
+                    context_transfer_protocols=(
+                        search_inputs["context_transfer_protocols"]),
+                    max_pair_evaluations=search_inputs[
+                        "max_pair_evaluations"],
+                    allow_same_context_pairs=inventory[
+                        "allow_same_context_pairs"],
+                    preserve_components=inventory["preserve_components"],
+                    event_observer=search_inputs.get("event_observer")))
+            if not fallback_candidates:
+                raise ValueError("composition_pair_support_fallback_empty")
+            eligible_source_pairs = {
+                (row["first_skill_digest"], row["second_skill_digest"])
+                for row in inventory["pair_strategies"]}
+            if any(tuple(candidate.get("source_skill_digests", ()))
+                    not in eligible_source_pairs
+                    for candidate in fallback_candidates):
+                raise ValueError("composition_pair_support_fallback_lineage_invalid")
+            final_candidates = fallback_candidates
+            search_mode = "history_guided_pair_with_exhaustive_fallback"
+
+    fallback_pair_evaluations = (fallback_receipt[
+        "ordered_pair_evaluations"] if fallback_receipt is not None else 0)
+    semantic = {"schema_version": _SUPPORT_FALLBACK_SCHEMA,
+        "archive_digest": archive["archive_digest"],
+        "pair_inventory_digest": inventory["inventory_digest"],
+        "primary_search_plan_digest": primary["search_plan_digest"],
+        "search_mode": search_mode,
+        "fallback_triggered": fallback_triggered,
+        "fallback_reason": ("selected_pair_support_mismatch"
+            if fallback_triggered else None),
+        "max_total_pair_evaluations": max_total_pair_evaluations,
+        "support_examples_digest": _digest(list(support_examples)),
+        "support_probe": support_probe,
+        "primary_search_receipt": primary["search_receipt"],
+        "fallback_search_receipt": fallback_receipt,
+        "candidate_digests": [row["candidate_digest"]
+            for row in final_candidates],
+        "ordered_pair_evaluations": primary["ordered_pair_evaluations"]
+            + fallback_pair_evaluations,
+        "primary_ordered_pair_evaluations": primary[
+            "ordered_pair_evaluations"],
+        "fallback_ordered_pair_evaluations": fallback_pair_evaluations,
+        "history_records_scanned": primary["history_records_scanned"],
+        "selection_work_units": primary["selection_work_units"],
+        "inventory_work_units": primary["inventory_work_units"],
+        "heldout_answers_accessed": False,
+        "candidate_qualification_performed": False,
+        "authority": False}
+    return {**semantic, "search_plan_digest": _digest(semantic),
+        "candidates": final_candidates,
+        "selected_candidates": final_candidates}
+
+
+def reverify_compositions_with_support_fit_fallback(*,
+        search_plan: Mapping[str, Any], **search_inputs: Any) -> dict[str, Any]:
+    """Replay support probing and any exhaustive fallback from frozen inputs."""
+    expected = search_compositions_with_support_fit_fallback(**search_inputs)
+    if not isinstance(search_plan, Mapping) or dict(search_plan) != expected:
+        raise ValueError("composition_pair_support_fallback_replay_mismatch")
+    return {"schema_version":
+        "sentientos.history_guided_composition_support_fallback_verification:v1",
+        "search_plan_digest": expected["search_plan_digest"],
+        "support_probe_reverified": expected["support_probe"] is not None,
+        "fallback_replayed": expected["fallback_triggered"],
         "candidate_lineage_preserved": True,
         "heldout_answers_accessed": False,
         "authority": False}
