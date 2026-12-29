@@ -57,6 +57,19 @@ Fallback used 18.75% fewer candidate-example evaluations than exhaustive search.
 
 Fresh target generation took 58.581 ms wall time and 60.639 ms Python CPU time, with 3.305 ms signing-child CPU time. Independent scoring took 10.355 ms wall time and 6.702 ms CPU time. These measurements cover the fresh target stage. Historical source-bank generation and independent scoring costs remain incomplete, so this is not an all-in lifecycle cost comparison.
 
+## Recovered history-bank costs
+
+The 24-record cumulative bundle is traceable to eight seed outcomes and sixteen later outcomes. The sixteen later records map to four tasks in the history-withheld exhaustive arm, with four ordered-pair outcomes per task.
+
+| Source records | Tasks and outcomes | Candidate-example evaluations | Worker CPU / wall | Task generation | Scoring process |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Eight seed outcomes | 2 tasks, 8 pair outcomes | 32 | 3.466 ms / 3.121 ms | Not recorded | Not recorded |
+| Sixteen later outcomes | 4 tasks, 16 pair outcomes | 128 | 10.307 ms / 19.057 ms | 11.870 ms Python CPU, 16.535 ms wall, 5.700 ms signing-child CPU | 3.925 ms CPU, 6.455 ms wall for the full three-arm scoring process |
+
+The signed seed-bank audit also records 24.035 MB maximum worker memory across its two source tasks. The later exhaustive arm used 3.418 s isolation-wrapper wall time and 4.116 s child-process CPU time. Cross-profile inventory and bank-adapter preparation was separately recorded at 11.486 ms CPU and 28.511 ms wall time.
+
+The later sixteen outcomes have generation, runner, and scorer receipts bound to their signed four-task source cohort. The seed receipt binds eight outcomes and its worker costs, but its frozen protocol explicitly records that task-generation and independent-scoring process costs were not preserved. Those missing seed costs prevent a complete all-in cost for creating the cumulative bank.
+
 ## Interpretation
 
 The balanced roster confirms the specific failure mode: one history-selected pair cannot serve three other pair targets. Support-fit fallback restored qualification and held-out results on those tasks, while preserving the same exhaustive ordered-pair count as the no-history arm. The candidate-example reduction did not become a measured process-time saving: support fallback had higher worker CPU and wall time than exhaustive search in this small run.
