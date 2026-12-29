@@ -24,7 +24,17 @@ On the fresh target tasks, the selected pair matched the target on 2/4 history-o
 
 ## Post-hoc support-only diagnostic
 
-The saved worker responses also contain predictions for the authorized support examples. Rechecking those predictions against the support labels, without using qualification or held-out answers, found exactly one support-fitting candidate among the four exhaustive candidates for each target task. The history-selected candidate fit support on two tasks and missed on two; on both misses, the exhaustive arm had one unique support-fitting pair. The existing `search_compositions_with_support_fit_fallback` path would therefore trigger exhaustive fallback for those two tasks. Its behavior is fixture-tested in [`test_history_guided_bounded_composition.py`](../../tests/test_history_guided_bounded_composition.py), but it was not an arm in this frozen experiment. This diagnostic is not a scored fallback result and does not establish the fallback arm's qualification or lifecycle cost.
+The saved worker responses also contain predictions for the authorized support examples. Rechecking those predictions against the support labels, without using qualification or held-out answers, found exactly one support-fitting candidate among the four exhaustive candidates for each target task. The history-selected candidate fit support on two tasks and missed on two; on both misses, the exhaustive arm had one unique support-fitting pair. The existing `search_compositions_with_support_fit_fallback` path would therefore trigger exhaustive fallback for those two tasks. Its behavior is fixture-tested in [`test_history_guided_bounded_composition.py`](../../tests/test_history_guided_bounded_composition.py). No fallback treatment runner was executed in the frozen experiment.
+
+### Retrospective support-fallback projection
+
+After the frozen run, a custodian replay applied the existing support-fit decision rule to the saved history-on selection and the history-withheld arm's already-recorded exhaustive candidate predictions. It retained the history-selected candidate when that candidate fit support, and otherwise selected the unique exhaustive candidate whose support predictions matched the support labels. Qualification and held-out labels were used only to score the resulting selections.
+
+The projected result qualified 4/4 tasks and scored 16/16 held-out items after qualification, compared with 2/4 qualified and 8/8 held-out for history-only selection. The signed projection receipt is bound to the protocol and roster above; its digest is `sha256:9ae592f5602aaa94e26cd2e02f923d10b2b6ecdc4f8b5a0995dd2c6ae23f717f`.
+
+The custodian replay matched both response arms to each frozen task and checked all saved support-fit flags against the support labels before scoring the projection.
+
+This is a retrospective projection from saved predictions, not an executed fallback arm or an independently randomized confirmatory result. It reuses candidate predictions from the history-withheld exhaustive arm, so it does not measure fallback search, acquisition, or lifecycle costs. It is a reason to test the fallback in a fresh matched cohort, not evidence of general transfer or lifecycle improvement.
 
 The frozen input pool contained 53 unused inputs before this cohort; its six task packets consumed 48, leaving five. Another four-task target roster needs 32 disjoint inputs before adding any new source-history tasks. A follow-up therefore needs a newly frozen disjoint input pool and, if its domain changes, a matching new profile and independently scored history bank.
 
