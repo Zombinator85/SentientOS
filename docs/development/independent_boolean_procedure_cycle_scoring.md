@@ -122,7 +122,13 @@ task. The roster audit separately requires distinct concrete tasks, programs,
 inputs, and recurrence contexts across generations. Static history remains
 seed-only, while cumulative history may additionally include completed prior
 target generations. The selected profile scope is included in the signed
-history selection.
+history selection. When the exact target profile is already in the authorized
+scope and has at least two verified outcomes for every strategy revision, the
+selector narrows to that exact profile. If any strategy is under-observed, it
+keeps the broader authorized scope instead of silently comparing an
+incomplete strategy set. This is a selection policy; it does not establish
+that exact-profile history improves acquisition or transfers to another
+profile.
 
 Each task must declare distinct acquisition, qualification, and held-out
 inputs. The scorer checks disjointness within that task. The roster audit
