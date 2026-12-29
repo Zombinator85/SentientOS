@@ -114,7 +114,7 @@ The static condition received the original eight signed outcomes. The cumulative
 | Cumulative history | 2/4 | 2/4 | 8/8 | 4 | 112 | 32 | 22.638 ms | 13.455 ms | 3.621 s |
 | History withheld | 4/4 | 4/4 | 16/16 | 16 | 0 | 128 | 21.121 ms | 12.274 ms | 3.717 s |
 
-Cumulative history did not improve target acquisition over the static bank. Both history-selected conditions missed the two alternative-pair targets; exhaustive search found and qualified both. Held-out scores are conditional on qualification. This is a bounded negative-transfer result for a selector that commits to one pair, not evidence that the retained procedures or history are generally harmful.
+Both history conditions chose the declared default pair, as they had in the preflight. Cumulative history did not improve target acquisition over the static bank. Neither history condition found the two alternative-pair targets; exhaustive search found and qualified both. Held-out scores are conditional on qualification. This is a bounded negative-transfer result for a selector that commits to one pair, not evidence that the retained procedures or history are generally harmful.
 
 The cumulative selector also did more history work than the static selector (112 versus 48 work units across four tasks) without changing its choice or outcomes. Search-count savings did not produce lower measured worker time here. This result motivates testing a support-fit fallback on a fresh related-profile cohort; this three-condition comparison did not evaluate fallback.
 
