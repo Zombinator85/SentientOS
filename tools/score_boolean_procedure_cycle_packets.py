@@ -1810,7 +1810,9 @@ def _cycle_history_profile_scope(*, seed_cohort: Mapping[str, Any],
     deeper generation-zero profile may use the frozen seed profiles as
     lower-depth evidence. Later generations may use any seed profile and,
     for cumulative history, any profile from its own completed target-arm
-    prefix, including a profile equal to the current task's abstract shape.
+    prefix. The selector narrows this candidate scope to the exact profile
+    when it has enough observations for every strategy; otherwise it retains
+    the broader authorized scope as a declared fallback.
     Roster validation independently prevents reuse of concrete tasks,
     recurrence contexts, programs, and inputs across generations. Static
     history calls this without a target cohort and remains seed-only. The
@@ -1885,6 +1887,35 @@ def _filter_cycle_history_records(*, records: Sequence[Mapping[str, Any]],
         if record.get("task_profile_digest") in allowed]
 
 
+def _prefer_exact_history_profile_scope(*, records: Sequence[Mapping[str, Any]],
+        task_profile_digest: str,
+        history_profile_scope: Sequence[str] | None,
+        strategy_revision_digests: Mapping[str, str],
+        minimum_observations_per_strategy: int = 2
+        ) -> list[str] | None:
+    """Use exact-profile records when they independently cover every strategy.
+
+    A thin exact-profile sample must not silently drop strategies from the
+    comparison. In that case preserve the already-authorized broader scope.
+    """
+    if (history_profile_scope is None
+            or task_profile_digest not in history_profile_scope):
+        return (None if history_profile_scope is None
+            else list(history_profile_scope))
+    counts = {strategy: 0 for strategy in strategy_revision_digests}
+    for record in records:
+        strategy = record.get("strategy_id")
+        if (record.get("task_profile_digest") == task_profile_digest
+                and strategy in counts
+                and record.get("strategy_revision_digest")
+                    == strategy_revision_digests[strategy]):
+            counts[strategy] += 1
+    if all(count >= minimum_observations_per_strategy
+            for count in counts.values()):
+        return [task_profile_digest]
+    return list(history_profile_scope)
+
+
 def _select_seed_history(*, receipt: Mapping[str, Any],
         seed_cohort: Mapping[str, Any], task_profile_digest: str,
         procedure_archive_digest: str,
@@ -1911,6 +1942,10 @@ def _select_seed_history(*, receipt: Mapping[str, Any],
         target_generation_index=target_generation_index,
         task_profile_digest=task_profile_digest,
         target_program_depth=target_program_depth)
+    history_profile_scope = _prefer_exact_history_profile_scope(
+        records=records, task_profile_digest=task_profile_digest,
+        history_profile_scope=history_profile_scope,
+        strategy_revision_digests=strategy_revision_digests)
     records = _filter_cycle_history_records(records=records,
         task_profile_digest=task_profile_digest,
         history_profile_scope=history_profile_scope)
@@ -2071,6 +2106,13 @@ def _select_cumulative_history(*, seed_receipt: Mapping[str, Any],
             or len(set(record_digests)) != len(record_digests)):
         raise CycleOraclePacketError(
             "cycle_oracle_generation_history_duplicate_record")
+    history_profile_scope = _prefer_exact_history_profile_scope(
+        records=records, task_profile_digest=task_profile_digest,
+        history_profile_scope=history_profile_scope,
+        strategy_revision_digests=strategy_revision_digests)
+    records = _filter_cycle_history_records(records=records,
+        task_profile_digest=task_profile_digest,
+        history_profile_scope=history_profile_scope)
     inventory_ref = {"evidence_id": cohort["cohort_id"],
         "evidence_digest": _digest({"seed_close_digest": closure_digests[0],
             "generation_close_digests": closure_digests[1:]}),

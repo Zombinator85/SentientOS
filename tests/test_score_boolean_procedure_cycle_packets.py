@@ -158,6 +158,64 @@ def test_cycle_history_profile_scope_allows_same_shape_from_prior_generation():
             {"task_profile_digest": target_profile}]
 
 
+def test_later_static_history_prefers_exact_seed_profile():
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "9" * 64)
+    target_profile = cycle_task_profile_digest(
+        task=seed_cohort["tasks"][0]["task"])
+    scope = cycle_packets._cycle_history_profile_scope(
+        seed_cohort=seed_cohort, target_generation_index=2,
+        task_profile_digest=target_profile)
+    revisions = {strategy: _digest({"strategy": strategy})
+        for strategy in DEFAULT_STRATEGY_ORDER}
+
+    assert target_profile in scope
+    records = [{"task_profile_digest": target_profile,
+        "strategy_id": strategy,
+        "strategy_revision_digest": revisions[strategy]}
+        for strategy in revisions for _ in range(2)]
+    assert cycle_packets._prefer_exact_history_profile_scope(
+        records=records, task_profile_digest=target_profile,
+        history_profile_scope=scope,
+        strategy_revision_digests=revisions) == [target_profile]
+
+
+def test_later_history_falls_back_to_prior_profiles_when_exact_is_absent():
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "9" * 64)
+    target_profile = "sha256:" + "a" * 64
+    expected = sorted({cycle_task_profile_digest(task=entry["task"])
+        for entry in seed_cohort["tasks"]
+        if entry["generation_index"] < 2})
+
+    assert target_profile not in expected
+    assert cycle_packets._cycle_history_profile_scope(
+        seed_cohort=seed_cohort, target_generation_index=2,
+        task_profile_digest=target_profile) == expected
+
+
+def test_exact_profile_history_falls_back_when_a_strategy_is_under_observed():
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest="sha256:" + "9" * 64)
+    target_profile = cycle_task_profile_digest(
+        task=seed_cohort["tasks"][0]["task"])
+    broad_scope = cycle_packets._cycle_history_profile_scope(
+        seed_cohort=seed_cohort, target_generation_index=2,
+        task_profile_digest=target_profile)
+    revisions = {strategy: _digest({"strategy": strategy})
+        for strategy in DEFAULT_STRATEGY_ORDER}
+    records = [{"task_profile_digest": target_profile,
+        "strategy_id": strategy,
+        "strategy_revision_digest": revisions[strategy]}
+        for strategy in revisions for _ in range(2)
+        if strategy != DEFAULT_STRATEGY_ORDER[-1]]
+
+    assert cycle_packets._prefer_exact_history_profile_scope(
+        records=records, task_profile_digest=target_profile,
+        history_profile_scope=broad_scope,
+        strategy_revision_digests=revisions) == broad_scope
+
+
 def test_generation_zero_unmatched_profile_uses_frozen_seed_profiles():
     seed_cohort, _ = prepare_cycle_seed_cohort(
         seed_design_digest="sha256:" + "9" * 64)
