@@ -57,6 +57,11 @@ strategy outcomes and Gen 5 shared-search records remain distinct evidence.
 
 This check counted saved archive and outcome metadata only. It did not
 revalidate the records' score receipts, open private answers, or rerun any
-cohort. A future pair-history trial still needs a frozen roster and a
-receipt-verified, independently scored outcome for every eligible pair before
-history can guide pre-enumeration.
+cohort. A first bounded CPU trial now binds a frozen four-pair roster to
+eight independently scored outcomes and compares history-on with
+history-withheld on four fresh matched tasks. The signed aggregate and cost
+limits are documented in [ordered-pair history selection](ordered_pair_history_selection_cpu_v1_result.md).
+It establishes exact coverage for that trial's four-pair inventory, not
+coverage for other archives. The result found two task-mismatched selections,
+no reduction in ordered-pair evaluations, and higher measured evaluation
+process time with history enabled.
