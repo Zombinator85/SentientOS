@@ -101,3 +101,44 @@ The runner executed inside user, mount, PID, and network namespaces with a chroo
 This is a four-task, one-profile CPU pilot of history-guided composition and a deterministic support fallback. It did not add the new target outcomes to strategy history or run a later acquisition generation. It does not establish cumulative developmental learning, autonomous source selection, general transfer, or model improvement. No GPU, CUDA, or model inference was used.
 
 The result supports retaining support-fit fallback as a candidate policy for a larger native composition study: it recovered negative-transfer cases without reducing qualification, while its measured CPU cost remained slightly higher in this run. The next experiment should test whether those costs amortize as the retained procedure library and fresh task roster grow, and should keep bank creation, runner setup, and later acquisition costs in the same ledger.
+
+## Fresh related-profile static versus cumulative history
+
+A second frozen comparison used the same finite ordered-pair archive and a target profile whose integer input range was 1,000,001 to 1,030,000. The range is disjoint from the prior Gen1 declared range and the 232 prior public input values in the saved task packets. The four matched target tasks shared support, qualification, and held-out inputs across all three conditions.
+
+The static condition received the original eight signed outcomes. The cumulative condition received those eight plus 16 independently scored Gen1 outcomes, for 24 records across the same four eligible ordered pairs. The withheld condition received a signed empty history. All conditions used the same archive, pair inventory, qualification gate, and per-search budget. Static and cumulative selection both chose the same pair; the preflight had confirmed complete exact pair coverage before tasks were generated.
+
+| Condition | Target candidate found | Qualified | Held-out after qualification | Ordered pairs evaluated | Selector work units | Candidate-example evaluations | Worker wall time | Worker CPU time | Isolation wrapper wall time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Static history | 2/4 | 2/4 | 8/8 | 4 | 48 | 32 | 19.836 ms | 10.766 ms | 3.622 s |
+| Cumulative history | 2/4 | 2/4 | 8/8 | 4 | 112 | 32 | 22.638 ms | 13.455 ms | 3.621 s |
+| History withheld | 4/4 | 4/4 | 16/16 | 16 | 0 | 128 | 21.121 ms | 12.274 ms | 3.717 s |
+
+Cumulative history did not improve target acquisition over the static bank. Both history-selected conditions missed the two alternative-pair targets; exhaustive search found and qualified both. Held-out scores are conditional on qualification. This is a bounded negative-transfer result for a selector that commits to one pair, not evidence that the retained procedures or history are generally harmful.
+
+The cumulative selector also did more history work than the static selector (112 versus 48 work units across four tasks) without changing its choice or outcomes. Search-count savings did not produce lower measured worker time here. This result motivates testing a support-fit fallback on a fresh related-profile cohort; this three-condition comparison did not evaluate fallback.
+
+### Measured lifecycle components
+
+| Component | Measured cost |
+| --- | ---: |
+| Target-profile inventory and three history-bundle adapters | 28.511 ms wall; 11.486 ms CPU |
+| Fresh matched task generation and roster signing | 49.166 ms wall; 50.487 ms Python CPU; 2.978 ms signing-child CPU |
+| Independent score process | 9.497 ms wall; 4.899 ms CPU |
+| Isolation wrapper, static history | 3.622 s summed wall; 4.443 s child CPU |
+| Isolation wrapper, cumulative history | 3.621 s summed wall; 4.430 s child CPU |
+| Isolation wrapper, history withheld | 3.717 s summed wall; 4.540 s child CPU |
+
+The wrapper and child-process measurements include runtime setup and overlap with the worker's own process measurements; they are reported separately and are not added together. The derived history-bank adaptation cost is measured, but the historical task-generation and independent-scoring costs for creating the source banks are not fully present in their saved signed receipts. No all-in lifecycle saving is claimed. The first post-run scoring attempt also stopped during receipt assembly because it expected a single bank digest; the metadata-only scoring correction used the same saved responses and sealed answers, and no runner was repeated.
+
+### Evidence bindings
+
+- Protocol digest: sha256:4d5c8025f68cd51e4698073678d750e6622e3062326fa7092f355725cd0d9416
+- Protocol freeze digest: sha256:6fc8f45cf5eacbe0f22ba33eddf611d6405e0997ead7332da0f47114d77d1bbf
+- Selector and isolation preflight receipt digest: sha256:dbb03e4b8787302c3d71bd4db77c325890299104d22027ff896de7ce0ac90be5
+- Matched roster digest: sha256:4a0c6255474b288f6baa51fdb198fedaa0befdad4ab1187d34a6e67c0595d14a
+- Independently scored receipt digest: sha256:46e269d97412474f69499c6c8051dead1b007c55c06d8bd7abae988843a79b94
+- Post-score audit digest: sha256:4f0fdb3aa843608db62a4cb6fa337dcb7146e0a8a3eef649e6eee271da0fc23e
+- Scorer correction note digest: sha256:376490e26c242ac3fdcf65aa0bc1dd6983bd5e787d322b05670bc24cf2f94b28
+
+Only aggregate outcomes and digests are published. The private key, answer key, task inputs, raw worker responses, and custody files remain outside Git. This four-task CPU pilot is descriptive; the history records were reused from earlier scored work, so the pilot does not demonstrate new acquisition, recursive improvement, or cumulative learning. No GPU, CUDA, or model inference was used.
