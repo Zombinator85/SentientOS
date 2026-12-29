@@ -45,6 +45,12 @@ The history-selected candidate failed the fresh support check on two tasks. Exha
 
 The history-enabled policy used 31.25% fewer candidate-example executions when its eight support-probe executions are included (88 versus 128). It used 50% more ordered-pair evaluations (24 versus 16). Complete history was consumed by the history-guided path, while the withheld arm used exhaustive mode. This pilot did not include a static-default-selection arm, so it does not isolate whether the selected pair identity differed from a static default on every task.
 
+## Input-range scope audit
+
+The reused source history bank was generated from an input pool declared as `[-50, 50]`; this pilot's target protocol declared `[20001, 50000]`. Both carry the same task-profile digest, but that digest binds task family, input and output types, operator sequence, and composition depth. It deliberately omits the numeric input range.
+
+The independently scored result remains valid for its frozen targets and matched controls. “Exact profile” here means an exact match under the encoded structural profile, not a matched numeric input domain. This is a cross-range evaluation of the reused source history. The four-task roster also deliberately split targets between the history-selected relation and a different relation, so it does not isolate the effect of numeric range from relation mismatch. The observed 2/4 support-fit success and 2/4 fallback cases are small-cohort evidence for this combined transfer setting, not a range-only effect. A follow-up that isolates range transfer should hold the target-relation roster fixed and include matched same-range and shifted-range conditions.
+
 ## Measured process cost and limits
 
 Worker-process costs include the Python runner after it started inside the chroot. They include archive and bundle verification, selection, fallback, and candidate evaluation. They exclude host-side chroot construction and launch.
