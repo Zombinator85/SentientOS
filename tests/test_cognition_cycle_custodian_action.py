@@ -220,6 +220,11 @@ def test_custodian_validates_and_passes_profile_schedule(monkeypatch):
         _check_request(request={**request,
             "target_profile_ids_by_generation": [
                 ["unknown"] * 2, ["unknown"] * 2, ["unknown"] * 2]})
+    invalid_schedule = [[[] for _ in range(2)] for _ in range(3)]
+    with pytest.raises(CognitionCycleCustodianActionError,
+            match="cycle_custodian_target_profile_schedule_invalid"):
+        _check_request(request={**request,
+            "target_profile_ids_by_generation": invalid_schedule})
 
 
 def test_custodian_action_passes_frozen_task_count_to_cohort_builder(

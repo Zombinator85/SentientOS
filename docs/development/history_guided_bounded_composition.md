@@ -76,3 +76,24 @@ scored fallback result.
 The old input pool has only five unused values. Any fresh matched evaluation
 needs a disjoint pool and, if it changes the declared profile, a new
 independently scored bank bound to that profile.
+
+## Support-fit fallback implementation
+
+The ordered-pair pilot found two fresh tasks where complete history selected a
+pair that failed the task's support gate. The opt-in
+`search_compositions_with_support_fit_fallback` helper probes the
+history-selected candidate on the authorized support examples and performs an
+exhaustive search over the same frozen archive and pair inventory if that
+candidate does not fit. It binds the support packet digest, primary search,
+fallback search, and total pair-evaluation count in its replayable result.
+The caller supplies both the per-search cap and an explicit total pair budget;
+the helper rejects a budget that cannot cover both the primary search and a
+full bounded fallback.
+
+This helper does not qualify candidates or access held-out answers. The
+history-selected probe and any fallback search are separately counted; a
+caller must charge both. Fixture tests cover matching, task-mismatched, and
+incomplete-history paths. They validate the policy wiring only. A fresh
+independently scored roster is still required to measure whether the fallback
+restores the two observed negative-transfer cases and whether its costs are
+worth the additional search.

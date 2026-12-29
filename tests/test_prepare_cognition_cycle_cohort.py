@@ -254,6 +254,19 @@ def test_prepared_roster_binds_novel_related_profile_schedule():
             target_depths_by_generation=[2, 3, 3],
             target_profile_ids_by_generation=schedule)
 
+    invalid_profile_schedule = [[[] for _ in range(2)] for _ in range(3)]
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_target_profile_schedule_invalid"):
+        prepare_cognition_cycle_cohort(
+            cycle_design_digest=design_digest,
+            target_profile_ids_by_generation=invalid_profile_schedule)
+    invalid_roster = dict(cohort)
+    invalid_roster["target_profile_ids_by_generation"] = invalid_profile_schedule
+    with pytest.raises(BooleanProcedureScoreError,
+            match="boolean_cycle_roster_invalid"):
+        cycle_scorer.audit_boolean_procedure_cycle_roster(
+            cohort=invalid_roster)
+
 
 def test_prepared_roster_binds_a_same_depth_schedule():
     design_digest = "sha256:" + "b" * 64

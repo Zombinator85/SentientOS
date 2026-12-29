@@ -4768,7 +4768,8 @@ def build_lifecycle_protocol_plan(*, repository_root: str | Path,
                 or len(target_profile_ids_by_generation) != 3
                 or any(not isinstance(row, (tuple, list))
                     or len(row) != target_tasks_per_generation
-                    or any(profile_id not in TEXT_PROFILE_DEPTHS
+                    or any(not isinstance(profile_id, str)
+                        or profile_id not in TEXT_PROFILE_DEPTHS
                         for profile_id in row)
                     for row in target_profile_ids_by_generation)):
             raise CognitionCycleLifecycleError(
