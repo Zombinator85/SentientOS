@@ -7,6 +7,7 @@ import pytest
 from sentientos.experimental_procedural_skill import (
     build_experimental_procedure,
     build_target_validated_procedure_from_skill,
+    execute_experimental_candidate,
     validate_experimental_procedure,
 )
 from sentientos.experimental_procedural_skill_archive import (
@@ -17,7 +18,9 @@ from work.acquisition_strategy_history_ablation import (
 )
 from work.history_guided_bounded_composition import (
     build_composition_pair_strategy_inventory,
+    reverify_compositions_with_support_fit_fallback,
     reverify_history_guided_composition_search,
+    search_compositions_with_support_fit_fallback,
     search_compositions_with_strategy_history,
 )
 
@@ -130,6 +133,48 @@ def _search(archive: dict, inventory: dict,
         event_observer=event_observer)
 
 
+def _search_with_support_fallback(archive: dict, inventory: dict,
+        history: list[dict], support_examples: list[dict], *,
+        max_pair_evaluations: int = 100,
+        max_total_pair_evaluations: int = 200) -> dict:
+    return search_compositions_with_support_fit_fallback(
+        archive=archive, pair_inventory=inventory,
+        context_transfer_protocols=[],
+        max_pair_evaluations=max_pair_evaluations,
+        history_records=history,
+        history_inventory_evidence_ref=_HISTORY_INVENTORY,
+        history_inventory_verifier=lambda *, evidence_ref,
+            expected_bindings: _proof(evidence_ref=evidence_ref,
+                expected_bindings=expected_bindings),
+        outcome_evidence_verifier=lambda *, evidence_ref,
+            expected_bindings: _proof(evidence_ref=evidence_ref,
+                expected_bindings=expected_bindings),
+        support_examples=support_examples,
+        max_total_pair_evaluations=max_total_pair_evaluations)
+
+
+def _candidate_for_pair(candidates: list[dict], inventory: dict,
+        first_skill_id: str, second_skill_id: str) -> dict:
+    pair = next(row for row in inventory["pair_strategies"]
+        if row["first_skill_id"] == first_skill_id
+        and row["second_skill_id"] == second_skill_id)
+    return next(candidate for candidate in candidates
+        if candidate["source_skill_digests"] == [
+            pair["first_skill_digest"], pair["second_skill_digest"]])
+
+
+def _separating_support(*, target: dict, rejected: dict) -> list[dict]:
+    rows = []
+    for value in range(-20, 21):
+        target_output = execute_experimental_candidate(target, value)
+        rejected_output = execute_experimental_candidate(rejected, value)
+        if target_output != rejected_output:
+            rows.append({"input": value, "observed_output": target_output})
+        if len(rows) == 2:
+            return rows
+    raise AssertionError("test candidate pair has no two separating inputs")
+
+
 def test_source_family_history_can_select_for_excluded_target_profile() -> None:
     archive = _archive()
     inventory = _inventory(archive)
@@ -217,6 +262,124 @@ def test_partial_history_cannot_narrow_the_candidate_pair_inventory() -> None:
     assert result["search_mode"] == "exhaustive_without_complete_history"
     assert result["history_complete_for_pair_inventory"] is False
     assert result["ordered_pair_evaluations"] == 9
+
+
+def test_support_fit_fallback_keeps_history_selected_pair_when_it_fits():
+    archive = _archive()
+    inventory = _inventory(archive)
+    records = _complete_pair_history(archive, inventory,
+        ("source-a-qualified", "source-b-qualified"))
+    selected = _search(archive, inventory, records)["selected_candidates"][0]
+    support = [{"input": value,
+        "observed_output": execute_experimental_candidate(selected, value)}
+        for value in (2, 3)]
+
+    result = _search_with_support_fallback(archive, inventory, records, support)
+
+    assert result["fallback_triggered"] is False
+    assert result["fallback_reason"] is None
+    assert result["search_mode"] == "history_guided_pair"
+    assert result["support_probe"]["support_fit"] is True
+    assert result["support_probe"]["support_example_evaluations"] == 2
+    assert result["ordered_pair_evaluations"] == (
+        result["primary_ordered_pair_evaluations"])
+    assert result["candidate_digests"] == [selected["candidate_digest"]]
+
+
+def test_support_fit_fallback_restores_candidates_for_task_mismatch():
+    archive = _archive()
+    inventory = _inventory(archive)
+    records = _complete_pair_history(archive, inventory,
+        ("source-a-qualified", "source-b-qualified"))
+    primary = _search(archive, inventory, records)
+    exhaustive = _search(archive, inventory, [])
+    target = _candidate_for_pair(exhaustive["candidates"], inventory,
+        "source-b-qualified", "source-c-qualified")
+    rejected = primary["selected_candidates"][0]
+    support = _separating_support(target=target, rejected=rejected)
+
+    result = _search_with_support_fallback(archive, inventory, records, support)
+
+    assert result["fallback_triggered"] is True
+    assert result["fallback_reason"] == "selected_pair_support_mismatch"
+    assert result["search_mode"] == (
+        "history_guided_pair_with_exhaustive_fallback")
+    assert result["support_probe"]["support_fit"] is False
+    assert result["support_probe"]["support_example_evaluations"] == 2
+    assert target["candidate_digest"] in result["candidate_digests"]
+    assert result["ordered_pair_evaluations"] == (
+        result["primary_ordered_pair_evaluations"]
+        + result["fallback_ordered_pair_evaluations"])
+    replay = reverify_compositions_with_support_fit_fallback(
+        search_plan=result, archive=archive, pair_inventory=inventory,
+        context_transfer_protocols=[], max_pair_evaluations=100,
+        history_records=records,
+        history_inventory_evidence_ref=_HISTORY_INVENTORY,
+        history_inventory_verifier=lambda *, evidence_ref,
+            expected_bindings: _proof(evidence_ref=evidence_ref,
+                expected_bindings=expected_bindings),
+        outcome_evidence_verifier=lambda *, evidence_ref,
+            expected_bindings: _proof(evidence_ref=evidence_ref,
+                expected_bindings=expected_bindings),
+        support_examples=support,
+        max_total_pair_evaluations=200)
+    assert replay["fallback_replayed"] is True
+    assert replay["heldout_answers_accessed"] is False
+    changed_support = [dict(row) for row in support]
+    changed_support[0]["observed_output"] += 1
+    with pytest.raises(ValueError,
+            match="composition_pair_support_fallback_replay_mismatch"):
+        reverify_compositions_with_support_fit_fallback(
+            search_plan=result, archive=archive, pair_inventory=inventory,
+            context_transfer_protocols=[], max_pair_evaluations=100,
+            history_records=records,
+            history_inventory_evidence_ref=_HISTORY_INVENTORY,
+            history_inventory_verifier=lambda *, evidence_ref,
+                expected_bindings: _proof(evidence_ref=evidence_ref,
+                    expected_bindings=expected_bindings),
+            outcome_evidence_verifier=lambda *, evidence_ref,
+                expected_bindings: _proof(evidence_ref=evidence_ref,
+                    expected_bindings=expected_bindings),
+            support_examples=changed_support,
+            max_total_pair_evaluations=200)
+
+
+def test_incomplete_history_stays_exhaustive_without_support_probe():
+    archive = _archive()
+    inventory = _inventory(archive)
+    exhaustive = _search(archive, inventory, [])
+    target = exhaustive["candidates"][0]
+    support = [{"input": value,
+        "observed_output": execute_experimental_candidate(target, value)}
+        for value in (2, 3)]
+
+    result = _search_with_support_fallback(archive, inventory, [], support)
+
+    assert result["fallback_triggered"] is False
+    assert result["support_probe"] is None
+    assert result["search_mode"] == "exhaustive_without_complete_history"
+    assert result["candidate_digests"] == [
+        row["candidate_digest"] for row in exhaustive["candidates"]]
+    assert result["ordered_pair_evaluations"] == (
+        result["primary_ordered_pair_evaluations"])
+
+
+def test_support_fit_fallback_requires_nonempty_example_rows():
+    archive = _archive()
+    inventory = _inventory(archive)
+    with pytest.raises(ValueError,
+            match="composition_pair_support_examples_invalid"):
+        _search_with_support_fallback(archive, inventory, [], [])
+
+
+def test_support_fit_fallback_requires_budget_for_primary_and_fallback():
+    archive = _archive()
+    inventory = _inventory(archive)
+    support = [{"input": 2, "observed_output": 10}]
+    with pytest.raises(ValueError,
+            match="composition_pair_support_fallback_budget_invalid"):
+        _search_with_support_fallback(archive, inventory, [], support,
+            max_pair_evaluations=4, max_total_pair_evaluations=7)
 
 
 def test_tampered_pair_inventory_is_rebuilt_and_rejected() -> None:
