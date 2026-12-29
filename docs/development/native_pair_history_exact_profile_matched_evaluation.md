@@ -58,3 +58,46 @@ This is a small, single-profile, four-task negative-transfer result. It is not e
 The next useful experiment should compare three matched arms on fresh tasks: history-guided selection alone, the existing support-fit fallback, and history-withheld exhaustive search. Freeze a disjoint task pool and exact-profile bank first. Keep inventories, budgets, qualification gates, and scoring identical; count bank creation, support probes, fallback search, scoring, and later acquisition costs. Report whether history changes the selected ID separately from whether it changes ranking, and include negative transfer and end-to-end costs.
 
 No GPU, CUDA, or model inference was used.
+
+## Fresh three-arm follow-up
+
+This new cohort executes the previously proposed support-fallback comparison on a fresh disjoint input roster. It uses the same signed source archive, exact-profile ordered-pair inventory, and independently scored history bank as the earlier cohort. Before target generation, the custodian verified both history-bundle signatures and confirmed that each of the four eligible ordered pairs had at least two signed outcomes with matching revision and task-profile bindings. The protocol and runner/scorer implementation digests were frozen before generating four new matched tasks. Their 32 support, qualification, and held-out inputs were disjoint from the prior public task packets.
+
+The three arms received the same task packets:
+
+- **History-only:** use complete pair history to select one pair, with no support-fit fallback.
+- **Support-fallback:** use the same history, probe the selected pair on support examples, and exhaustively search the same inventory when the probe fails.
+- **History-withheld:** receive a signed empty-history bundle and exhaustively search the inventory.
+
+All arms used the same qualification and held-out gates. The maximum per-search pair budget was 9; support-fallback allowed up to 18 total pair evaluations per task to pay for a fallback search. A rootless canary exercised all three code paths, including a constructed support mismatch, and the isolated response scorer passed on four disposable matched canary tasks before the protocol freeze.
+
+| Arm | Target candidate found | Qualified | Held-out after qualification | Fallback tasks | Ordered-pair evaluations | Candidate-example evaluations | Worker wall time | Worker CPU time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| History-only | 2/4 | 2/4 | 8/8 | 0 | 4 | 32 | 19.533 ms | 9.970 ms |
+| Support-fallback | 4/4 | 4/4 | 16/16 | 2/4 | 12 | 80 | 21.403 ms | 12.367 ms |
+| History-withheld | 4/4 | 4/4 | 16/16 | 0 | 16 | 128 | 19.057 ms | 10.307 ms |
+
+The two tasks targeted by the history-selected pair qualified in the history-only arm; the two targeting another eligible pair did not. This is negative transfer from applying a single selected pair across the broader target roster. Support-fit fallback recovered both missed tasks and matched the history-withheld arm's qualification and held-out results. It used 25% fewer ordered-pair evaluations and 37.5% fewer candidate-example evaluations than exhaustive search, while adding eight support-probe executions. In these short CPU runs, fallback did not reduce measured worker time: its summed wall and CPU times were higher than history-withheld. The search-count reduction therefore did not produce a measured latency or CPU saving here.
+
+## Cost scope
+
+Costs are reported at the component level to avoid treating the reused bank as free or claiming an all-in lifecycle reduction.
+
+| Component | Measured cost |
+| --- | ---: |
+| Fresh roster generation and signing | 16.535 ms wall; 11.870 ms Python CPU; 5.700 ms signing-child CPU |
+| Rootless wrapper and namespace setup | 3.438 s history-only; 3.418 s support-fallback; 3.418 s history-withheld |
+| Independent score process | 6.455 ms wall; 3.925 ms CPU |
+| Reused history-bank workers, from its signed source receipt | 3.121 ms summed wall; 3.466 ms CPU; 24.0 MB maximum process memory |
+
+The new runner also recorded worker process cost per task and arm, and the scorer receipt reports selector work, inventory work, support probes, fallback search, and candidate evaluations. The source bank's preserved signed receipt covers two history tasks and eight pair outcomes. It does not record the historical task-generation or independent-scorer process costs. Procedure/archive acquisition costs also predate this cohort. Those missing upstream costs remain unavailable, so this result does not establish complete all-in lifecycle savings.
+
+The runner executed inside user, mount, PID, and network namespaces with a chroot containing only the pinned runner, source archive, inventory, signed history bundle, and public task packet. It did not receive the private answer key or custodian signing key. All 12 responses reported that private material and held-out answers were unavailable; a separate custodian scorer then used the sealed answer key outside the worker boundary. A second process independently recomputed all three arm aggregates from the saved responses and sealed answers. Both score and audit receipts were signed; answer values and raw predictions remain outside Git.
+
+- Protocol digest: `sha256:255570ed77d7bfd950c6bc1532678dd1caf66a18cc1e0dde5057683f1a627eac`
+- Score receipt digest: `sha256:7c6d563da217b2c291cc38f908ba830fdfc5a1d91f0139c464ede91ff3d82300`
+- Independent score-audit file digest: `sha256:813d5f5081f86c333659e762e98f677c0a674fff619b5d98008f67e2882102bd`
+
+This is a four-task, one-profile CPU pilot of history-guided composition and a deterministic support fallback. It did not add the new target outcomes to strategy history or run a later acquisition generation. It does not establish cumulative developmental learning, autonomous source selection, general transfer, or model improvement. No GPU, CUDA, or model inference was used.
+
+The result supports retaining support-fit fallback as a candidate policy for a larger native composition study: it recovered negative-transfer cases without reducing qualification, while its measured CPU cost remained slightly higher in this run. The next experiment should test whether those costs amortize as the retained procedure library and fresh task roster grow, and should keep bank creation, runner setup, and later acquisition costs in the same ledger.
