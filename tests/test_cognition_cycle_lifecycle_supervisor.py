@@ -1635,15 +1635,27 @@ def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
         receipt = {"generation_index": index,
             "close_digest": "sha256:" + str(index + 1) * 64,
             "condition_scores": {condition: [{
+                "task_digest": f"task-g{index}-{condition_index}-{task_index}",
                 "heldout_accuracy_numerator": 1,
                 "heldout_accuracy_denominator": 2}
-                for _ in range(2)] for condition in CYCLE_CONDITIONS}}
-        tasks = {condition: [{"acquisition_status": "qualified",
+                for task_index in range(2)]
+            for condition_index, condition in enumerate(CYCLE_CONDITIONS)}}
+        tasks = {condition: [{
+            "task_digest": f"task-g{index}-{condition_index}-{task_index}",
+            "task_depth": 1,
+            "acquisition_status": "qualified",
             "search_work": {"candidate_evaluations": 4},
+            "acquisition_process_cost": {"wall_clock_ns": 1,
+                "cpu_time_ns": 1, "peak_memory_bytes": 1},
+            "per_task_policy_process_cost": {"wall_clock_ns": 1,
+                "cpu_time_ns": 1, "peak_memory_bytes": 1},
+            "shared_policy_process_cost": {"wall_clock_ns": 1,
+                "cpu_time_ns": 1, "peak_memory_bytes": 1},
             "process_cost": {"wall_clock_ns": 1, "cpu_time_ns": 1,
-                "peak_memory_bytes": 1}} for _ in range(2)]
-            for condition in CYCLE_CONDITIONS}
-        return {"close_receipt": receipt}, tasks, []
+                "peak_memory_bytes": 1}}
+            for task_index in range(2)]
+            for condition_index, condition in enumerate(CYCLE_CONDITIONS)}
+        return {"close_receipt": receipt}, tasks, [], None
 
     monkeypatch.setattr(supervisor, "acquire_target_generation",
         fake_generation)
