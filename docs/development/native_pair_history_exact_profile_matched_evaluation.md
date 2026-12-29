@@ -142,3 +142,41 @@ The wrapper and child-process measurements include runtime setup and overlap wit
 - Scorer correction note digest: sha256:376490e26c242ac3fdcf65aa0bc1dd6983bd5e787d322b05670bc24cf2f94b28
 
 Only aggregate outcomes and digests are published. The private key, answer key, task inputs, raw worker responses, and custody files remain outside Git. This four-task CPU pilot is descriptive; the history records were reused from earlier scored work, so the pilot does not demonstrate new acquisition, recursive improvement, or cumulative learning. No GPU, CUDA, or model inference was used.
+
+
+## Fresh related-profile support-fallback evaluation
+
+A follow-up tested the existing support-fit fallback on a new matched input roster in the same related target profile. It reused the signed cumulative bank from the preceding comparison: 24 independently scored outcomes, six for each of the four exact eligible ordered-pair IDs. The pair revisions match the frozen inventory. Both history arms received the same bank; the withheld arm received a signed empty bundle.
+
+The four tasks used 32 new support, qualification, and held-out inputs. They were disjoint from 296 prior public input values. The archive, inventory, profile, qualification gate, and task packets were matched across arms. The task roster was generated only after the protocol and implementation digests were frozen.
+
+| Arm | Target found | Qualified | Held-out after qualification | Fallback tasks | Ordered-pair evaluations | Candidate-example evaluations | Support-probe evaluations | Worker wall time | Worker CPU time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| History-only | 2/4 | 2/4 | 8/8 | 0 | 4 | 32 | 0 | 25.678 ms | 14.904 ms |
+| Support-fallback | 4/4 | 4/4 | 16/16 | 2/4 | 12 | 80 | 8 | 28.976 ms | 18.378 ms |
+| History-withheld | 4/4 | 4/4 | 16/16 | 0 | 16 | 128 | 0 | 23.194 ms | 12.046 ms |
+
+History-only repeated the bounded negative-transfer pattern: its selected pair qualified the two matching targets and missed the two alternative-pair targets. Support-fit fallback detected both support mismatches, searched the same inventory, and recovered both targets. It matched exhaustive search on qualification and held-out results while using 25% fewer ordered-pair evaluations and 37.5% fewer candidate-example evaluations. The fallback arm used more measured worker wall time and CPU time than history-withheld. Search-count savings did not produce a measured latency or CPU saving in this cohort.
+
+The rootless worker boundary received only pinned code, the archive, inventory, signed history bundle, and answer-free task packet. The sealed answer key remained outside the boundary. An independent scorer processed all 12 responses after the runs; a second process recomputed the target qualification and held-out aggregates from the saved responses and sealed key.
+
+### Measured costs and limits
+
+| Shared component | Measured cost |
+| --- | ---: |
+| Fresh task generation and roster signing | 59.412 ms wall; 61.745 ms Python CPU; 3.341 ms signing-child CPU |
+| Independent scoring | 8.731 ms wall; 6.314 ms CPU |
+
+Per-arm worker time above is reported separately from the wrapper and child-process costs. Wrapper wall time was 4.232 s for history-only, 4.186 s for support-fallback, and 4.147 s for history-withheld. Child-process CPU was 5.222 s, 5.143 s, and 5.118 s respectively. These include runtime and namespace setup and overlap the worker measurements; they are not added together.
+
+The experiment reused the previously scored bank. Its creation cost is not fully available: historical source-task generation and independent scoring were not recorded in the preserved source receipts. No all-in lifecycle total or saving is claimed. This is fresh-input transfer among previously qualified procedures, not acquisition of a new procedure, recursive learning, or evidence of general transfer.
+
+Evidence bindings:
+
+- Protocol digest: sha256:5db24b21df774414cefbdd935a0913f975f830f77d8b7a6356b7f3e0719f25dd
+- Protocol freeze digest: sha256:0f2d82ce1237783c810c9bcc52da41b8cb6faf4b1fbb691bc4bcbc20b590fefa
+- Target roster digest: sha256:934b70f2879ae0bb49e1b6e2742816ca724687dd66acaa469e3c6ba80ea695e1
+- Independently scored receipt digest: sha256:a035189734994972f7c5a8f0ced0e5d7a3a0c87b01a4f0fa72ccf7fed7f6a8e4
+- Post-score audit digest: sha256:fe51122f722319d8d56db04936504588d3fd858bc6b5d6af1eb7dc5fefbb806f
+
+The answer key, private key, target inputs, raw responses, and process-cost receipts remain outside Git. No GPU, CUDA, or model inference was used.
