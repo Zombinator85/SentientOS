@@ -217,6 +217,12 @@ def test_protocol_plan_binds_novel_related_operator_profile_schedule():
         build_lifecycle_protocol_plan(repository_root=root,
             target_depths_by_generation=[2, 3, 3],
             target_profile_ids_by_generation=schedule)
+    invalid_schedule = [[[] for _ in range(2)] for _ in range(3)]
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_target_profile_schedule_invalid"):
+        build_lifecycle_protocol_plan(repository_root=root,
+            target_tasks_per_generation=2,
+            target_profile_ids_by_generation=invalid_schedule)
 
 
 def test_stitch_treatment_protocol_is_opt_in_and_has_bound_close_stages():
@@ -1632,18 +1638,30 @@ def test_external_source_lifecycle_uses_mode_specific_stages_and_keeps_cost_gap(
 
     def fake_generation(**kwargs):
         index = kwargs["generation_index"]
+        tasks = {condition: [{
+            "task_digest": f"task-g{index}-{condition_index}-{task_index}",
+            "task_depth": 1,
+            "acquisition_status": "qualified",
+            "search_work": {"candidate_evaluations": 4},
+            "acquisition_process_cost": {"wall_clock_ns": 1,
+                "cpu_time_ns": 1, "peak_memory_bytes": 1},
+            "per_task_policy_process_cost": {"wall_clock_ns": 1,
+                "cpu_time_ns": 1, "peak_memory_bytes": 1},
+            "shared_policy_process_cost": {"wall_clock_ns": 1,
+                "cpu_time_ns": 1, "peak_memory_bytes": 1},
+            "process_cost": {"wall_clock_ns": 1, "cpu_time_ns": 1,
+                "peak_memory_bytes": 1}}
+            for task_index in range(2)]
+            for condition_index, condition in enumerate(CYCLE_CONDITIONS)}
         receipt = {"generation_index": index,
             "close_digest": "sha256:" + str(index + 1) * 64,
             "condition_scores": {condition: [{
+                "task_digest": f"task-g{index}-{condition_index}-{task_index}",
                 "heldout_accuracy_numerator": 1,
                 "heldout_accuracy_denominator": 2}
-                for _ in range(2)] for condition in CYCLE_CONDITIONS}}
-        tasks = {condition: [{"acquisition_status": "qualified",
-            "search_work": {"candidate_evaluations": 4},
-            "process_cost": {"wall_clock_ns": 1, "cpu_time_ns": 1,
-                "peak_memory_bytes": 1}} for _ in range(2)]
-            for condition in CYCLE_CONDITIONS}
-        return {"close_receipt": receipt}, tasks, []
+                for task_index in range(2)]
+            for condition_index, condition in enumerate(CYCLE_CONDITIONS)}}
+        return {"close_receipt": receipt}, tasks, [], None
 
     monkeypatch.setattr(supervisor, "acquire_target_generation",
         fake_generation)

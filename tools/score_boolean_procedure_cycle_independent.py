@@ -481,7 +481,8 @@ def audit_boolean_procedure_cycle_roster(*,
                     or len(profile_schedule) != 3
                     or not isinstance(schedule, list)
                     or any(not isinstance(row, list) or len(row) != target_count
-                        or any(profile_id not in TEXT_OPERATOR_PROFILE_DEPTHS
+                        or any(not isinstance(profile_id, str)
+                            or profile_id not in TEXT_OPERATOR_PROFILE_DEPTHS
                             for profile_id in row)
                         for row in profile_schedule)
                     or schedule != [[TEXT_OPERATOR_PROFILE_DEPTHS[profile_id]
