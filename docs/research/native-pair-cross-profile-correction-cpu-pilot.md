@@ -45,3 +45,23 @@ The private custodian retained task packets, answer key, raw runner outputs, and
 - Roster digest: `sha256:45d155484bddf784421b38935ddc15cefb1281d05a83028c9df59dc89ce7cc26`
 - Signed reducer summary digest: `sha256:9221826c3b1103d84c3b9643812a6ffd0b32c9036fba0ba5375a6e95000e4874`
 - Implementation commit: `6188c415a915db3f180b6441799512b56ed985a4`
+
+## Independent answer-free audit
+
+The canonical digests and custodian signatures were rechecked for the
+protocol, freeze, roster, transferred source history and summary, target seed
+and empty bundles, all three generation score receipts, all three cumulative
+history bundles, the transfer-bank rebind cost, and the reducer summary. All
+15 checked artifacts passed both checks. All 46 cohort-file pins and four
+repository-file pins in the target freeze matched; its implementation commit
+is an ancestor of current `main`.
+
+The transferred source bank is digest-identical to the signed generation-1
+cumulative bundle from the v7 source cycle. That source bundle contains 12
+independently scored outcomes, six for each of the same two ordered-pair
+revisions, all from the source profile and the same procedure archive. The
+source cycle's 26 cohort-file pins and four repository-file pins match its
+recorded implementation commit. Three source modules remain byte-identical
+on current `main`; the fourth differs only because a later change allows
+Boolean pair outputs in the inventory builder. That allowlist change does not
+affect this text-to-sequence experiment.
