@@ -270,6 +270,18 @@ case, improve model answers, or qualify a deployed gate. The result and its
 custody limits are recorded in the [experiment design and partial score](work/positive_evidence_current_task_applicability_falsification_design_20261204.md#partial-synthetic-cpu-preflight-result).
 No model inference was used; the query key stayed outside the repository.
 
+### Ordered-pair cumulative-history cycle (2027-02-03)
+
+A sealed three-generation CPU pilot used a fixed four-pair library and fresh,
+matched tasks. Retained, independently scored outcomes changed the later
+history-guided selector on all four tasks in Generations 1 and 2 and reduced
+candidate evaluations while preserving 4/4 qualification and 16/16 held-out
+accuracy in every arm. The cumulative arm's full accounted lifecycle cost
+remained higher than static history in this small pilot, so a general
+acquisition-efficiency improvement was not established. The
+[protocol, result, and limits](docs/development/native_pair_cumulative_history_cycle_result.md)
+keep selector effects separate from full lifecycle costs.
+
 ### Latest owner-composition checkpoint
 
 At branch checkpoint `4d6c1c2687357ddc70c3681c79573064764c9501`, a deterministic regression exercises the actual `RuntimeMaintenanceSurfaces` goal-planning path under matched history-present, history-withheld, and history-restored conditions. With the same goal graph and proposition, planning selects the goal with no admitted history, defers it when the contested epistemic update is present, and reproduces that deferral after reconstructing the persistent epistemic owner and verifying its mutation receipts. The test asserts plan-only behavior and no authority or execution. The full `tests/test_resident_developmental_cognition.py` module passed locally at this checkpoint; hosted Required / Quality Gate, build, self-check, source validation, invariants, docs, and lint checks also passed. One earlier Required / Quality Gate attempt on the same SHA failed before a later successful run.
