@@ -76,3 +76,49 @@ The useful result is specific: in one fixed four-pair library and one exact task
 The full lifecycle-cost result is null relative to static history. The trial also uses one target strategy across all generations, four matched tasks per generation, and the same finite candidate inventory. It does not test cross-profile transfer, discovery of a previously absent procedure, composition-library growth, correction of obsolete knowledge, model learning, or recursive improvement of acquisition itself.
 
 The next experiment should keep the native typed composition path and isolate where history verification and extension costs arise. It should use a larger fresh matched roster only if the cost decomposition supports a clear testable reason. This pilot does not justify expanding the grammar or claiming general developmental improvement.
+
+## Batched-runtime follow-up on a fresh roster
+
+A separate three-generation CPU cohort tested a specific measurement issue in the preceding pilot: per-task rootfs provisioning and launcher setup could dominate the selector's candidate-work savings. The protocol and runner implementation were frozen before generating a new 12-task roster. Each arm-generation provisioned one read-only runtime, then exposed one task packet at a time to a fresh rootless namespace and worker process; the packet and output were removed before the next task. The custodian and answer key remained outside the worker boundary. A disposable canary first reproduced all 12 prior Generation 1 response digests exactly. The confirmatory cohort used fresh inputs. No model inference, CUDA, or GPU was used.
+
+Protocol digest: `sha256:63fc934959aa525f1a91885eac9cc1ae04ae4f12b971263a78230331a39249ef`
+
+Roster digest: `sha256:e698aefc7fc6da3759fd3e15fb2c2f6d9129af633a5b47506956e74c4a04c151`
+
+Public summary digest: `sha256:53400e95fdd42c7e65d82d25f6fa6b3b92d6757495aa03404a600ab22ab12a89`
+
+The custodian signature and all generation score, launch, and arm-journal signatures verified after reduction. Public task packets contained no answers. As in the earlier pilot, the three arms received matched tasks and the same four-pair inventory; cumulative history alone received its own prior scored outcomes.
+
+| Generation | Arm | Target selected | Qualified | Held out correct | Candidate example evaluations | Fallback tasks |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | Static history | 0/4 | 4/4 | 16/16 | 128 | 4/4 |
+| 0 | Cumulative history | 0/4 | 4/4 | 16/16 | 128 | 4/4 |
+| 0 | History withheld | N/A | 4/4 | 16/16 | 128 | 0/4 |
+| 1 | Static history | 0/4 | 4/4 | 16/16 | 128 | 4/4 |
+| 1 | Cumulative history | 4/4 | 4/4 | 16/16 | 32 | 0/4 |
+| 1 | History withheld | N/A | 4/4 | 16/16 | 128 | 0/4 |
+| 2 | Static history | 0/4 | 4/4 | 16/16 | 128 | 4/4 |
+| 2 | Cumulative history | 4/4 | 4/4 | 16/16 | 32 | 0/4 |
+| 2 | History withheld | N/A | 4/4 | 16/16 | 128 | 0/4 |
+
+The cumulative and static selectors differed on all four matched tasks in both later generations. Cumulative history cut candidate-example evaluations from 128 to 32 in each later generation. Qualification and held-out results were perfect in all arms, so this cohort again demonstrates changed selection and search work, not an accuracy gain.
+
+| Generation | Static CPU / wall seconds | Cumulative CPU / wall seconds | Withheld CPU / wall seconds |
+| --- | ---: | ---: | ---: |
+| 0 | 1.507 / 1.200 | 1.476 / 1.181 | 1.474 / 1.164 |
+| 1 | 1.513 / 1.222 | 1.466 / 1.197 | 1.472 / 1.179 |
+| 2 | 1.472 / 1.144 | 1.490 / 1.173 | 1.467 / 1.145 |
+| **Total** | **4.492 / 3.566** | **4.432 / 3.551** | **4.413 / 3.488** |
+
+With batched runtime setup, cumulative history's measured lifecycle total was about **1.3% lower in CPU** and **0.4% lower in wall time** than static history, and about **0.4% higher in CPU** and **1.8% higher in wall time** than history withheld. These small differences are near parity, not evidence of a reliable lifecycle saving. The earlier per-task setup obscured the selector's work reduction; batching makes that reduction visible, but does not turn it into a meaningful end-to-end advantage here. Historical seed-bank and source-archive acquisition costs remain unavailable, so the signed summary explicitly makes no full-lifetime-cost claim.
+
+This independent fresh-roster replication strengthens the narrow claim that retained scored history changes native pre-enumeration pair selection and reduces candidate evaluations for this fixed profile. It does not establish a general acquisition-cost curve, transfer to other profiles or libraries, protection from negative transfer, or recursive improvement. The next step remains a small, predeclared pair roster with complete cost coverage if a new cohort can test a concrete missing dimension; increasing the search budget or widening the grammar is not justified by these results.
+
+
+## Effective task complexity under the primitive grammar
+
+A read-only semantic audit checked the runner's pair assembly against the primitive operation language. Both archived source procedures are single integer-affine operations, and their composition remains in that same operation family. Each of the four ordered-pair candidates is therefore exactly equivalent to one allowed integer-affine primitive across the full declared input domain. The finite-domain check covered every input, not only the acquisition or held-out examples.
+
+This does not invalidate the history-selection result: the selector still chose a different one of four archived ordered-pair candidates after cumulative outcomes, and that choice reduced candidate evaluations. It does narrow what the tasks demonstrate. Their functional complexity is one primitive operation, even though the selected candidate has a two-procedure lineage. The cohort measures history-guided selection among known pair candidates; it does not demonstrate acquiring an irreducible multi-operation behavior.
+
+A stronger complexity baseline should use qualified native procedures whose composition cannot be represented by one allowed primitive, and should verify that irreducibility against the declared operation grammar before freezing tasks.
