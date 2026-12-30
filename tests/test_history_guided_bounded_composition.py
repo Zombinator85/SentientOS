@@ -118,6 +118,7 @@ def _complete_pair_history(archive: dict, inventory: dict,
 def _search(archive: dict, inventory: dict,
         history: list[dict], *,
         history_task_profile_digests: list[str] | None = None,
+        allow_same_profile_history: bool = False,
         event_observer=None) -> dict:
     return search_compositions_with_strategy_history(
         archive=archive, pair_inventory=inventory,
@@ -131,6 +132,7 @@ def _search(archive: dict, inventory: dict,
             expected_bindings: _proof(evidence_ref=evidence_ref,
                 expected_bindings=expected_bindings),
         history_task_profile_digests=history_task_profile_digests,
+        allow_same_profile_history=allow_same_profile_history,
         event_observer=event_observer)
 
 
@@ -205,6 +207,28 @@ def test_source_history_scope_rejects_target_profile_leak() -> None:
             match="acquisition_strategy_history_profile_scope_includes_target"):
         _search(archive, inventory, records,
             history_task_profile_digests=[_SOURCE_PROFILE, _PROFILE])
+
+
+def test_same_profile_history_requires_and_accepts_explicit_opt_in() -> None:
+    archive = _archive()
+    inventory = _inventory(archive)
+    records = _complete_pair_history(archive, inventory,
+        ("source-a-qualified", "source-b-qualified"))
+
+    with pytest.raises(ValueError,
+            match="acquisition_strategy_history_profile_scope_includes_target"):
+        _search(archive, inventory, records,
+            history_task_profile_digests=[_PROFILE])
+
+    result = _search(archive, inventory, records,
+        history_task_profile_digests=[_PROFILE],
+        allow_same_profile_history=True)
+
+    assert result["search_mode"] == "history_guided_pair"
+    assert result["history_selection_record"][
+        "history_task_profile_digests"] == [_PROFILE]
+    assert result["selected_pair"]["first_skill_id"] == "source-a-qualified"
+    assert result["selected_pair"]["second_skill_id"] == "source-b-qualified"
 
 
 def test_complete_history_selects_pair_before_bounded_composition_search() -> None:
