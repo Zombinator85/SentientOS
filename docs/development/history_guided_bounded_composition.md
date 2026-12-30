@@ -182,6 +182,8 @@ different archive, profile, pair revision, or roster still needs its own
 eligible bank; the historical four-pair bank and post-search history results
 remain ineligible for that purpose.
 
+A separate [fresh related-profile cumulative-history comparison](native_pair_cumulative_history_fresh_profile_cpu_v1_result.md) used a distinct four-task target roster with the same four-pair inventory and saved source bank. Cumulative and static history each qualified 2/4 tasks, while history-withheld search qualified 4/4. This is another bounded negative-transfer result, not a cumulative-history advantage; historical source-bank costs remain incomplete.
+
 ## Support-fit fallback implementation
 
 The ordered-pair pilot found two fresh tasks where complete history selected a
