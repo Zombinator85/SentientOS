@@ -84,6 +84,30 @@ The old input pool has only five unused values. Any fresh matched evaluation
 needs a disjoint pool and, if it changes the declared profile, a new
 independently scored bank bound to that profile.
 
+## Current scheduled-profile coverage check
+
+The profile-scheduled source-preparation path binds
+`double-conditional-modulo3` to task-profile digest
+`sha256:cc6a0d9945b954e3091bc73bee65b2ffa44c75b1e49fe2910b82efb30f14aab7`.
+The saved native-pair cycle inventories inspected for this audit are not
+eligible coverage for that profile: the four-pair inventory used by the
+Feb. 3 cumulative support-fallback cycles binds
+`sha256:d6659dbfbd8d6c9c63cfc2366ad9b7aaace3f9f55631d057e10d7797bc135471`,
+and the related-profile cycle inventory binds
+`sha256:df3fd2881a0973bb13bf08d2e0a59047508b78c370e3d654836fc16ddcdf2059`.
+The signed third-profile transfer summary also binds its target to
+`sha256:b8eef7e685a20d63fc223dbbe189dc912f8ce99d72f869f2cbb6f16580ea92c8`;
+its signature and canonical summary digest were reverified from the
+answer-free summary. None equals the scheduled profile digest.
+
+Therefore the currently audited saved pair banks do not establish exact
+profile coverage for `double-conditional-modulo3`. Their pair identities and
+revision bindings must not be relabeled for this profile. Before a larger
+native trial uses this target profile, freeze a small eligible ordered-pair
+inventory and build independently scored outcomes bound to that exact profile
+and every pair revision. This is a coverage finding, not a claim about
+qualification or transfer efficacy.
+
 ## Support-fit fallback implementation
 
 The ordered-pair pilot found two fresh tasks where complete history selected a
