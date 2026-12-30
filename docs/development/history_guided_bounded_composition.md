@@ -86,6 +86,8 @@ independently scored bank bound to that profile.
 
 A later [three-generation text-to-sequence cycle](native_text_pair_cumulative_cycle_v7_result.md) used a fixed two-pair library and a four-record same-profile seed bank with two independently replayed outcomes per pair. Cumulative and static history started with the same bank. After generation-zero outcomes were retained, cumulative history selected the target pair on 4/4 tasks in each of generations one and two, while static history selected it on none. All arms qualified 12/12 and scored 48/48 held-out. Candidate-example work was lower for cumulative history, but its accounted lifecycle CPU and wall totals were slightly higher; primitive authoring cost remains unavailable.
 
+An earlier [typed text-rewrite seed-history cohort](typed_composition_acquisition_history_cohort_v3_audit_20261221.md) reports 4/4 qualification and 32/32 held-out predictions with history present, versus 0/4 and 0/32 with history withheld. This was a targeted selector diagnostic: the target was selected from discriminable nondefault compositions, the runner and scorer shared one OS account, and process-time/full-lifecycle costs were not available. It is not privilege-separated custody or evidence of cumulative developmental improvement.
+
 ## Current scheduled-profile coverage check
 
 The profile-scheduled source-preparation path binds
