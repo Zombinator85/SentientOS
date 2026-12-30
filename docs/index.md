@@ -18,6 +18,7 @@
 - [Typed-composition acquisition-history replication](development/typed_composition_acquisition_history_v5_confirmatory_result.md) — CPU-only matched history-present/history-withheld result, with the synthetic task-family and lifecycle-cost limits stated explicitly.
 - [Cross-family feedback applicability proof](development/cross_family_feedback_applicability_proof.md) — CPU-side proof and execution boundary; no transfer result is claimed.
 - [Ordered-pair cumulative-history cycle](development/native_pair_cumulative_history_cycle_result.md) - signed three-generation CPU pilot; history changed later selections, while lifecycle savings over static history were not established.
+- [Exact-profile ordered-pair history bank](development/native_pair_exact_profile_history_bank_v2_result.md) - signed two-pair history-coverage result with matched selector evaluation and explicit lifecycle limits.
 
 SentientOS aims to become a continuing, world-coupled developmental operating
 environment in which experience can affect later cognition, strategy, procedure,
