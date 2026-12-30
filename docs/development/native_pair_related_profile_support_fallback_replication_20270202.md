@@ -52,3 +52,11 @@ Shared observed costs were 63.686 ms wall and 63.863 ms Python CPU for target ge
 | Eligible pair inventory | sha256:22b36345d983f1236fbb63a340c6e15e6b8f6a17d9826a24bf92d14b72397bbb |
 
 The original incomplete generation directories, private answer material, raw runner responses, raw score receipt, and machine-specific paths remain outside Git. The evidence is specific to this source archive, exact pair inventory, adapter, and four-task roster. Archive growth and strategy-history effects remain separate. No claim of lower full-lifecycle acquisition cost or completed developmental learning is made.
+
+## Independent saved-response audit
+
+For publication, the frozen protocol, corrected freeze, analysis plan, roster, source and withheld history bundles, runner-validation receipt, and fallback-canary signatures were verified again. All five cohort implementation pins and five SentientOS source blob pins matched their recorded versions. The four-packet roster reports zero overlap with previously public task inputs and contains 32 mutually distinct target inputs.
+
+The pinned reference scorer was run against copies of the 12 saved runner responses and sealed answer material in a separate private verification directory. No task runner or model was launched. Per-task candidate scoring, worker process costs, and arm totals exactly matched the saved score receipt. The original frozen cohort was not changed. This target roster reuses the same 24-record source-history bundle as the already published related-profile pilot; it is a fresh target-roster replication, not an independent source-bank acquisition.
+
+The custodian-signed, public-safe audit is available in the adjacent `evidence/native_pair_related_profile_support_fallback_replication_20270202_audit.json` and its `.sig` and `.pub` files. Its canonical digest is `sha256:d7bcdc0916d3e7bbaec9ed57f74db5c27bc52602a238ae78bd2cf436f24d901b`. It contains aggregate outcomes and evidence digests, not task inputs, answer values, or raw runner responses.
