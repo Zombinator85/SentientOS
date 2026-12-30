@@ -2,6 +2,9 @@
 
 *.sig text
 
+# Preserve the detached post-score audit bytes used by its Ed25519 signature.
+docs/development/evidence/native_pair_related_profile_support_fallback_cpu_v3_audit.* -text -diff -merge
+
 # The recall protocols bind the exact bytes of the archived JSON sources.
 artifacts/experiments/ordinary-chat-retention-20261125/** text eol=lf
 # Both attributes must be unset: a broad eol rule otherwise normalizes tar bytes.
