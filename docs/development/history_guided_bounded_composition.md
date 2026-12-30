@@ -108,6 +108,19 @@ inventory and build independently scored outcomes bound to that exact profile
 and every pair revision. This is a coverage finding, not a claim about
 qualification or transfer efficacy.
 
+The gap also precedes history coverage: the current task is text-to-Boolean,
+so a two-procedure inventory needs an eligible text-to-text first procedure
+and text-to-Boolean second procedure. A metadata-only scan of 81 archive JSON
+files in the audited cognition state verified 63 procedure archives; 18 files
+were not procedure-archive manifests. The current inventory builder produced
+no composable text-to-Boolean pair from any of the 63 verified archives, even
+when source-context matching was ignored for the type-chain check. The scan
+did not open task answers, response packets, or private signing keys. It is
+limited to that saved cognition state and does not rule out other archives.
+The next prerequisite is a qualified archive containing the needed typed
+components; only then can the exact target inventory and its independent
+pair-history bank be frozen.
+
 ## Support-fit fallback implementation
 
 The ordered-pair pilot found two fresh tasks where complete history selected a
