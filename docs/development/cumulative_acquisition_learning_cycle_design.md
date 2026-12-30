@@ -386,6 +386,13 @@ workflow therefore has two separately frozen stages:
    cohort. Its policies bind to a canonical empty-library bootstrap identity.
    Those outcomes are used only to build the qualified procedure archive; they
    are never presented to the strategy selector as history.
+   The source preparation action can optionally bind one typed text operator
+   profile to each of its three six-task depth blocks. Such a scheduled source
+   roster uses the v2 seed-roster schema and audits its profile/depth binding;
+   existing unscheduled v1 rosters retain their original format. This supports
+   preparing a compatible archive for a later exact-pair study, but it does not
+   establish eligible pair-history coverage or transfer efficacy. Profile
+   selection and any follow-on cohort remain separately frozen protocol choices.
 2. After the source archive is closed and its digest is known, generate a new
    18-task strategy-history seed cohort and the matched three-generation target
    cohort. Freeze both to the exact source archive digest and independently

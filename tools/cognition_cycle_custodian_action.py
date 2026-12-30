@@ -141,6 +141,10 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
     if (action == "publish_library_inventory"
             and set(request) == fields[action] | {"output_type"}):
         valid_fields = True
+    if action == "prepare_source":
+        optional = {"operator_profile_ids_by_generation"}
+        valid_fields = (set(fields[action]).issubset(request)
+            and set(request).issubset(set(fields[action]) | optional))
     if not valid_fields:
         raise CognitionCycleCustodianActionError(
             "cycle_custodian_action_fields_invalid")
@@ -160,6 +164,19 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
                 or _KEY_ID.fullmatch(request["signing_key_id"]) is None):
             raise CognitionCycleCustodianActionError(
                 "cycle_custodian_action_key_id_invalid")
+    if (action == "prepare_source"
+            and "operator_profile_ids_by_generation" in request):
+        from tools.prepare_cognition_cycle_cohort import (
+            TEXT_PROFILE_DEPTHS,
+        )
+        schedule = request["operator_profile_ids_by_generation"]
+        if (not isinstance(schedule, list) or len(schedule) != 3
+                or any(profile_id is not None
+                    and (not isinstance(profile_id, str)
+                        or TEXT_PROFILE_DEPTHS.get(profile_id) != index + 1)
+                    for index, profile_id in enumerate(schedule))):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_source_profile_schedule_invalid")
     if action in {"build_archive", "prepare_confirmatory"}:
         if (not isinstance(request.get("oracle_public_key_hex"), str)
                 or re.fullmatch(r"[0-9a-f]{64}",
@@ -669,7 +686,9 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
         return prepare_and_freeze_source_cycle_cohort(
             source_design_digest=request["source_design_digest"],
             protocol_digest=request["protocol_digest"],
-            signing_key_id=request["signing_key_id"])
+            signing_key_id=request["signing_key_id"],
+            operator_profile_ids_by_generation=request.get(
+                "operator_profile_ids_by_generation"))
     if action == "build_archive":
         from tools.prepare_boolean_procedure_cycle_seed_archive import (
             prepare_cycle_seed_archive,
