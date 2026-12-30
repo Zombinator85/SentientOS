@@ -22,6 +22,7 @@ from work.history_guided_bounded_composition import (
     reverify_history_guided_composition_search,
     search_compositions_with_support_fit_fallback,
     search_compositions_with_strategy_history,
+    prepare_ordered_pair_history_generation_extension,
 )
 
 pytestmark = pytest.mark.no_legacy_skip
@@ -396,3 +397,123 @@ def test_tampered_pair_inventory_is_rebuilt_and_rejected() -> None:
     with pytest.raises(ValueError,
             match="composition_pair_history_inventory_replay_mismatch"):
         _search(archive, tampered, [])
+
+def _generation_pair_records(archive: dict, inventory: dict,
+        target_strategy_id: str, *, generation: int,
+        task_count: int) -> list[dict]:
+    records = []
+    for task_index in range(task_count):
+        task_digest = "sha256:" + hashlib.sha256(
+            f"generation-{generation}-task-{task_index}".encode()).hexdigest()
+        for pair in inventory["pair_strategies"]:
+            evidence_ref = {"evidence_id":
+                f"generation-{generation}-{task_index}-{pair['strategy_id']}",
+                "evidence_digest": "sha256:" + hashlib.sha256(
+                    f"generation-{generation}|{task_index}|"
+                    f"{pair['strategy_id']}".encode()).hexdigest(),
+                "evidence_type": "independently_scored_strategy_outcome"}
+            records.append(build_acquisition_strategy_outcome_record(
+                record_id=f"generation-{generation}-{task_index}-"
+                    f"{pair['strategy_id']}",
+                strategy_id=pair["strategy_id"],
+                strategy_revision_digest=pair["strategy_revision_digest"],
+                source_task_digest=task_digest,
+                task_profile_digest=_PROFILE,
+                procedure_archive_digest=archive["archive_digest"],
+                termination_status=("qualified"
+                    if pair["strategy_id"] == target_strategy_id else "failed"),
+                pair_evaluations=1, candidate_example_evaluations=2,
+                feedback_label_count=2, selection_work_units=1,
+                elapsed_ns=100, peak_memory_bytes=512,
+                evidence_ref=evidence_ref,
+                evidence_verifier=lambda *, evidence_ref,
+                    expected_bindings: _proof(evidence_ref=evidence_ref,
+                        expected_bindings=expected_bindings)))
+    return records
+
+
+def test_cumulative_pair_history_extension_changes_later_selection() -> None:
+    archive = _archive()
+    inventory = _inventory(archive)
+    seed_target = next(row for row in inventory["pair_strategies"]
+        if row["first_skill_id"] == "source-a-qualified"
+        and row["second_skill_id"] == "source-b-qualified")
+    alternative = next(row for row in inventory["pair_strategies"]
+        if row["strategy_id"] != seed_target["strategy_id"])
+    seed = _complete_pair_history(archive, inventory,
+        ("source-a-qualified", "source-b-qualified"))
+    generation_records = _generation_pair_records(archive, inventory,
+        alternative["strategy_id"], generation=1, task_count=3)
+
+    extension = prepare_ordered_pair_history_generation_extension(
+        pair_inventory=inventory, prior_history_records=seed,
+        generation_records=generation_records, generation_index=1,
+        outcome_evidence_verifier=lambda *, evidence_ref,
+            expected_bindings: _proof(evidence_ref=evidence_ref,
+                expected_bindings=expected_bindings))
+
+    assert extension["generation_index"] == 1
+    assert extension["custodian_signature_required"] is True
+    assert extension["custodian_attestation_payload"]["generation_index"] == 1
+    assert extension["custodian_attestation_payload"]["extension_digest"] == (
+        extension["extension_digest"])
+    assert extension["custodian_attestation_payload"]["history_inventory_bindings"] == (
+        extension["history_inventory_bindings"])
+    assert extension["authority"] is False
+    assert extension["answer_values_recorded"] is False
+    assert extension["heldout_answers_accessed"] is False
+    assert extension["history_inventory_bindings"]["history_record_count"] == (
+        len(seed) + len(generation_records))
+    assert extension["generation_record_ids"] == sorted(
+        row["record_id"] for row in generation_records)
+
+    cumulative = _search(archive, inventory, extension["history_records"])
+    assert cumulative["search_mode"] == "history_guided_pair"
+    assert cumulative["history_selection_record"]["history_inventory_digest"] == (
+        extension["history_inventory_bindings"]["history_inventory_digest"])
+    assert cumulative["selected_strategy_id"] == alternative["strategy_id"]
+    assert cumulative["history_selection_record"]["history_record_count"] == (
+        len(seed) + len(generation_records))
+
+
+def test_cumulative_pair_history_extension_rejects_scope_and_duplicates() -> None:
+    archive = _archive()
+    inventory = _inventory(archive)
+    seed = _complete_pair_history(archive, inventory,
+        ("source-a-qualified", "source-b-qualified"))
+    strategy = inventory["pair_strategies"][0]
+    record = _generation_pair_records(archive, inventory,
+        strategy["strategy_id"], generation=2, task_count=1)[0]
+
+    with pytest.raises(ValueError,
+            match="composition_pair_generation_history_duplicate_outcome"):
+        prepare_ordered_pair_history_generation_extension(
+            pair_inventory=inventory, prior_history_records=seed,
+            generation_records=[record, record], generation_index=2,
+            outcome_evidence_verifier=lambda *, evidence_ref,
+                expected_bindings: _proof(evidence_ref=evidence_ref,
+                    expected_bindings=expected_bindings))
+
+    wrong_profile = build_acquisition_strategy_outcome_record(
+        record_id="wrong-profile-record", strategy_id=strategy["strategy_id"],
+        strategy_revision_digest=strategy["strategy_revision_digest"],
+        source_task_digest="sha256:" + "1" * 64,
+        task_profile_digest=_SOURCE_PROFILE,
+        procedure_archive_digest=archive["archive_digest"],
+        termination_status="qualified", pair_evaluations=1,
+        candidate_example_evaluations=2, feedback_label_count=2,
+        selection_work_units=1, elapsed_ns=100, peak_memory_bytes=512,
+        evidence_ref={"evidence_id": "wrong-profile-evidence",
+            "evidence_digest": "sha256:" + "2" * 64,
+            "evidence_type": "independently_scored_strategy_outcome"},
+        evidence_verifier=lambda *, evidence_ref, expected_bindings:
+            _proof(evidence_ref=evidence_ref,
+                expected_bindings=expected_bindings))
+    with pytest.raises(ValueError,
+            match="composition_pair_generation_history_scope_mismatch"):
+        prepare_ordered_pair_history_generation_extension(
+            pair_inventory=inventory, prior_history_records=seed,
+            generation_records=[wrong_profile], generation_index=2,
+            outcome_evidence_verifier=lambda *, evidence_ref,
+                expected_bindings: _proof(evidence_ref=evidence_ref,
+                    expected_bindings=expected_bindings))

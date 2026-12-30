@@ -25,6 +25,7 @@ from sentientos.experimental_procedural_skill import (
 )
 from work.acquisition_strategy_history_ablation import (
     select_experiment_acquisition_strategy,
+    verify_acquisition_strategy_outcome_record,
 )
 
 
@@ -460,3 +461,139 @@ def reverify_compositions_with_support_fit_fallback(*,
         "candidate_lineage_preserved": True,
         "heldout_answers_accessed": False,
         "authority": False}
+
+
+def prepare_ordered_pair_history_generation_extension(*,
+        pair_inventory: Mapping[str, Any],
+        prior_history_records: Sequence[Mapping[str, Any]],
+        generation_records: Sequence[Mapping[str, Any]],
+        generation_index: int,
+        outcome_evidence_verifier: Any,
+        history_task_profile_digests: Sequence[str] | None = None) -> dict[str, Any]:
+    """Prepare an append-only generation history roster for custodian signing.
+
+    The returned inventory bindings are not a signed history bundle. A
+    custodian must attest them before the records can narrow a later search.
+    Every existing and newly scored outcome is reverified against its scorer
+    receipt, the frozen pair revisions, archive, and declared profile scope.
+    """
+    if (not isinstance(pair_inventory, Mapping)
+            or pair_inventory.get("schema_version") != _SCHEMA
+            or pair_inventory.get("inventory_digest") != _digest({
+                key: value for key, value in pair_inventory.items()
+                if key != "inventory_digest"})
+            or type(generation_index) is not int or generation_index < 0
+            or not isinstance(prior_history_records, Sequence)
+            or isinstance(prior_history_records, (str, bytes))
+            or not isinstance(generation_records, Sequence)
+            or isinstance(generation_records, (str, bytes))
+            or not generation_records
+            or not callable(outcome_evidence_verifier)):
+        raise ValueError("composition_pair_generation_history_input_invalid")
+
+    target_profile = pair_inventory.get("task_profile_digest")
+    archive_digest = pair_inventory.get("archive_digest")
+    revisions = pair_inventory.get("strategy_revision_digests")
+    pair_rows = pair_inventory.get("pair_strategies")
+    if (not isinstance(target_profile, str)
+            or _SHA256.fullmatch(target_profile) is None
+            or not isinstance(archive_digest, str)
+            or _SHA256.fullmatch(archive_digest) is None
+            or not isinstance(revisions, Mapping) or not revisions
+            or not isinstance(pair_rows, list)
+            or set(revisions) != {row.get("strategy_id")
+                for row in pair_rows if isinstance(row, Mapping)}
+            or any(not isinstance(row, Mapping)
+                or revisions.get(row.get("strategy_id"))
+                    != row.get("strategy_revision_digest")
+                for row in pair_rows)
+            or any(not isinstance(strategy_id, str)
+                or not isinstance(revision, str)
+                or _SHA256.fullmatch(revision) is None
+                for strategy_id, revision in revisions.items())):
+        raise ValueError("composition_pair_generation_history_inventory_invalid")
+
+    profile_scope = ([target_profile] if history_task_profile_digests is None
+        else list(history_task_profile_digests)
+        if isinstance(history_task_profile_digests, Sequence)
+            and not isinstance(history_task_profile_digests, (str, bytes))
+        else [])
+    if (not profile_scope
+            or any(not isinstance(value, str)
+                or _SHA256.fullmatch(value) is None for value in profile_scope)
+            or len(set(profile_scope)) != len(profile_scope)):
+        raise ValueError("composition_pair_generation_history_profile_scope_invalid")
+
+    combined = [*prior_history_records, *generation_records]
+    seen_record_ids: set[str] = set()
+    seen_record_digests: set[str] = set()
+    seen_strategy_tasks: set[tuple[str, str]] = set()
+    for record in combined:
+        verify_acquisition_strategy_outcome_record(record=record,
+            evidence_verifier=outcome_evidence_verifier)
+        strategy_id = record["strategy_id"]
+        if (strategy_id not in revisions
+                or revisions[strategy_id]
+                    != record["strategy_revision_digest"]
+                or record["procedure_archive_digest"] != archive_digest
+                or record["task_profile_digest"] not in profile_scope):
+            raise ValueError(
+                "composition_pair_generation_history_scope_mismatch")
+        record_id = record["record_id"]
+        record_digest = record["record_digest"]
+        strategy_task = (strategy_id, record["source_task_digest"])
+        if (record_id in seen_record_ids
+                or record_digest in seen_record_digests
+                or strategy_task in seen_strategy_tasks):
+            raise ValueError(
+                "composition_pair_generation_history_duplicate_outcome")
+        seen_record_ids.add(record_id)
+        seen_record_digests.add(record_digest)
+        seen_strategy_tasks.add(strategy_task)
+
+    prior_rows = sorted(({"record_id": record["record_id"],
+        "record_digest": record["record_digest"]}
+        for record in prior_history_records), key=lambda row: row["record_id"])
+    all_rows = sorted(({"record_id": record["record_id"],
+        "record_digest": record["record_digest"]}
+        for record in combined), key=lambda row: row["record_id"])
+    sorted_records = sorted((dict(record) for record in combined),
+        key=lambda record: record["record_id"])
+    bindings = {
+        "history_inventory_digest": _digest(all_rows),
+        "history_record_count": len(all_rows),
+        "task_profile_digest": target_profile,
+        "history_task_profile_digests": sorted(profile_scope),
+        "procedure_archive_digest": archive_digest,
+        "strategy_revision_digests": dict(revisions),
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+    }
+    semantic = {
+        "schema_version":
+            "sentientos.ordered_pair_history_generation_extension:v1",
+        "generation_index": generation_index,
+        "prior_history_inventory_digest": _digest(prior_rows),
+        "generation_record_ids": sorted(
+            record["record_id"] for record in generation_records),
+        "generation_record_digests": sorted(
+            record["record_digest"] for record in generation_records),
+        "history_records": sorted_records,
+        "history_inventory_bindings": bindings,
+        "custodian_signature_required": True,
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    extension_digest = _digest(semantic)
+    attestation_payload = {
+        "schema_version":
+            "sentientos.ordered_pair_history_generation_attestation:v1",
+        "extension_digest": extension_digest,
+        "generation_index": generation_index,
+        "history_inventory_bindings": bindings,
+    }
+    return {**semantic,
+        "extension_digest": extension_digest,
+        "custodian_attestation_payload": attestation_payload,
+        "custodian_attestation_payload_digest": _digest(attestation_payload)}
