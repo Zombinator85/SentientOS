@@ -31,3 +31,6 @@ docs/development/evidence/native_pair_related_profile_support_fallback_replicati
 
 # Preserve byte-exact third-profile signed audit and lifecycle cost receipts.
 docs/development/evidence/native_pair_third_profile_* -text -diff -merge
+
+# Preserve byte-exact signed text-pair cycle and cost evidence.
+docs/development/evidence/native_text_pair_cumulative_cycle_v7_* -text -diff -merge

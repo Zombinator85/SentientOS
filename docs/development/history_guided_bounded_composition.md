@@ -84,6 +84,8 @@ The old input pool has only five unused values. Any fresh matched evaluation
 needs a disjoint pool and, if it changes the declared profile, a new
 independently scored bank bound to that profile.
 
+A later [three-generation text-to-sequence cycle](native_text_pair_cumulative_cycle_v7_result.md) used a fixed two-pair library and a four-record same-profile seed bank with two independently replayed outcomes per pair. Cumulative and static history started with the same bank. After generation-zero outcomes were retained, cumulative history selected the target pair on 4/4 tasks in each of generations one and two, while static history selected it on none. All arms qualified 12/12 and scored 48/48 held-out. Candidate-example work was lower for cumulative history, but its accounted lifecycle CPU and wall totals were slightly higher; primitive authoring cost remains unavailable.
+
 ## Current scheduled-profile coverage check
 
 The profile-scheduled source-preparation path binds
