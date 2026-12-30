@@ -22,6 +22,13 @@ and candidate lineage; they do not establish lower acquisition cost, transfer,
 or developmental learning. The existing experimental archive implementation
 is unchanged, preserving its frozen implementation pins.
 
+The pair-inventory adapter supports Boolean results as well as integer, text,
+and sequence-text results. This allows existing typed procedure composition to
+end in a Boolean predicate when the archive contains a compatible, qualified
+second procedure. The focused fixture verifies type compatibility, candidate
+composition, and execution; it does not provide source procedures or exact-
+profile outcome history for a real task family.
+
 ## Evidence compatibility boundary
 
 The existing generation-three history result cannot by itself validate this
