@@ -55,7 +55,7 @@ Values are seconds of accounted CPU time / wall time from the signed summary. Sh
 | 2 | 1.497 / 1.246 | 1.498 / 1.232 | 1.529 / 1.264 |
 | **Total** | **5.180 / 4.330** | **5.232 / 4.335** | **5.281 / 4.386** |
 
-These small differences are descriptive for this four-task-per-generation pilot. The summary explicitly declines a full-lifetime-cost claim because primitive procedure authoring cost is unavailable. The source-bank origin cost uses the prior cohort's cumulative-arm generation-zero lifecycle allocation, not a bank-only marginal cost. Cross-profile bank-rebind cost was measured separately.
+These small differences are descriptive for this four-task-per-generation pilot. The summary explicitly declines a full-lifetime-cost claim because primitive procedure authoring cost is unavailable. The source-bank origin cost uses the prior two-pair v7 cycle cumulative-arm generation-zero lifecycle allocation, not a bank-only marginal cost. The signed v7 summary and source/seed component receipts are now available in the [two-pair v7 cost evidence](evidence/native_pair_cumulative_history_two_pair_v7_summary.json): they expose source-material creation, seed roster generation and signing, seed-bank scoring, and the aggregate source/seed allocation already included in the cycle totals. Primitive-program authoring remains unavailable. Cross-profile bank-rebind cost was measured separately.
 
 ## Interpretation and next step
 
