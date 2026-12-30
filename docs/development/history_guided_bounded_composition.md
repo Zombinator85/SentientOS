@@ -98,28 +98,33 @@ and the related-profile cycle inventory binds
 The signed third-profile transfer summary also binds its target to
 `sha256:b8eef7e685a20d63fc223dbbe189dc912f8ce99d72f869f2cbb6f16580ea92c8`;
 its signature and canonical summary digest were reverified from the
-answer-free summary. None equals the scheduled profile digest.
+answer-free summary. None of these earlier inventories equals the scheduled
+profile digest; that was the coverage state at the time of this audit.
 
-Therefore the currently audited saved pair banks do not establish exact
-profile coverage for `double-conditional-modulo3`. Their pair identities and
-revision bindings must not be relabeled for this profile. Before a larger
-native trial uses this target profile, freeze a small eligible ordered-pair
-inventory and build independently scored outcomes bound to that exact profile
-and every pair revision. This is a coverage finding, not a claim about
-qualification or transfer efficacy.
+The Feb. 6 [exact-profile support-fallback pilot](native_pair_exact_profile_support_fallback_cpu_v1_result.md)
+subsequently froze a two-pair inventory and a four-task cohort bound to the
+scheduled `double-conditional-modulo3` profile digest above. Its independently
+scored source bank recorded two outcomes per pair, and the generation-one
+comparison used that same inventory in history-only, support-fallback, and
+history-withheld arms. This closes the exact-profile source-pair coverage gap
+for that frozen two-pair inventory. It does not make the earlier four-pair
+banks eligible for this profile, establish coverage for another roster or
+pair revision, or demonstrate cumulative acquisition. The pilot result and
+its limited qualification and cost findings are recorded in the linked
+report.
 
-The gap also precedes history coverage: the current task is text-to-Boolean,
-so a two-procedure inventory needs an eligible text-to-text first procedure
-and text-to-Boolean second procedure. A metadata-only scan of 81 archive JSON
-files in the audited cognition state verified 63 procedure archives; 18 files
-were not procedure-archive manifests. The verified archives contain 791
+An earlier metadata-only scan of 81 archive JSON files in the then-audited
+cognition state verified 63 procedure archives; 18 files were not
+procedure-archive manifests. At that time, the verified archives contained
+791
 procedures: 715 text-to-text procedures and no text-to-Boolean procedures.
-The current inventory builder therefore produced no composable
+The then-current inventory builder therefore produced no composable
 text-to-Boolean pair, including when source context was ignored for the
 type-chain check. The scan did not open task answers, response packets, or
 private signing keys. It is limited to that saved cognition state and does
-not rule out other archives. The custodian-side follow-up below checks the
-protected cycle archive store without opening task answers or keys.
+not rule out other archives. The later Feb. 6 result above confirms that a
+composable source-pair inventory was subsequently assembled for its exact
+profile.
 
 ### Custodian-side source and pair preflight
 
@@ -165,13 +170,13 @@ and used eight ordered-pair evaluations. The transient inventory was not
 persisted or frozen. No task roster was generated, and no qualification,
 held-out, or answer scoring occurred.
 
-The source-type prerequisite is therefore available, but exact pair coverage
-is not. The next study must freeze these or another small, semantically
-distinct pair roster together with target-context-specific cross-context
-transfer bindings. It then needs a fresh, independently scored bank bound to
-the exact archive, profile, pair revisions, and frozen roster before any
-history-on versus history-withheld comparison. The previous four-pair bank
-and post-search history results do not cover this roster.
+At the time of this custodian-side preflight, the transient inventory had no
+frozen roster or scored bank, so it did not establish pair coverage. The
+subsequent Feb. 6 pilot supplies a frozen two-pair inventory and independently
+scored bank for its exact profile and revisions. A future comparison using a
+different archive, profile, pair revision, or roster still needs its own
+eligible bank; the historical four-pair bank and post-search history results
+remain ineligible for that purpose.
 
 ## Support-fit fallback implementation
 
