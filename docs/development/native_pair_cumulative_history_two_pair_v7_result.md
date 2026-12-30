@@ -42,6 +42,18 @@ The public comparison records that cumulative and static history selected differ
 
 Across generations 1 and 2, cumulative history used 64 candidate-example evaluations versus 128 for either static history or the history-withheld arm. The final qualification and held-out scores were equal across arms, so the observed gain is reduced candidate evaluation after history changed selection, not higher accuracy. Fallback kept the static arm's final scores intact.
 
+## Source and seed setup receipts
+
+The [signed cycle summary](evidence/native_pair_cumulative_history_two_pair_v7_summary.json) and answer-free component receipts are preserved with their detached signatures and custodian public key. The summary marks source-material creation and historical seed-bank creation costs available. It allocates the shared source and seed setup equally across all three arms in generation 0: 452.922325 ms CPU and 374.840306 ms wall per arm, or 1.358767 CPU seconds and 1.124521 wall seconds across the three arms. Those allocations are already included in the cycle totals above.
+
+| Measured component | CPU | Wall |
+| --- | ---: | ---: |
+| [Source-material creation and validation](evidence/native_pair_cumulative_history_two_pair_v7_source_material_cost.json) | 3.007 ms | 5.437 ms |
+| [Seed roster generation](evidence/native_pair_cumulative_history_two_pair_v7_seed_roster_generation_cost.json) | 6.713 ms Python + 9.503 ms signing child | 14.575 ms |
+| [Independent seed-bank scoring](evidence/native_pair_cumulative_history_two_pair_v7_seed_bank_cost.json) | 6.326 ms | 21.347 ms |
+
+The three primitive programs were supplied to the archive builder. Their authoring cost is unavailable, so this setup accounting does not establish full-lifetime acquisition cost or an end-to-end learning-efficiency gain. The signed aggregate includes source-material creation, seed roster, seed runner, and seed-bank scoring setup; the individually published component receipts do not expose a separate seed-runner figure.
+
 ## Typed composition depth audit
 
 The frozen archive contains three one-operation source procedures: `text_reverse` (`text` to `text`), `text_split_whitespace` (`text` to `sequence_text`), and `sequence_reverse` (`sequence_text` to `sequence_text`). Its two eligible pairs are `text_reverse` followed by `text_split_whitespace`, and `text_split_whitespace` followed by `sequence_reverse`.
