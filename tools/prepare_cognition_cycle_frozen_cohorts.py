@@ -518,11 +518,15 @@ def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,
 
 
 def prepare_and_freeze_source_cycle_cohort(*, source_design_digest: str,
-        protocol_digest: str, signing_key_id: str) -> dict[str, Any]:
+        protocol_digest: str, signing_key_id: str,
+        operator_profile_ids_by_generation: Sequence[str | None] | None = None
+        ) -> dict[str, Any]:
     """Generate and freeze a disjoint source cohort before archive creation."""
     owner, group = _verify_private_directory()
     source_seed_cohort, source_audit = prepare_cycle_seed_cohort(
-        seed_design_digest=source_design_digest)
+        seed_design_digest=source_design_digest,
+        operator_profile_ids_by_generation=(
+            operator_profile_ids_by_generation))
     freeze = build_source_cycle_freeze_record(
         source_seed_cohort=source_seed_cohort,
         protocol_digest=protocol_digest, signing_key_id=signing_key_id)
@@ -530,7 +534,7 @@ def prepare_and_freeze_source_cycle_cohort(*, source_design_digest: str,
         SOURCE_SEED_COHORT_NAME: (_canonical(source_seed_cohort), 0o640),
         SOURCE_FREEZE_NAME: (_canonical(freeze), 0o440),
     }, owner=owner, group=group)
-    return {
+    result = {
         "source_seed_cohort_digest": freeze["source_seed_cohort_digest"],
         "protocol_digest": protocol_digest,
         "scorer_software_digest": freeze["scorer_software_digest"],
@@ -540,6 +544,10 @@ def prepare_and_freeze_source_cycle_cohort(*, source_design_digest: str,
         "answer_values_recorded": False,
         "authority": False,
     }
+    if operator_profile_ids_by_generation is not None:
+        result["operator_profile_ids_by_generation"] = source_audit[
+            "operator_profile_ids_by_generation"]
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:

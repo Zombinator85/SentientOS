@@ -62,6 +62,8 @@ _SEED_TASKS_PER_DEPTH = 6
 _SEED_DEPTHS = 3
 _SEED_TASK_COUNT = _SEED_TASKS_PER_DEPTH * _SEED_DEPTHS
 _SEED_ROSTER_SCHEMA = "sentientos.boolean_procedure_cycle_seed_roster:v1"
+_PROFILE_SCHEDULED_SEED_ROSTER_SCHEMA = (
+    "sentientos.boolean_procedure_cycle_seed_roster:v2")
 _SEQUENCE_SEED_ROSTER_SCHEMA = (
     "sentientos.boolean_procedure_cycle_sequence_seed_roster:v1")
 _MAX_SEQUENCE_PREFREEZE_CANDIDATES = (
@@ -1153,7 +1155,8 @@ def verify_cohort_matches_design(*, cohort: Mapping[str, Any],
 
 
 def prepare_cycle_seed_cohort(*, seed_design_digest: str,
-        target_cohort: Mapping[str, Any] | None = None
+        target_cohort: Mapping[str, Any] | None = None,
+        operator_profile_ids_by_generation: Sequence[str | None] | None = None
         ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Prepare a private 18-task source roster for strategy-history bootstrap.
 
@@ -1166,9 +1169,24 @@ def prepare_cycle_seed_cohort(*, seed_design_digest: str,
             or _DIGEST.fullmatch(seed_design_digest) is None):
         raise BooleanProcedureScoreError("boolean_cycle_seed_design_digest_invalid")
     if target_cohort is not None:
+        if operator_profile_ids_by_generation is not None:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_seed_profile_schedule_family_conflict")
         return _prepare_sequence_cycle_seed_cohort(
             seed_design_digest=seed_design_digest,
             target_cohort=target_cohort)
+    if operator_profile_ids_by_generation is not None:
+        if (not isinstance(operator_profile_ids_by_generation, Sequence)
+                or isinstance(operator_profile_ids_by_generation,
+                    (str, bytes))
+                or len(operator_profile_ids_by_generation) != _SEED_DEPTHS
+                or any(profile_id is not None
+                    and (not isinstance(profile_id, str)
+                        or TEXT_PROFILE_DEPTHS.get(profile_id) != index + 1)
+                    for index, profile_id in enumerate(
+                        operator_profile_ids_by_generation))):
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_seed_profile_schedule_invalid")
     entries = []
     for generation_index in range(_SEED_DEPTHS):
         priorities = list(DEFAULT_STRATEGY_ORDER) * 2
@@ -1180,16 +1198,25 @@ def prepare_cycle_seed_cohort(*, seed_design_digest: str,
                 "generation_index": generation_index,
                 "strategy_priority_id": priorities[task_index],
                 "task": _task(generation=generation_index,
-                    task_index=task_index),
+                    task_index=task_index,
+                    operator_profile_id=(
+                        operator_profile_ids_by_generation[generation_index]
+                        if operator_profile_ids_by_generation is not None
+                        else None)),
             })
     cohort = {
-        "schema_version": _SEED_ROSTER_SCHEMA,
+        "schema_version": (_PROFILE_SCHEDULED_SEED_ROSTER_SCHEMA
+            if operator_profile_ids_by_generation is not None
+            else _SEED_ROSTER_SCHEMA),
         "seed_cohort_id": "cycle-seed-" + secrets.token_hex(16),
         "seed_design_digest": seed_design_digest,
         "task_family_id": _TASK_FAMILY,
         "strategy_order": list(DEFAULT_STRATEGY_ORDER),
         "tasks": entries,
     }
+    if operator_profile_ids_by_generation is not None:
+        cohort["operator_profile_ids_by_generation"] = list(
+            operator_profile_ids_by_generation)
     audit = audit_cycle_seed_cohort(cohort=cohort)
     return cohort, audit
 
@@ -1328,10 +1355,16 @@ def audit_cycle_seed_cohort(*, cohort: Mapping[str, Any]
     if (isinstance(cohort, Mapping)
             and cohort.get("schema_version") == _SEQUENCE_SEED_ROSTER_SCHEMA):
         return _audit_sequence_cycle_seed_cohort(cohort=cohort)
+    scheduled = (isinstance(cohort, Mapping)
+        and cohort.get("schema_version")
+            == _PROFILE_SCHEDULED_SEED_ROSTER_SCHEMA)
     expected_fields = {"schema_version", "seed_cohort_id",
         "seed_design_digest", "task_family_id", "strategy_order", "tasks"}
+    if scheduled:
+        expected_fields.add("operator_profile_ids_by_generation")
     if (not isinstance(cohort, Mapping) or set(cohort) != expected_fields
-            or cohort.get("schema_version") != _SEED_ROSTER_SCHEMA
+            or cohort.get("schema_version") not in {
+                _SEED_ROSTER_SCHEMA, _PROFILE_SCHEDULED_SEED_ROSTER_SCHEMA}
             or not isinstance(cohort.get("seed_cohort_id"), str)
             or re.fullmatch(r"cycle-seed-[0-9a-f]{32}",
                 cohort["seed_cohort_id"]) is None
@@ -1342,6 +1375,16 @@ def audit_cycle_seed_cohort(*, cohort: Mapping[str, Any]
             or not isinstance(cohort.get("tasks"), list)
             or len(cohort["tasks"]) != _SEED_TASK_COUNT):
         raise BooleanProcedureScoreError("boolean_cycle_seed_roster_invalid")
+
+    profile_schedule = cohort.get("operator_profile_ids_by_generation")
+    if scheduled and (not isinstance(profile_schedule, list)
+            or len(profile_schedule) != _SEED_DEPTHS
+            or any(profile_id is not None
+                and (not isinstance(profile_id, str)
+                    or TEXT_PROFILE_DEPTHS.get(profile_id) != index + 1)
+                for index, profile_id in enumerate(profile_schedule))):
+        raise BooleanProcedureScoreError(
+            "boolean_cycle_seed_profile_schedule_invalid")
 
     seen_contexts: set[str] = set()
     seen_programs: set[str] = set()
@@ -1371,6 +1414,20 @@ def audit_cycle_seed_cohort(*, cohort: Mapping[str, Any]
                 or len(task["program"]) != entry["generation_index"] + 1
                 or task["recurrence_context_status"] != "stable"):
             raise BooleanProcedureScoreError("boolean_cycle_seed_task_scope_invalid")
+        profile_id = (profile_schedule[entry["generation_index"]]
+            if scheduled else None)
+        default_operators = {
+            0: ("text_contains_literal",),
+            1: ("text_replace_after_token", "text_length_parity"),
+            2: ("text_replace_after_token", "text_replace_after_token",
+                "text_length_parity"),
+        }[entry["generation_index"]]
+        expected_operators = (_TEXT_PROFILE_OPERATORS[profile_id]
+            if profile_id is not None else default_operators)
+        if scheduled and tuple(operation.get("op")
+                for operation in task["program"]) != expected_operators:
+            raise BooleanProcedureScoreError(
+                "boolean_cycle_seed_profile_schedule_mismatch")
         if entry["generation_index"] > 0:
             depth_audit = audit_text_candidate_minimum_depth(task=task)
             if (not depth_audit["minimum_depth_verified"]
@@ -1404,7 +1461,10 @@ def audit_cycle_seed_cohort(*, cohort: Mapping[str, Any]
                 for strategy in DEFAULT_STRATEGY_ORDER)):
         raise BooleanProcedureScoreError("boolean_cycle_seed_priority_balance_invalid")
     semantic = {
-        "schema_version": "sentientos.boolean_procedure_cycle_seed_roster_audit:v1",
+        "schema_version": (
+            "sentientos.boolean_procedure_cycle_seed_roster_audit:v2"
+            if scheduled else
+            "sentientos.boolean_procedure_cycle_seed_roster_audit:v1"),
         "seed_cohort_id": cohort["seed_cohort_id"],
         "seed_design_digest": cohort["seed_design_digest"],
         "task_family_id": _TASK_FAMILY,
@@ -1423,6 +1483,8 @@ def audit_cycle_seed_cohort(*, cohort: Mapping[str, Any]
         "reference_answers_evaluated": False,
         "authority": False,
     }
+    if scheduled:
+        semantic["operator_profile_ids_by_generation"] = profile_schedule
     return {**semantic, "audit_digest": _digest(semantic)}
 
 

@@ -27,6 +27,37 @@ def test_custodian_action_accepts_only_exact_source_preparation_fields():
         _check_request(request={**request, "private_answer_path": "/tmp/key"})
 
 
+def test_custodian_action_validates_and_passes_source_profile_schedule(
+        monkeypatch):
+    request = {"action": "prepare_source",
+        "source_design_digest": "sha256:" + "a" * 64,
+        "protocol_digest": "sha256:" + "b" * 64,
+        "signing_key_id": "cycle-oracle-0123456789abcdef",
+        "operator_profile_ids_by_generation": [None,
+            "conditional-modulo3", "double-conditional-modulo3"]}
+    assert _check_request(request=request) == "prepare_source"
+
+    observed = {}
+    def prepare(**kwargs):
+        observed.update(kwargs)
+        return {"authority": False}
+    from tools import prepare_cognition_cycle_frozen_cohorts
+    monkeypatch.setattr(prepare_cognition_cycle_frozen_cohorts,
+        "prepare_and_freeze_source_cycle_cohort", prepare)
+    assert _execute(request=request, action="prepare_source") == {
+        "authority": False}
+    assert observed["operator_profile_ids_by_generation"] == request[
+        "operator_profile_ids_by_generation"]
+
+    for schedule in ([None, "double-conditional-modulo3",
+            "double-conditional-modulo3"],
+            [None, "conditional-modulo3"]):
+        with pytest.raises(CognitionCycleCustodianActionError,
+                match="cycle_custodian_source_profile_schedule_invalid"):
+            _check_request(request={**request,
+                "operator_profile_ids_by_generation": schedule})
+
+
 def test_custodian_action_bounds_v2_generation_material_inputs():
     request = {"action": "build_procedure_history_generation_material",
         "generation_index": 0,
