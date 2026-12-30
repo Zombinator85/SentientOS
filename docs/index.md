@@ -21,6 +21,7 @@
 - [Ordered-pair cumulative-history cycle](development/native_pair_cumulative_history_cycle_result.md) - signed three-generation CPU pilot; history changed later selections, while lifecycle savings over static history were not established.
 - [Exact-profile native pair support-fallback CPU result](development/native_pair_exact_profile_support_fallback_cpu_v1_result.md) — a two-pair negative-transfer case and support-fit recovery, with full lifecycle timing and scope limits.
 - [Fresh related-profile cumulative-history comparison](development/native_pair_cumulative_history_fresh_profile_cpu_v1_result.md) — cumulative and static history tie at 2/4 qualified tasks, while exhaustive history-withheld search qualifies 4/4; source-bank lifecycle costs remain incomplete.
+- [Native pair-history coverage on a fresh related profile](development/native_pair_related_profile_selector_coverage_preflight.md) — signed answer-free preflight confirms complete coverage for its frozen four-pair inventory; it is distinct from the later matched evaluation's final inventory.
 
 SentientOS aims to become a continuing, world-coupled developmental operating
 environment in which experience can affect later cognition, strategy, procedure,
