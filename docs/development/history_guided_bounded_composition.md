@@ -118,10 +118,60 @@ The current inventory builder therefore produced no composable
 text-to-Boolean pair, including when source context was ignored for the
 type-chain check. The scan did not open task answers, response packets, or
 private signing keys. It is limited to that saved cognition state and does
-not rule out other archives. The next prerequisite is to acquire or locate a
-qualified text-to-Boolean procedure compatible with an eligible text-to-text
-procedure; then freeze that typed inventory and build its independently
-scored pair-history bank.
+not rule out other archives. The custodian-side follow-up below checks the
+protected cycle archive store without opening task answers or keys.
+
+### Custodian-side source and pair preflight
+
+The repository's disposable OS-boundary preflight passed before the custodian
+read. It verified the configured runner, custodian, and oracle permissions,
+including runner denial of private files, other arms' inputs and responses,
+oracle memory and environment, and network access. All temporary sentinels
+were removed. The preflight and boundary-contract tools, and the procedural
+skill/archive modules, match this report's `origin/main` checkpoint. The
+historical cycle pins an older revision of
+`work/history_guided_bounded_composition.py`; this source audit does not
+validate that frozen cycle's selector implementation. The transient
+candidate-surface check below used the current-main composition module.
+
+Using the existing archive verifier under the custodian identity, a
+metadata-only inventory of the protected cycle store found 48 archive-file
+copies representing 33 unique verified archive digests: one 16-procedure
+text-to-text archive and 32 18-procedure text-to-Boolean archives. Every
+procedure in these archives has `target_validated` status; the archives remain
+experiment-only (`production_eligible: false`). The 18-member source archive
+used by the novel-related pilot is
+`sha256:347319ec8da4c2bf0854c559f1a5d26fd35d5aea04234d0edd08c251a6ca5c7e`.
+Its recurrence contexts have no overlap with the 16-member text-to-text
+archive. The audit found zero same-context ordered pairs across all 32
+text-to-Boolean archives and that text-to-text archive. It also found no
+pair-inventory artifact in the protected cycle store.
+
+Four answer-free context-transfer protocol entries from the saved native text
+pair-bank v1/v2 were compared with the exact 16-member text-to-text archive
+and the selected text-to-Boolean archive. None lists a source-context pair
+between them. This check is scoped to those four saved entries; it does
+not claim that no other context-transfer protocol exists elsewhere.
+
+An in-memory custodian preflight then tested a two-pair candidate roster using
+the existing native composition code. It selected, in digest order, two
+simple `text_replace_after_token` procedures and two
+`text_replace_after_token` plus `text_length_modulo` procedures from the
+verified parent archives. The generated inventory contained exactly two
+ordered-pair strategies. The bounded composition search returned two distinct
+candidate digests, both with operator shape
+`text_replace_after_token → text_replace_after_token → text_length_modulo`,
+and used eight ordered-pair evaluations. The transient inventory was not
+persisted or frozen. No task roster was generated, and no qualification,
+held-out, or answer scoring occurred.
+
+The source-type prerequisite is therefore available, but exact pair coverage
+is not. The next study must freeze these or another small, semantically
+distinct pair roster together with target-context-specific cross-context
+transfer bindings. It then needs a fresh, independently scored bank bound to
+the exact archive, profile, pair revisions, and frozen roster before any
+history-on versus history-withheld comparison. The previous four-pair bank
+and post-search history results do not cover this roster.
 
 ## Support-fit fallback implementation
 
