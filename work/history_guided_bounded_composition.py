@@ -70,7 +70,8 @@ def build_composition_pair_strategy_inventory(*, archive: Mapping[str, Any],
     if (not isinstance(task_profile_digest, str)
             or _SHA256.fullmatch(task_profile_digest) is None
             or input_type not in {"integer", "text", "sequence_text"}
-            or output_type not in {"integer", "text", "sequence_text"}
+            or output_type not in {"integer", "text", "sequence_text",
+                "boolean"}
             or type(allow_same_context_pairs) is not bool
             or type(preserve_components) is not bool
             or not isinstance(context_transfer_protocols, Sequence)

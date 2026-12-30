@@ -66,6 +66,82 @@ def _qualified_affine(skill_id: str, multiplier: int,
         validation_receipt=receipt, skill_id=skill_id + "-qualified")
 
 
+def _qualified_text_boolean(skill_id: str) -> dict:
+    skill = build_experimental_procedure(
+        skill_id=skill_id, task_family_id="text-predicate-family",
+        input_type="text", output_type="boolean",
+        program=[{"op": "text_starts_with_literal", "value": "mark"}],
+        source_bindings=[{"source_id": "source-" + skill_id,
+            "source_digest": "sha256:" + "f" * 64}],
+        recurrence_context_id=_CONTEXT)
+    acquisition = [
+        {"input": "mark one", "expected_output": True,
+            "recurrence_context_id": _CONTEXT},
+        {"input": "other one", "expected_output": False,
+            "recurrence_context_id": _CONTEXT},
+    ]
+    validation = [
+        {"input": "marker two", "expected_output": True,
+            "recurrence_context_id": _CONTEXT},
+        {"input": "two mark", "expected_output": False,
+            "recurrence_context_id": _CONTEXT},
+    ]
+    receipt = validate_experimental_procedure(skill=skill,
+        acquisition_examples=acquisition, validation_examples=validation)
+    return build_target_validated_procedure_from_skill(skill=skill,
+        validation_receipt=receipt, skill_id=skill_id + "-qualified")
+
+
+def test_text_to_boolean_composition_is_available_to_history_pair_selector():
+    reverse = build_experimental_procedure(
+        skill_id="text-reverse", task_family_id="text-transform-family",
+        input_type="text", output_type="text",
+        program=[{"op": "text_reverse"}],
+        source_bindings=[{"source_id": "source-text-reverse",
+            "source_digest": "sha256:" + "f" * 64}],
+        recurrence_context_id=_CONTEXT)
+    reverse_receipt = validate_experimental_procedure(skill=reverse,
+        acquisition_examples=[{"input": "abc", "expected_output": "cba",
+            "recurrence_context_id": _CONTEXT}],
+        validation_examples=[
+            {"input": "mark", "expected_output": "kram",
+                "recurrence_context_id": _CONTEXT},
+            {"input": "abc mark", "expected_output": "kram cba",
+                "recurrence_context_id": _CONTEXT},
+        ])
+    qualified_reverse = build_target_validated_procedure_from_skill(
+        skill=reverse, validation_receipt=reverse_receipt,
+        skill_id="text-reverse-qualified")
+    archive = build_experimental_procedure_archive(
+        archive_id="text-to-boolean-composition-test",
+        procedures=[qualified_reverse,
+            _qualified_text_boolean("text-prefix-predicate")],
+        source_protocol_digest=_ARCHIVE_SOURCE)
+
+    inventory = build_composition_pair_strategy_inventory(archive=archive,
+        task_profile_digest=_PROFILE, input_type="text", output_type="boolean")
+    result = _search(archive, inventory, [])
+
+    assert inventory["pair_strategy_count"] == 1
+    assert result["search_mode"] == "exhaustive_without_complete_history"
+    assert result["ordered_pair_evaluations"] == 2
+    assert result["search_receipt"]["type_compatible_pair_count"] == 1
+    assert len(result["selected_candidates"]) == 1
+    assert execute_experimental_candidate(
+        result["selected_candidates"][0], "kram") is True
+
+    records = _complete_pair_history(archive, inventory,
+        ("text-reverse-qualified", "text-prefix-predicate-qualified"))
+    history_result = _search(archive, inventory, records,
+        history_task_profile_digests=[_PROFILE],
+        allow_same_profile_history=True)
+
+    assert history_result["search_mode"] == "history_guided_pair"
+    assert len(history_result["selected_candidates"]) == 1
+    assert execute_experimental_candidate(
+        history_result["selected_candidates"][0], "kram") is True
+
+
 def _archive() -> dict:
     return build_experimental_procedure_archive(
         archive_id="history-guided-pair-test",
