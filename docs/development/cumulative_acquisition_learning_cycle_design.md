@@ -905,6 +905,13 @@ matched static choices in generation 2. This confirms fresh-source execution
 for the text-procedure family; a qualified text-to-text source route remains
 unestablished for typed-sequence targets.
 
+A separate saved 60-target typed-sequence archive-composition screen is
+summarized in the [report6 composition screen](typed_sequence_report6_composition_screen.md).
+Its target-stage archive counts were lower than the no-history finite-grammar
+arm, but every archive-backed trial had a runner/context-filter inventory
+mismatch and the sham did not pass the exact-target gate. It does not
+establish a causal or full-lifecycle benefit.
+
 ## Decision rule
 
 Evidence for developmental improvement requires the cumulative system to
