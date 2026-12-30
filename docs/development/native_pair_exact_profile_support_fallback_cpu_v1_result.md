@@ -72,6 +72,35 @@ growth. A later composition study must audit semantic novelty against the
 complete primitive grammar and source archive before freezing its target
 cohort.
 
+## Separate text-to-text composition preflight
+
+The same source archive contains two target-validated text-to-text procedures.
+A read-only in-memory screen composed them in all four ordered pairs over
+92,795 synthetic strings formed from archived operator constants, neutral
+tokens, and whitespace variants. One cross-pair composition differed from
+each source procedure on 3,192 inputs. The reverse order produced the same
+outputs on this screen; structurally, the two procedures' token rewrites do
+not alter each other's guard tokens, so their operations commute under the
+declared executor.
+
+The cross-pair result is not reducible to one allowed primitive. Starting
+from a seven-character distinguishing input, the audit enumerated all
+one-operation `text_reverse`, `text_prefix`, `text_suffix`,
+`text_replace_literal`, and `text_replace_after_token` candidates that could
+match that input, including their valid parameter values. Seven candidates
+matched the witness; none matched the full 92,795-string screen. Because any
+globally equivalent one-operation candidate would have to match the witness,
+the exhaustive parameter enumeration plus the distinguishing screen rules
+out equivalence to every one-operation form in the current text-to-text
+whitelist. This establishes a novel composite candidate, not an acquired or
+independently qualified procedure.
+
+The current context-transfer protocols do not authorize this text-to-text
+source pair for a fresh target context, and the exact-profile bank above is
+for a different text-to-Boolean inventory. A new target-bound context protocol
+and independently scored exact-profile bank would be required before using
+this candidate in a history-guided acquisition study.
+
 ## Interpretation and limits
 
 This is evidence that the existing history selector can cause a bounded negative-transfer failure on a nonmatching task and that its existing support-fit fallback restored qualification on that task. It does not establish that fallback is faster or better across task families. Only two pair strategies and two evaluation tasks were tested; task targets were fixed from known candidate programs, and generated inputs distinguished those programs.
