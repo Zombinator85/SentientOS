@@ -26,3 +26,5 @@ work/context_bound_executable_strategy_transfer_replication_v7_20261212.md -text
 docs/development/evidence/native_pair_cross_profile_correction_cpu_v4_summary.* -text -diff -merge
 # Preserve the exact signed public cycle-summary bytes.
 docs/development/evidence/native_pair_cross_profile_fresh_target_cpu_v5_summary.* -text -diff -merge
+
+docs/development/evidence/native_pair_related_profile_support_fallback_replication_20270202_audit.* -text -diff -merge
