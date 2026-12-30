@@ -29,6 +29,9 @@ docs/development/evidence/native_pair_cross_profile_fresh_target_cpu_v5_summary.
 
 docs/development/evidence/native_pair_related_profile_support_fallback_replication_20270202_audit.* -text -diff -merge
 
+# Preserve the exact detached signature bytes for the related-profile selector preflight.
+docs/development/evidence/native_pair_related_profile_selector_preflight_v2.* -text -diff -merge
+
 # Preserve byte-exact third-profile signed audit and lifecycle cost receipts.
 docs/development/evidence/native_pair_third_profile_* -text -diff -merge
 
