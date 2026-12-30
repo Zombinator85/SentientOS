@@ -95,7 +95,9 @@ Feb. 3 cumulative support-fallback cycles binds
 `sha256:d6659dbfbd8d6c9c63cfc2366ad9b7aaace3f9f55631d057e10d7797bc135471`,
 and the related-profile cycle inventory binds
 `sha256:df3fd2881a0973bb13bf08d2e0a59047508b78c370e3d654836fc16ddcdf2059`.
-The signed third-profile transfer summary also binds its target to
+The signed third-profile transfer cycle is described in the
+[independent audit report](native_pair_third_profile_transfer_cpu_v1_result.md).
+Its answer-free signed summary binds its target to
 `sha256:b8eef7e685a20d63fc223dbbe189dc912f8ce99d72f869f2cbb6f16580ea92c8`;
 its signature and canonical summary digest were reverified from the
 answer-free summary. None of these earlier inventories equals the scheduled
