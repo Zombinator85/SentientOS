@@ -42,6 +42,12 @@ The public comparison records that cumulative and static history selected differ
 
 Across generations 1 and 2, cumulative history used 64 candidate-example evaluations versus 128 for either static history or the history-withheld arm. The final qualification and held-out scores were equal across arms, so the observed gain is reduced candidate evaluation after history changed selection, not higher accuracy. Fallback kept the static arm's final scores intact.
 
+## Typed composition depth audit
+
+The frozen archive contains three one-operation source procedures: `text_reverse` (`text` to `text`), `text_split_whitespace` (`text` to `sequence_text`), and `sequence_reverse` (`sequence_text` to `sequence_text`). Its two eligible pairs are `text_reverse` followed by `text_split_whitespace`, and `text_split_whitespace` followed by `sequence_reverse`.
+
+In the current typed operator grammar, `text_split_whitespace` is the only one-operation primitive from `text` to `sequence_text`; `sequence_map_text` starts from `sequence_text`, so it is not a one-operation alternative for these inputs. The frozen archive likewise has only one single-operation procedure with the `text` to `sequence_text` signature: `text_split_whitespace`. The pinned executor ran both pair compositions and that one-operation procedure on a synthetic witness string outside the frozen cohort. For example, on `ab c`, the one-operation result is `[ab, c]`; the two pair results are `[c, ba]` and `[c, ab]`. Since the type-compatible one-operation set in this frozen library has only that member, neither pair is equivalent to a one-operation program in the declared grammar. This establishes two-operation functional depth for the frozen inventory; it does not establish irreducibility under a larger or different grammar.
+
 ## Accounted costs and limits
 
 The signed summary reports the following per-arm accounted cycle costs, including measured runner and launch work and explicitly allocated shared costs. Values are milliseconds.
@@ -55,6 +61,6 @@ The signed summary reports the following per-arm accounted cycle costs, includin
 
 Cumulative history therefore did not reduce the reported cycle-accounted CPU or wall time: it was about 68 ms CPU and 92 ms wall above static history, and about 63 ms CPU and 92 ms wall above history withheld. The summary explicitly declines a full-lifetime-cost claim because primitive program authoring cost is unavailable. These data support a selector-work reduction, not an end-to-end efficiency improvement.
 
-This result closes the specific exact-profile pair-coverage gap for the frozen two-strategy inventory: the seed bank has two independently scored observations per eligible strategy, and its archive, inventory, and target-profile bindings match the cycle protocol. It remains one fixed library and one profile, with four matched tasks per generation. It does not establish transfer across profiles, semantic irreducibility of the target composition, acquisition of new procedures, or recursive improvement of the acquisition process.
+This result closes the specific exact-profile pair-coverage gap for the frozen two-strategy inventory: the seed bank has two independently scored observations per eligible strategy, and its archive, inventory, and target-profile bindings match the cycle protocol. It remains one fixed library and one profile, with four matched tasks per generation. The depth audit is scoped to the current typed operator grammar and this frozen inventory. The cycle does not establish transfer across profiles, acquisition of new procedures, or recursive improvement of the acquisition process.
 
-The next useful study should keep the native typed composition path and test a distinct fresh target profile with exact pair coverage, a predeclared semantic-complexity check, and complete authoring plus execution costs. It should preserve the same matched controls and report negative transfer separately from fallback recovery.
+The next useful study should keep the native typed composition path and test a distinct fresh target profile with exact pair coverage and complete authoring plus execution costs. It should preserve the same matched controls and report negative transfer separately from fallback recovery.
