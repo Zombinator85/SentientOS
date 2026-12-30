@@ -7,6 +7,7 @@ nav:
   - Whole-System Maturity: architecture/whole_system_maturity_report.md
   - Roadmap and Research Trajectory: architecture/sentientos_trajectory_and_missing_organs.md
   - Cross-domain Composition Acquisition Result: development/cross_domain_composition_acquisition_efficiency_result.md
+  - Cumulative Cross-family Prefix v2 Result: development/cumulative_cross_family_prefix_v2_result.md
   - Cross-family feedback applicability proof: development/cross_family_feedback_applicability_proof.md
   - Actionability Diagnostic Protocol: development/actionability_diagnostic_protocol.md
   - Reviewer Readiness: architecture/reviewer_release_readiness_index.md

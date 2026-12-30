@@ -117,6 +117,14 @@ frozen or executed, and no developmental improvement has been demonstrated.
   and grammar-construction costs were excluded, so it does not isolate
   strategy-history effects or establish all-in lifecycle savings. Keep it
   distinct from the Gen 4 history-only 0/15 null result.
+- The separate [cumulative cross-family prefix v2 cohort](cumulative_cross_family_prefix_v2_result.md)
+  reports 400/400 exact targets and 2,400/2,400 held-out items with retained
+  procedure composition and finite no-history search. The retained arm used
+  400 fewer target-feedback labels and about 75.6% fewer target candidate-
+  example executions, but its source-stage costs are incomplete and its
+  candidate library differs from the no-history grammar. It is bounded
+  composition evidence, not an all-in lifecycle saving or a history-only
+  ablation.
 - A separate [Gen 5 400-target saved audit](cross_domain_generation5_composition_acquisition_v2_saved_audit.md)
   reports 400/400 exact target performance in both retained-procedure and
   no-history arms, with 3.2M versus 25.92M target candidate-example

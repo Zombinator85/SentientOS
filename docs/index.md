@@ -11,6 +11,7 @@
 - [Project Thesis](architecture/sentientos_project_thesis.md) — developmental ambition, philosophy, and invariants.
 - [Roadmap and Research Trajectory](architecture/sentientos_trajectory_and_missing_organs.md) — deferred organs and research horizons.
 - [Cross-domain composition acquisition-efficiency result](development/cross_domain_composition_acquisition_efficiency_result.md) — independently audited target-stage search savings from retained procedures, with explicit lifecycle limits.
+- [Cumulative cross-family prefix v2 acquisition result](development/cumulative_cross_family_prefix_v2_result.md): saved 400-target composition and restart audit, with target-stage savings and incomplete source lifecycle costs stated explicitly.
 - [Actionability diagnostic protocol](development/actionability_diagnostic_protocol.md) — separates supplied-rule execution, context applicability, and answer commitment for a bounded diagnostic.
 - [Reviewer Release Readiness](architecture/reviewer_release_readiness_index.md) — subsystem proof and historical landing evidence.
 - [Federation Health publication](federation_health_publication.md) — optional repository-scoped App configuration for unattended report PR checks.
