@@ -157,6 +157,23 @@ def _inventory(archive: dict) -> dict:
         input_type="integer", output_type="integer")
 
 
+def test_pair_strategy_revisions_are_profile_independent_but_inventories_are_not():
+    archive = _archive()
+    source_inventory = build_composition_pair_strategy_inventory(
+        archive=archive, task_profile_digest=_SOURCE_PROFILE,
+        input_type="integer", output_type="integer")
+    target_inventory = build_composition_pair_strategy_inventory(
+        archive=archive, task_profile_digest=_PROFILE,
+        input_type="integer", output_type="integer")
+
+    assert source_inventory["strategy_revision_digests"] == target_inventory[
+        "strategy_revision_digests"]
+    assert source_inventory["inventory_digest"] != target_inventory[
+        "inventory_digest"]
+    assert source_inventory["task_profile_digest"] == _SOURCE_PROFILE
+    assert target_inventory["task_profile_digest"] == _PROFILE
+
+
 def _complete_pair_history(archive: dict, inventory: dict,
         successful_pair: tuple[str, str], *,
         task_profile_digest: str = _PROFILE) -> list[dict]:
