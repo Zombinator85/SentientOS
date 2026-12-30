@@ -24,3 +24,5 @@ work/prepare_context_bound_executable_strategy_targets_v7.py text eol=lf
 work/context_bound_executable_strategy_transfer_replication_v7_20261212.md -text
 # Preserve the exact signed public cycle-summary bytes.
 docs/development/evidence/native_pair_cross_profile_correction_cpu_v4_summary.* -text -diff -merge
+# Preserve the exact signed public cycle-summary bytes.
+docs/development/evidence/native_pair_cross_profile_fresh_target_cpu_v5_summary.* -text -diff -merge
