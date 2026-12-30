@@ -93,7 +93,9 @@ globally equivalent one-operation candidate would have to match the witness,
 the exhaustive parameter enumeration plus the distinguishing screen rules
 out equivalence to every one-operation form in the current text-to-text
 whitelist. This establishes a novel composite candidate, not an acquired or
-independently qualified procedure.
+independently qualified procedure. The 92,795-input screen is a finite
+preflight over synthetic inputs; it does not establish held-out performance
+or independently qualify the composed procedure.
 
 The current context-transfer protocols do not authorize this text-to-text
 source pair for a fresh target context, and the exact-profile bank above is
