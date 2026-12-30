@@ -6,6 +6,10 @@ Two completed CPU-only cohorts compared Stitch-derived procedure abstractions wi
 
 I independently replayed the saved receipt and score audits. For each cohort, all 12 lifecycle stages were complete; six main/treatment close wrappers and signatures verified; every inner score attestation verified; all close packets kept answers hidden and authority false; and all 1,526 process-cost references matched exactly one receipt with no missing, extra, duplicate, or mismatched bindings. The checkpoint digests and aggregate CPU, child-wall, and peak-memory totals reconciled. A separate read-only product audit calculated exact search-space sizes from the saved authorized acquisition releases and pinned templates; it did not rerun Stitch search or access qualification or held-out answers.
 
+### Follow-up implementation-pin recheck
+
+A later read-only recheck in the available integration workspace reconfirmed the signed score and process-cost receipts, but could not independently reconstruct the complete frozen implementation snapshot. The currently available checkout matched 30 of 36 pinned file digests for the 4,096-cap cohort and 29 of 36 for the 120,000-cap cohort; the remaining pinned file versions were not found in the local source worktrees searched. The archived-snapshot verification recorded in earlier audit work is not contradicted, but it was not independently reproduced from this workspace. The outcome and cost attestations remain verified; full source-snapshot reproducibility remains an explicit audit limitation.
+
 ## Corrected 4,096-cap cohort
 
 Protocol digest: `sha256:6a7df736f4d68a718fac3e902f74e6b50ee2ac626726b260b4249a2641753a69`. Checkpoint digest: `sha256:e93dde1846cf5eebfc810229d6e89a970a2c39d3d3b6d58a3d12472c25dc0937`.
