@@ -21,6 +21,7 @@ from .experimental_procedural_skill import (
     COMPOSITION_SCHEMA_VERSION,
     ExperimentalProcedureError,
     _execute_program,
+    _inline_procedure_calls,
     _MAX_COMPOSITION_DEPTH,
     _MAX_COMPOSITION_OPERATIONS,
     _MAX_COMPOSITION_PROCEDURES,
@@ -638,7 +639,8 @@ def _compose_verified_archive_pair(*, left: Mapping[str, Any], right: Mapping[st
     right_procedures, right_operations = tree_size(right)
     program = ([{"op": "procedure_call", "skill": left},
         {"op": "procedure_call", "skill": right}]
-        if preserve_components else left["program"] + right["program"])
+        if preserve_components else _inline_procedure_calls(
+            [*left["program"], *right["program"]]))
     procedures = (left_procedures + right_procedures if preserve_components
         else left_procedures + right_procedures - 2)
     operations = (2 + left_operations + right_operations if preserve_components

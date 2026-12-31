@@ -878,6 +878,49 @@ def test_nested_qualified_components_survive_target_validation_and_archive_resto
     ])
     assert execute_experimental_procedure(restored, "straw") == "p:warts"
 
+    suffix = _validated_skill(
+        skill_id="nested-followup-suffix",
+        context=target_context,
+        program=[{"op": "text_suffix", "value": "!"}],
+        examples=[("one", "one!"), ("two", "two!"),
+            ("three", "three!")],
+    )
+    flattened = compose_experimental_procedures(
+        first=restored,
+        second=suffix,
+        candidate_id="flattened-nested-followup",
+        preserve_components=False,
+    )
+    assert all(operation["op"] != "procedure_call"
+        for operation in flattened["program"])
+    assert execute_experimental_candidate(flattened, "straw") == "p:warts!"
+
+    nested_archive = build_experimental_procedure_archive(
+        archive_id="nested-followup-search",
+        procedures=[restored, suffix],
+        source_protocol_digest="sha256:" + "7" * 64,
+    )
+    flattened_candidates, flattened_search = (
+        search_experimental_procedure_compositions(
+            archive=nested_archive,
+            input_type="text",
+            output_type="text",
+            preserve_components=False,
+        ))
+    verify_experimental_procedure_composition_search(
+        flattened_search,
+        archive=nested_archive,
+        candidates=flattened_candidates,
+        input_type="text",
+        output_type="text",
+        preserve_components=False,
+    )
+    archived_flattened = next(candidate for candidate in flattened_candidates
+        if candidate["source_skill_ids"] == [restored["skill_id"], suffix["skill_id"]])
+    assert all(operation["op"] != "procedure_call"
+        for operation in archived_flattened["program"])
+    assert execute_experimental_candidate(archived_flattened, "straw") == "p:warts!"
+
 
 def test_learner_projection_omits_qualification_rows_and_binds_private_evidence():
     examples = [
