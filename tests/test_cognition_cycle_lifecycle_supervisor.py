@@ -2219,6 +2219,159 @@ def test_v3_generation_orchestrator_binds_matched_failure_conflict_pair(
     assert close_cost is None
 
 
+def test_failure_conflict_pilot_lifecycle_reuses_frozen_v3_generation_path(
+        monkeypatch):
+    import tools.prepare_cognition_cycle_frozen_cohorts as frozen
+    import tools.prepare_cognition_cycle_cohort as cohort_module
+
+    protocol = "sha256:" + "a" * 64
+    archive = "sha256:" + "b" * 64
+    cohort = {"fixture": "private-cohort",
+        "cycle_design_digest": "sha256:" + "c" * 64,
+        "target_tasks_per_generation": 4,
+        "target_depths_by_generation": [[1, 2, 3, 3]] * 3}
+    seed_cohort = {"fixture": "private-seed",
+        "seed_design_digest": "sha256:" + "d" * 64}
+    cohort_digest = supervisor._digest(cohort)
+    seed_digest = supervisor._digest(seed_cohort)
+    plan = {"protocol_digest": protocol, "source_archive_digest": archive,
+        "cycle_design_digest": "sha256:" + "c" * 64,
+        "seed_design_digest": "sha256:" + "d" * 64,
+        "scorer_software_digest": "sha256:" + "e" * 64,
+        "implementation_file_digests": {"tools/example.py":
+            "sha256:" + "f" * 64}}
+    monkeypatch.setattr(frozen, "failure_conflict_pilot_protocol_plan",
+        lambda **kwargs: plan)
+    monkeypatch.setattr(supervisor, "cycle_run_id", lambda: "failure-pilot-test")
+    monkeypatch.setattr(supervisor, "load_lifecycle_checkpoint", lambda: None)
+    monkeypatch.setattr(supervisor, "save_lifecycle_checkpoint",
+        lambda **kwargs: kwargs["checkpoint"]["state_digest"])
+    monkeypatch.setattr(cohort_module,
+        "audit_boolean_procedure_cycle_roster",
+        lambda **kwargs: {"generation_count": 3, "unique_task_count": 12,
+            "matched_task_rosters_verified": True,
+            "cross_task_input_overlap_count": 0,
+            "cross_generation_program_reuse_count": 0,
+            "authority": False})
+    monkeypatch.setattr(cohort_module, "audit_cycle_seed_cohort",
+        lambda **kwargs: {"task_count": 18,
+            "cross_task_input_overlap_count": 0, "authority": False})
+
+    summary = {"schema_version":
+            "sentientos.native_failure_conflict_pilot_freeze_summary:v1",
+        "cohort_digest": cohort_digest, "seed_cohort_digest": seed_digest,
+        "protocol_digest": protocol, "source_archive_digest": archive,
+        "generation_count": 3, "task_count": 12,
+        "tasks_per_generation": 4,
+        "target_depths_by_generation": [[1, 2, 3, 3]] * 3,
+        "seed_task_count": 18,
+        "cross_stage_task_overlap_count": 0,
+        "cross_stage_context_overlap_count": 0,
+        "cross_stage_input_overlap_count": 0,
+        "answer_values_recorded": False, "heldout_answers_accessed": False,
+        "model_inference": False, "gpu": False, "authority": False}
+    freeze = {"cohort_digest": cohort_digest,
+        "seed_cohort_digest": seed_digest, "protocol_digest": protocol,
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_failure_conflict_freeze:v1",
+        "source_archive_digest": archive, "source_close_digest": None,
+        "source_mode": "empty_procedure_archive",
+        "signing_key_id": "fixture-key", "authority": False,
+        "implementation_file_digests": plan["implementation_file_digests"],
+        "scorer_software_digest": plan["scorer_software_digest"]}
+
+    class FakeRuntime:
+        repository_root = Path(".").resolve()
+
+        def __init__(self):
+            self.generations = []
+
+        def ensure_run_namespace(self):
+            return None
+
+        def run_os_boundary_preflight(self, **kwargs):
+            assert kwargs == {"failure_conflict_pilot": True}
+            return {"status": "passed", "protocol_digest": protocol,
+                "output_digest": "sha256:" + "1" * 64,
+                "preflight_source_digest": "sha256:" + "2" * 64,
+                "sentinel_check_count": 1, "authority": False}
+
+        def oracle_public_identity(self):
+            return ({"signing_key_id": "fixture-key",
+                "oracle_public_key_hex": "12" * 32, "authority": False}, None)
+
+        def custodian_action(self, **kwargs):
+            assert kwargs["request_name"] == "failure-conflict-pilot-freeze.json"
+            assert kwargs["payload"]["action"] == "prepare_failure_conflict_pilot"
+            semantic = {"action": "prepare_failure_conflict_pilot",
+                "result_summary": summary, "authority": False}
+            return ({**semantic, "result_digest": supervisor._digest(semantic)}, None)
+
+        def load_private_roster(self, *, roster_kind):
+            return {"target": cohort, "seed": seed_cohort}[roster_kind]
+
+        def load_private_freeze(self):
+            return freeze
+
+    runtime = FakeRuntime()
+
+    def acquire_generation(**kwargs):
+        assert kwargs["treatment_version"] == "v3"
+        assert kwargs["library_inventory"] is None
+        assert kwargs["stitch_template"] is None
+        runtime.generations.append(kwargs["generation_index"])
+        return ({"fixture": kwargs["generation_index"]},
+            {"primitive": [], "failure_conflict": []}, [], None)
+
+    monkeypatch.setattr(supervisor, "acquire_treatment_generation",
+        acquire_generation)
+    monkeypatch.setattr(supervisor, "_treatment_generation_public_summary",
+        lambda **kwargs: {"generation_index":
+            kwargs["packet"]["fixture"], "answer_values_revealed": False,
+            "authority": False})
+
+    result = supervisor.run_failure_conflict_pilot_lifecycle(runtime=runtime)
+
+    assert runtime.generations == [0, 1, 2]
+    assert result["protocol_digest"] == protocol
+    assert result["task_count"] == 12
+    assert [row["generation_index"] for row in result["generations"]] == [0, 1, 2]
+    assert result["model_inference"] is False and result["gpu"] is False
+    assert result["completed_stages"] == [
+        *supervisor.FAILURE_CONFLICT_LIFECYCLE_STAGES]
+
+
+def test_failure_conflict_preflight_uses_v3_isolation_identities(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    import tools.prepare_cognition_cycle_frozen_cohorts as frozen
+
+    protocol = "sha256:" + "a" * 64
+    monkeypatch.setattr(supervisor, "_require_root_wsl", lambda: (1, 2))
+    monkeypatch.setattr(frozen, "failure_conflict_pilot_protocol_plan",
+        lambda **kwargs: {"protocol_digest": protocol})
+    observed = []
+
+    def fake_preflight(arms):
+        observed.append(dict(arms))
+        print("PASS:preflight-sentinels-removed")
+
+    boundary = SimpleNamespace(RUNNER_ARMS={
+        "primitive": "treat-primitive",
+        "failure_conflict": "fail-conflict-v3"}, preflight=fake_preflight)
+    monkeypatch.setitem(sys.modules,
+        "tools.preflight_cognition_cycle_os_boundary", boundary)
+    runtime = object.__new__(CycleLifecycleRuntime)
+    runtime.repository_root = Path(".").resolve()
+    result = runtime.run_os_boundary_preflight(failure_conflict_pilot=True)
+
+    assert result["status"] == "passed"
+    assert result["protocol_digest"] == protocol
+    assert result["authority"] is False
+    assert observed == [boundary.RUNNER_ARMS]
+    assert observed[0]["failure_conflict"] == "fail-conflict-v3"
+
+
 def test_runner_boundary_accepts_only_fixed_answer_free_request_shapes():
     common = {"schema_version":
         "sentientos.boolean_procedure_cycle_runner_request:v2",
