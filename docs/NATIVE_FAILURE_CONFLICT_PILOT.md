@@ -27,3 +27,24 @@ under sound applicability conditions, with qualification and held out
 performance preserved and lower complete accounted cost. A null or negative
 result is a valid outcome. The freeze and this protocol do not report an
 experimental result.
+
+## Lifecycle entry point
+
+The fixed pilot can be run through the same root-only lifecycle supervisor as
+the other cognition cycles. Provision the WSL boundary first, then select a
+new isolated run namespace and invoke:
+
+```sh
+SENTIENT_CYCLE_RUN_ID=failure-conflict-v3-<unique-id> \
+  python -m tools.cognition_cycle_lifecycle_supervisor --run \
+  --failure-conflict-pilot
+```
+
+The option uses this document's fixed three-by-four roster and rejects the
+general lifecycle's cohort overrides. It runs the disposable WSL isolation
+preflight, asks the custodian to freeze the matched cohort, and then uses the
+existing v3 treatment acquisition and signed generation-close paths. The
+checkpoint is bound to the protocol digest in that run namespace, so another
+run ID is required for a new cohort. The public result contains per-arm
+qualification, held-out scores, candidate and failure-control work, process
+costs, and close costs; private task programs and answers remain in custody.
