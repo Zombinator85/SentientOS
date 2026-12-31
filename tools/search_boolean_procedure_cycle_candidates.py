@@ -31,6 +31,7 @@ DEFAULT_STRATEGY_ORDER = (
     "double_conditional_rewrite",
 )
 _MAX_CANDIDATE_EVALUATIONS = 5_000_000
+_MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS = 1_000_000
 _MAX_EXAMPLES = 16
 _MAX_VOCABULARY = 32
 _SEARCH_TRACE_SCHEMA = "sentientos.boolean_procedure_cycle_search_trace:v1"
@@ -517,6 +518,8 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         max_candidate_evaluations: int = _MAX_CANDIDATE_EVALUATIONS,
         library_candidates: Sequence[Mapping[str, Any]] = (),
         enable_failure_conflict_pruning: bool = False,
+        max_failure_conflict_partial_operator_applications: int = (
+            _MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS),
         event_observer: Callable[[str, Mapping[str, Any]], None] | None = None,
         ) -> dict[str, Any]:
     """Return the first support-fitting program and search cost, if found.
@@ -543,6 +546,10 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         raise ValueError("cycle_candidate_search_policy_invalid")
     if type(enable_failure_conflict_pruning) is not bool:
         raise ValueError("cycle_candidate_failure_control_invalid")
+    if (type(max_failure_conflict_partial_operator_applications) is not int
+            or not 0 <= max_failure_conflict_partial_operator_applications
+                <= _MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS):
+        raise ValueError("cycle_candidate_failure_control_budget_invalid")
     if enable_failure_conflict_pruning and input_type != "text":
         raise ValueError("cycle_candidate_failure_control_input_type_invalid")
     if (not isinstance(excluded_candidate_digests, Sequence)
@@ -560,6 +567,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
     conflict_checks = 0
     conflict_pruned = 0
     conflict_partial_operator_applications = 0
+    conflict_budget_exhausted = False
     conflict_skip: set[tuple[str, str, str]] = set()
     ordered_rewrites: tuple[dict[str, Any], ...] = ()
     rewrite_indexes: dict[str, int] = {}
@@ -575,6 +583,9 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
             "failure_conflict_explanations_derived": conflict_explanations,
             "failure_conflict_applicability_checks": conflict_checks,
             "failure_conflict_candidate_programs_pruned": conflict_pruned,
+            "failure_conflict_budget_exhausted": conflict_budget_exhausted,
+            "failure_conflict_partial_operator_application_budget": (
+                max_failure_conflict_partial_operator_applications),
             "failure_conflict_partial_operator_applications": (
                 conflict_partial_operator_applications)}
     if (not isinstance(library_candidates, Sequence)
@@ -681,7 +692,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
             }
             return {**semantic, "search_digest": _digest(semantic)}
 
-        if (enable_failure_conflict_pruning
+        if (enable_failure_conflict_pruning and not conflict_budget_exhausted
                 and input_type == "text"
                 and strategy_id == "double_conditional_rewrite"
                 and len(program) == 3):
@@ -689,6 +700,12 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
             if suffix_index is not None:
                 future_rewrites = ordered_rewrites[suffix_index + 1:]
                 for intermediate, expected in failure_witnesses:
+                    needed_applications = 1 + len(future_rewrites)
+                    if (conflict_partial_operator_applications
+                            + needed_applications
+                            > max_failure_conflict_partial_operator_applications):
+                        conflict_budget_exhausted = True
+                        break
                     scoped_rewrites, applicability_checks, partial_apps = (
                         _derive_noop_suffix_conflicts(
                             intermediate=intermediate,

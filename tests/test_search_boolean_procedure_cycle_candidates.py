@@ -345,6 +345,9 @@ def test_opt_in_failure_conflict_pruning_preserves_first_support_fit():
         support_example_count=len(acquisition["examples"]))
     controlled = propose_next_cycle_candidate(acquisition_release=acquisition,
         enable_failure_conflict_pruning=True, event_observer=trace)
+    bounded = propose_next_cycle_candidate(acquisition_release=acquisition,
+        enable_failure_conflict_pruning=True,
+        max_failure_conflict_partial_operator_applications=0)
 
     assert baseline["status"] == controlled["status"] == "candidate_found"
     assert baseline["candidate_program_digest"] == controlled[
@@ -360,6 +363,12 @@ def test_opt_in_failure_conflict_pruning_preserves_first_support_fit():
         "candidate_evaluations"]
     assert controlled["qualification_answers_accessed"] is False
     assert controlled["heldout_answers_accessed"] is False
+    assert bounded["candidate_program_digest"] == baseline[
+        "candidate_program_digest"]
+    assert bounded["candidate_evaluations"] == baseline[
+        "candidate_evaluations"]
+    assert bounded["failure_conflict_budget_exhausted"] is True
+    assert bounded["failure_conflict_partial_operator_applications"] == 0
 
 
 def test_failure_conflict_keeps_a_suffix_that_compensates_the_failure():
