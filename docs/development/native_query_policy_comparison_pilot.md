@@ -7,8 +7,10 @@ acquisition-only release. Query inputs are supplied separately and must be
 disjoint from acquisition, qualification, and held-out task inputs. Both arms
 receive the same candidate set, query pool, and feedback-label cap.
 This head-to-head estimates the effect of the two existing selection
-policies; by itself it does not estimate active querying versus a no-query
-control.
+policies; by itself it does not estimate active querying versus a native-search
+control. The frozen two-label history pilot also had no matched native-search
+arm, so its lower candidate-qualification counts cannot show that selecting
+questions beats continued native search.
 
 The private task inventory records whether the target program is expressible
 in the declared text-to-Boolean grammar and whether it appears in the actual
@@ -44,16 +46,20 @@ regeneration and inventory verification are custodian preparation costs; any
 future result must report them separately from per-arm acquisition and
 lifecycle costs.
 
-This module does not create or sign a cohort freeze, invoke the OS-isolated
-runner, qualify candidates, or score held-out performance. Its Oracle-side
-feedback adapter delegates selection replay, prior-bit verification, and
-signing to the existing baseline scorer; a focused fixture exercises one
-signed feedback step through the existing runner session verifier. The
-existing Oracle bundle lookup and feedback route also recognize this sealed
-cohort schema; the fixture calls the handler directly. Rootless supervisor
-execution, independent held-out scoring, and close/cost aggregation still
-need end-to-end binding before an empirical query comparison. No fresh cohort
-or behavioral result is established by this preparation layer.
+The custodian action creates and digest-binds a fresh task inventory bundle
+without releasing tasks or answers. The existing Oracle bundle lookup and
+feedback route handle signed one-bit feedback. The individual Oracle score
+route reconstructs a runner acquisition session from the frozen candidate
+inventory, verifies and replays each signed feedback packet, qualifies the
+candidate, and accesses held-out answers only after qualification. Focused
+tests cover successful replay and tampered feedback rejection.
+
+The full root-supervisor lifecycle is still incomplete: no coordinator yet
+runs both selector arms over the frozen bundle, issues every independent score,
+closes the complete cohort, and reduces all process-cost receipts. The current
+policy head-to-head also has no native-search control. These paths must be
+bound before making an empirical claim about query benefit or full lifecycle
+cost. No fresh cohort or behavioral result has been established.
 
 The 84-target retrospective is a prerequisite to creating a fresh query
 cohort. The custodian report must separately count grammar representability,
@@ -72,4 +78,7 @@ not use a cache. A fresh behavioral comparison is justified only if the
 retrospective diagnosis shows the intended behavior survived among multiple
 distinct hypotheses. Its query inputs must remain disjoint from qualification
 and held-out inputs, and its feedback budget must match the native-search
-control.
+control. The control must make native search real work under the same frozen
+grammar and search budget, rather than simply disabling the query arm; account
+for candidate generation, execution, selection, verification, scoring, and
+coordination across both paths.
