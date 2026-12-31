@@ -333,7 +333,6 @@ def _verify_query_binding(*, query: Mapping[str, Any],
             or _DIGEST.fullmatch(output_digest) is None):
         raise ValueError("binary_feedback_query_probe_invalid")
     representative_program = program_by_candidate[representative_digest]
-    representative = by_program[representative_program]
     cached_outputs = None
     if cached_prediction_digests is not None:
         expected_pool_digest = _digest([{"probe_id": row["probe_id"],
@@ -348,32 +347,25 @@ def _verify_query_binding(*, query: Mapping[str, Any],
             raise ValueError("binary_feedback_prediction_cache_invalid")
         cached_outputs = cached_prediction_digests["outputs"]
     if cached_outputs is None:
-        representative_output_digest = _digest(execute_experimental_candidate(
-            representative, probe["input"]))
-    else:
-        try:
-            representative_output_digest = cached_outputs[
-                probe_id][representative_program]
-        except (KeyError, TypeError) as exc:
-            raise ValueError(
-                "binary_feedback_prediction_cache_invalid") from exc
-    if representative_output_digest != output_digest:
-        raise ValueError("binary_feedback_query_prediction_invalid")
-    if cached_outputs is None:
         matching_programs = {
             program_digest for program_digest, candidate in by_program.items()
             if _digest(execute_experimental_candidate(candidate,
                 probe["input"])) == output_digest
         }
+        if representative_program not in matching_programs:
+            raise ValueError("binary_feedback_query_prediction_invalid")
     else:
         try:
             probe_outputs = cached_outputs[probe_id]
+            representative_output_digest = probe_outputs[representative_program]
             matching_programs = {program_digest
                 for program_digest in by_program
                 if probe_outputs[program_digest] == output_digest}
         except (KeyError, TypeError) as exc:
             raise ValueError(
                 "binary_feedback_prediction_cache_invalid") from exc
+        if representative_output_digest != output_digest:
+            raise ValueError("binary_feedback_query_prediction_invalid")
     match_count = len(matching_programs)
     if (not 0 < match_count < program_count
             or query.get("match_program_count") != match_count
@@ -604,7 +596,7 @@ def apply_verified_binary_feedback_sequence(*, candidates: Sequence[
             len(by_program) * len(probes),
         "procedure_executions_avoided_by_cache": max(0, sum(
             row["query_selection_program_probe_evaluations"]
-            + row["feedback_filter_program_evaluations"] + 1
+            + row["feedback_filter_program_evaluations"]
             for row in updates) - len(by_program) * len(probes)),
         "prediction_cache_ephemeral": True,
         "updates": updates,

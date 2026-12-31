@@ -18,8 +18,9 @@ in the returned receipt, and is discarded when replay returns. The receipt
 reports the initial program/probe executions and the repeated executions this
 cache avoided. Its uncached counterfactual charges each query's full
 distinct-program by probe-pool search and, for feedback verification, one
-representative prediction plus one prediction for each remaining distinct
-program. These are implementation-cost counts, not model-call or
+prediction per distinct current program. The feedback verifier reuses the
+representative's prediction from that pass instead of executing it twice.
+These are implementation-cost counts, not model-call or
 evaluator-feedback counts.
 
 The implementation caps candidate, probe, and program-evaluation counts. It
