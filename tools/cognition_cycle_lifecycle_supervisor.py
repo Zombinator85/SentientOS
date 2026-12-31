@@ -1924,8 +1924,8 @@ class CycleLifecycleRuntime:
         treatment_id = binding["treatment_id"]
         task_digest = acquisition_release.get("task_digest")
         material_ok = (
-            (treatment_id == "primitive" and library_inventory is None
-                and stitch_template is None)
+            (treatment_id in {"primitive", "failure_conflict"}
+                and library_inventory is None and stitch_template is None)
             or (treatment_id in {"retained_procedure", "retained_static",
                     "retained_cumulative"}
                 and isinstance(library_inventory, Mapping)
