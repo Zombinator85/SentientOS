@@ -22,8 +22,11 @@ intermediate state remains eligible and can compensate for the apparent
 failure. This is within-task conflict reuse; no conclusion or explanation is
 transferred to another task. Extra work is reported separately as explanation
 count, suffix applicability checks, pruned candidate count, and partial
-operator applications. The option is disabled by default and rejects
-non-text input.
+operator applications. A separate cap bounds partial operator applications;
+when the next complete explanation check would exceed the cap, explanation
+checks stop and search continues without adding new exclusions. Already proven
+no-op suffixes remain safe to skip. The option is disabled by default and
+rejects non-text input.
 
 ## Synthetic preflight
 
