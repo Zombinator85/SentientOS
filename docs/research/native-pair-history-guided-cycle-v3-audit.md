@@ -24,6 +24,10 @@ Earlier cumulative outcomes did **not** change the selected pair relative to sta
 
 Across all generations, static and cumulative history each used 84 ordered-pair evaluations and 192 candidate-example evaluations. The withheld arm used 108 ordered-pair evaluations and 384 candidate-example evaluations. Static history scanned 96 records; cumulative history scanned 144. Cumulative history grew append-only from 8 records to 12, 16, and 32. The larger final increment followed generation 2's four fallbacks and their independently scored candidate outcomes.
 
+## Fixed-grammar complexity
+
+The v3 archive digest and its four ordered source-procedure pairs match the candidate set in the existing [fixed-grammar complexity audit](../development/native_text_pair_cumulative_cycle_v4_complexity_audit.md). That post-result audit found minimum executable depth two for these compositions under the declared single-`text_replace_after_token` primitive grammar: each composition changes two distinct target-token classes on a witness and differs from every single archived procedure. It does not establish global irreducibility or autonomous procedure discovery. This cycle therefore measures history-guided selection among previously qualified two-leaf procedures, not acquisition of a new procedure.
+
 ## Accounted lifecycle cost
 
 Measured runner and worker cost, shared scoring and orchestration, cumulative-history extension, and target-roster generation are included. Shared per-generation and roster costs are allocated equally across arms; history-extension cost is charged to cumulative history.
