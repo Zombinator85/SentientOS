@@ -25,6 +25,16 @@ checkpoint-bound process-cost audit validated all 1,526 receipts in each run,
 with no missing, extra, or legacy-unbound records and matching checkpoint
 cost totals. The source archive was acquired within each recorded lifecycle.
 
+A later integration-workspace recheck independently reconfirmed the signed
+score and process-cost receipts, but could not reconstruct either complete
+frozen implementation snapshot: the available checkout matched 30 of 36
+pinned files for the 4,096-cap cohort and 29 of 36 for the 120,000-cap cohort.
+The earlier archived-snapshot verification is not contradicted, but it was
+not reproduced from that workspace. Outcome and cost attestations remain
+verified; full source-snapshot reproducibility remains an audit limitation.
+See the [follow-up audit](../research/stitch-treatment-budget-pilot-audit.md)
+for the pin details.
+
 Private cohorts, score packets, process receipts, task values, signing keys,
 and local paths remain outside this report.
 
