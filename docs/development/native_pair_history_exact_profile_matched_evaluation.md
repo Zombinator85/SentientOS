@@ -110,6 +110,18 @@ The static condition received the original eight signed outcomes. The cumulative
 
 The protocol references a signed selector-preflight receipt, but its recorded target-profile digest (`sha256:ad2c10709324197787425c6bb97d8dd89a9d498efb3585a7b17782bdb70cad0c`) and pair-inventory digest (`sha256:aa2e9d8657e84b67578fe203bffeac5e76eb9c53db63429cfdb57bb9e58150f3`) differ from the final frozen protocol's target profile (`sha256:df3fd2881a0973bb13bf08d2e0a59047508b78c370e3d654836fc16ddcdf2059`) and pair inventory (`sha256:22b36345d983f1236fbb63a340c6e15e6b8f6a17d9826a24bf92d14b72397bbb`). Therefore, that receipt does not establish exact-scope preflight coverage before target generation. The signed static and cumulative bundle adapters bind their 8 and 24 records to the final inventory and its four strategy revisions; this supports the recorded run-time bank binding, while leaving the pre-run preflight claim unverified. This scope discrepancy limits the preflight evidence and does not change the separately signed scoring results.
 
+### Retrospective exact-scope selector replay
+
+After the scored run, a CPU-only replay used the current-main inventory builder and selector with the final target profile, source archive, and signed history bundles. The inventory rebuilt to the final protocol's exact four-pair digest. The seed-bank receipt and Gen1 receipt referenced by the bundles both verified against the published custodian key; the signed custodian attestation binds eight seed records and 16 independently scored Gen1 matches. The static bundle supplied two records per pair, and the cumulative bundle supplied six per pair. Canonical digests and signatures for the protocol freeze, roster, target score receipt, history bundles, and post-score audit also verified. No answers or worker responses were opened.
+
+| Replay condition | Records scanned | Complete coverage | Search mode | Candidates | Pair evaluations | Selector work units | Selected pair |
+| --- | ---: | --- | --- | ---: | ---: | ---: | --- |
+| Static history | 8 | Yes | History-guided | 1 | 1 | 12 | Default pair |
+| Cumulative history | 24 | Yes | History-guided | 1 | 1 | 28 | Default pair |
+| History withheld | 0 | No | Exhaustive | 4 | 4 | 0 | None |
+
+Both history arms therefore replay the same choice on the exact final inventory, while the withheld arm enumerates all four pairs. This is a retrospective selector replay over the signed records, not a pre-run preflight and not a new independent scoring pass. It confirms the saved run-time selector and bank bindings without repairing the original preflight timing or changing any scored outcome.
+
 | Condition | Target candidate found | Qualified | Held-out after qualification | Ordered pairs evaluated | Selector work units | Candidate-example evaluations | Worker wall time | Worker CPU time | Isolation wrapper wall time |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Static history | 2/4 | 2/4 | 8/8 | 4 | 48 | 32 | 19.836 ms | 10.766 ms | 3.622 s |
