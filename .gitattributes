@@ -1,6 +1,12 @@
 *.gguf filter=lfs diff=lfs merge=lfs -text
 
-*.sig text
+# Detached signatures must survive checkout byte-for-byte; newline conversion
+# can change raw Ed25519 signatures and invalidate evidence verification.
+*.sig binary
+
+# Detached signatures cover these public evidence bytes, including their JSON.
+docs/development/evidence/**/*.json -text
+glow/releases/**/*.json -text
 
 # Preserve the detached post-score audit bytes used by its Ed25519 signature.
 docs/development/evidence/native_pair_related_profile_support_fallback_cpu_v3_audit.* -text -diff -merge
