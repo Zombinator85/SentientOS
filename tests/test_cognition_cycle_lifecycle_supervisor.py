@@ -1796,6 +1796,11 @@ def test_runtime_launches_treatment_request_and_binds_response_digest(
     assert cost["wall_clock_ns"] == 10
 
 
+@pytest.mark.parametrize(("treatment_id", "arm_condition", "schema_version"), [
+    ("primitive", "no-library-no-history", None),
+    ("failure_conflict", "no-library-no-history",
+        "sentientos.boolean_procedure_cycle_treatment_binding:v3"),
+])
 @pytest.mark.parametrize(("search_status", "response_status",
         "candidate_qualified", "feedback_status", "result_status",
         "max_attempts"), [
@@ -1806,8 +1811,9 @@ def test_runtime_launches_treatment_request_and_binds_response_digest(
         "attempt_limit_reached", 2),
 ])
 def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
-        search_status, response_status, candidate_qualified, feedback_status,
-        result_status, max_attempts):
+        treatment_id, arm_condition, schema_version, search_status,
+        response_status, candidate_qualified, feedback_status, result_status,
+        max_attempts):
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw)
@@ -1824,12 +1830,14 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
         "heldout_answers_released": False, "authority": False}
     release = {**release_semantic,
         "release_digest": _digest(release_semantic)}
-    binding = build_cycle_treatment_binding(
-        treatment_id="primitive", task_digest=task_digest,
-        protocol_digest=protocol_digest,
-        source_archive_digest="sha256:" + "d" * 64,
-        search_implementation_digest="sha256:" + "e" * 64,
-        max_candidate_evaluations=100)
+    binding_kwargs = {"treatment_id": treatment_id,
+        "task_digest": task_digest, "protocol_digest": protocol_digest,
+        "source_archive_digest": "sha256:" + "d" * 64,
+        "search_implementation_digest": "sha256:" + "e" * 64,
+        "max_candidate_evaluations": 100}
+    if schema_version is not None:
+        binding_kwargs["schema_version"] = schema_version
+    binding = build_cycle_treatment_binding(**binding_kwargs)
     binding_attestation = create_cycle_treatment_attestation(
         binding=binding, scorer_software_digest=scorer_digest,
         signing_key_id=key_id, signer=key.sign)
@@ -1837,11 +1845,11 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
             "sentientos.boolean_procedure_cycle_program_response:v1",
         "task_digest": task_digest, "status": response_status,
         "candidate_program": ([] if response_status == "candidate" else None)}
-    proposal = {"action": "propose", "treatment_id": "primitive",
+    proposal = {"action": "propose", "treatment_id": treatment_id,
         "task_digest": task_digest, "status": "qualification_pending",
         "search_status": search_status, "program_response": candidate}
     feedback = {"action": "qualification_feedback",
-        "treatment_id": "primitive", "task_digest": task_digest,
+        "treatment_id": treatment_id, "task_digest": task_digest,
         "status": feedback_status}
     score_packet = {"score": {"candidate_qualified": candidate_qualified},
         "attestation": {"signature": "synthetic"}}
@@ -1865,11 +1873,12 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
     monkeypatch.setattr(CycleLifecycleRuntime, "score_treatment_proposal",
         score_request)
     runtime = object.__new__(CycleLifecycleRuntime)
-    runtime._treatment_slugs = {"primitive": "treat-primitive"}
+    runtime._treatment_slugs = {"primitive": "treat-primitive",
+        "failure_conflict": "fail-conflict-v3"}
     result, costs = runtime.acquire_treatment_task(
         request_prefix="treat", cohort_digest="sha256:" + "1" * 64,
         seed_cohort_digest="sha256:" + "f" * 64, generation_index=0,
-        arm_condition="no-library-no-history", treatment_binding=binding,
+        arm_condition=arm_condition, treatment_binding=binding,
         treatment_binding_attestation=binding_attestation,
         acquisition_release=release, protocol_digest=protocol_digest,
         scorer_software_digest=scorer_digest, signing_key_id=key_id,
