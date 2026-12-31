@@ -489,3 +489,40 @@ def test_custodian_action_routes_binary_history_baseline_freeze(monkeypatch):
     assert observed == {"protocol_digest": "sha256:" + "a" * 64,
         "signing_key_id": "cycle-oracle-0123456789abcdef",
         "bundle_name": "binary-history-baseline-bundle-0123456789abcdef.json"}
+
+
+def test_custodian_action_binds_and_routes_failure_conflict_freeze(monkeypatch):
+    from tools import prepare_cognition_cycle_frozen_cohorts as frozen
+    import tools.cognition_cycle_custodian_action as custodian_action
+
+    plan = frozen.failure_conflict_pilot_protocol_plan(repository_root=".")
+    request = {"action": "prepare_failure_conflict_pilot",
+        "cycle_design_digest": plan["cycle_design_digest"],
+        "seed_design_digest": plan["seed_design_digest"],
+        "protocol_digest": plan["protocol_digest"],
+        "signing_key_id": "cycle-oracle-0123456789abcdef"}
+    assert _check_request(request=request) == "prepare_failure_conflict_pilot"
+
+    with pytest.raises(CognitionCycleCustodianActionError,
+            match="cycle_custodian_failure_conflict_protocol_digest_mismatch"):
+        _check_request(request={**request,
+            "seed_design_digest": "sha256:" + "f" * 64})
+
+    observed = {}
+
+    def prepare(**kwargs):
+        observed.update(kwargs)
+        return {"authority": False, "answer_values_recorded": False}
+
+    monkeypatch.setattr(frozen, "prepare_and_freeze_failure_conflict_pilot",
+        prepare)
+    assert _execute(request=request,
+        action="prepare_failure_conflict_pilot")["authority"] is False
+    assert observed == {
+        "cycle_design_digest": plan["cycle_design_digest"],
+        "seed_design_digest": plan["seed_design_digest"],
+        "protocol_digest": plan["protocol_digest"],
+        "signing_key_id": "cycle-oracle-0123456789abcdef",
+        "repository_root": __import__("pathlib").Path(
+            custodian_action.__file__).resolve().parents[1],
+    }
