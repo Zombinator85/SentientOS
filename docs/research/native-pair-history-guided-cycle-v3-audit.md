@@ -8,6 +8,10 @@ All three arms qualified 12/12 tasks and scored 48/48 held-out inputs. Static an
 
 Earlier cumulative outcomes did **not** change the selected pair relative to static history. Cumulative history and static history also had identical aggregate candidate-evaluation counts. The result therefore shows no incremental selection benefit from accumulating target outcomes in this cohort. History-guided selection did reduce candidate work relative to exhaustive search in generations 0 and 1, but that effect was shared by the static and cumulative banks. The changed target in generation 2 exposed negative transfer and erased that candidate-work reduction through fallback.
 
+## Answer-free selector replay after generation 2
+
+After the scored cycle closed, the pinned selector was replayed against the signed static seed and final cumulative history bundle without running target tasks or accessing held-out answers. Both bundles had complete coverage of the frozen ordered-pair inventory. The static bundle contained 8 records and selected the source-favored pair. The cumulative bundle contained 32 records but still selected that pair: its estimate was 10/14 qualified, compared with 4/6 for the pair class targeted in generation 2. Their mean pair and candidate-example costs were equal, so the selector's qualification-rate-first objective kept the earlier choice. Generation 2 fallback feedback therefore had not changed the next selector choice. This is an answer-free selector replay, not a new scored generation or evidence of adaptation on fresh tasks.
+
 ## Matched outcomes and work
 
 | Generation | Arm | Qualified | Held out | Fallback tasks | Ordered-pair evaluations | Candidate-example evaluations | History records scanned |
