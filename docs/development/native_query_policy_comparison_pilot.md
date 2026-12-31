@@ -12,6 +12,14 @@ control. The frozen two-label history pilot also had no matched native-search
 arm, so its lower candidate-qualification counts cannot show that selecting
 questions beats continued native search.
 
+The cumulative-history pilots in [#4074](https://github.com/Zombinator85/SentientOS/pull/4074)
+and [#4075](https://github.com/Zombinator85/SentientOS/pull/4075) reported
+small reductions in feedback or candidate work, but the cumulative selector
+returned to the static strategy in a later generation. Neither pilot compared
+active queries against continued native search or established a persistent
+acquisition-cost advantage. These results support the lifecycle-cost gate;
+they do not establish that query selection is computationally worthwhile.
+
 The private task inventory records whether the target program is expressible
 in the declared text-to-Boolean grammar and whether it appears in the actual
 bounded support-fit pool. It preserves whether the pool ended at its size cap,
