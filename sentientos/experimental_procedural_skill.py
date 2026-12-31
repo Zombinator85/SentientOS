@@ -63,6 +63,22 @@ def _program_semantics(program: Sequence[Mapping[str, Any]]) -> list[dict[str, A
     return operations
 
 
+def _inline_procedure_calls(
+        program: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Expand qualified calls so a flattened composite has no dangling nodes."""
+    operations: list[dict[str, Any]] = []
+    for op in program:
+        if op.get("op") == "procedure_call":
+            operations.extend(_inline_procedure_calls(op["skill"]["program"]))
+        elif op.get("op") == "sequence_map_text":
+            mapped = dict(op)
+            mapped["program"] = _inline_procedure_calls(op["program"])
+            operations.append(mapped)
+        else:
+            operations.append(dict(op))
+    return operations
+
+
 def _program_digest(program: Sequence[Mapping[str, Any]]) -> str:
     """Hash behavior independently of how qualified components are grouped."""
     return _digest(_program_semantics(program))
@@ -623,7 +639,8 @@ def _compose_verified_experimental_procedure_records(*, left: Mapping[str, Any],
         "input_type": left["input_type"], "output_type": right["output_type"],
         "program": ([{"op": "procedure_call", "skill": left},
             {"op": "procedure_call", "skill": right}]
-            if preserve_components else left["program"] + right["program"]),
+            if preserve_components else _inline_procedure_calls(
+                [*left["program"], *right["program"]])),
         "source_skill_ids": [left["skill_id"], right["skill_id"]],
         "source_skill_digests": [left["skill_digest"], right["skill_digest"]],
         "source_context_ids": contexts, "target_recurrence_context_id": target,
@@ -685,7 +702,8 @@ def compose_experimental_procedures(*, first: Mapping[str, Any],
     """Compose second(first(x)) as a provisional candidate.
 
     With ``preserve_components=True``, execution retains qualified source
-    procedures as verified call nodes instead of copying their operations.
+    procedures as verified call nodes. Otherwise, their complete nested call
+    trees are inlined into the candidate program.
     """
     if type(preserve_components) is not bool:
         raise ExperimentalProcedureError("procedure_composition_mode_invalid")
