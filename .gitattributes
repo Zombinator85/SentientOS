@@ -38,3 +38,4 @@ docs/development/evidence/native_pair_third_profile_* -text -diff -merge
 # Preserve byte-exact signed text-pair cycle and cost evidence.
 docs/development/evidence/native_text_pair_cumulative_cycle_v7_* -text -diff -merge
 docs/development/evidence/native_text_pair_cross_profile_correction_cycle_e888_summary.sig binary
+docs/development/evidence/native_text_pair_cross_profile_correction_cycle_e888_selector_preflight.sig binary
