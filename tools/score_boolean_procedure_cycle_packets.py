@@ -4053,7 +4053,7 @@ def _read_runner_response(*, arm_condition: str,
 
 def _load_binary_history_bundle_for_freeze(*, freeze_digest: str
         ) -> dict[str, Any]:
-    """Resolve exactly one sealed baseline bundle by its frozen commitment."""
+    """Resolve exactly one sealed binary-history bundle by its commitment."""
     if not _valid_digest(freeze_digest):
         raise CycleOraclePacketError(
             "cycle_oracle_binary_history_freeze_digest_invalid")
@@ -4062,6 +4062,11 @@ def _load_binary_history_bundle_for_freeze(*, freeze_digest: str
         "binary-history-baseline-bundle-*.json")
         if re.fullmatch(
             r"binary-history-baseline-bundle-[0-9a-f]{16}\.json",
+            path.name) is not None)
+    paths.extend(path for path in PRIVATE.glob(
+        "native-query-policy-pilot-bundle-*.json")
+        if re.fullmatch(
+            r"native-query-policy-pilot-bundle-[0-9a-f]{16}\.json",
             path.name) is not None)
     matches: list[dict[str, Any]] = []
     for path in paths:
@@ -5064,6 +5069,129 @@ def _initialize_key() -> dict[str, Any]:
         "authority": False}
 
 
+def _process_native_query_policy_pilot_feedback(*, request: Mapping[str, Any],
+        bundle: Mapping[str, Any], key: Any, signing_key_id: str) -> dict[str, Any]:
+    """Oracle route for a private, freshly frozen dynamic candidate pool."""
+    from cryptography.hazmat.primitives import serialization
+    from work.native_query_policy_pilot import (
+        PILOT_BUNDLE_SCHEMA,
+        create_matched_query_policy_feedback_packet,
+        verify_matched_query_policy_pilot_bundle,
+    )
+
+    base_fields = {"schema_version", "action", "freeze_digest",
+        "task_digest", "task_family_id", "selected_query_policy_id",
+        "policy_selection_receipt_digest", "sequence_index", "query"}
+    expected_fields = base_fields | (
+        {"prior_feedback_packets"} if isinstance(request, Mapping)
+        and type(request.get("sequence_index")) is int
+        and request["sequence_index"] > 0 else set())
+    if (not isinstance(request, Mapping)
+            or set(request) != expected_fields
+            or request.get("schema_version") !=
+                "sentientos.binary_policy_history_baseline_oracle_request:v1"
+            or request.get("action") != "binary_history_feedback"
+            or not _valid_digest(request.get("freeze_digest"))
+            or not _valid_digest(request.get("task_digest"))
+            or not isinstance(request.get("task_family_id"), str)
+            or not isinstance(request.get("query"), Mapping)
+            or type(request.get("sequence_index")) is not int
+            or request["sequence_index"] < 0
+            or not isinstance(bundle, Mapping)
+            or bundle.get("schema_version") != PILOT_BUNDLE_SCHEMA):
+        raise CycleOraclePacketError(
+            "cycle_oracle_query_policy_pilot_request_invalid")
+    try:
+        verification = verify_matched_query_policy_pilot_bundle(bundle=bundle)
+    except (TypeError, ValueError) as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_query_policy_pilot_bundle_invalid") from exc
+    freeze = bundle["freeze"]
+    if (freeze.get("freeze_digest") != request["freeze_digest"]
+            or freeze.get("signing_key_id") != signing_key_id):
+        raise CycleOraclePacketError(
+            "cycle_oracle_query_policy_pilot_freeze_binding_invalid")
+    task_digest = request["task_digest"]
+    task = next((item for item in bundle["tasks"]
+        if boolean_procedure_task_digest(task=item) == task_digest), None)
+    inventory = next((item for item in bundle["inventories"]
+        if item.get("task_digest") == task_digest), None)
+    if (not isinstance(task, Mapping) or not isinstance(inventory, Mapping)
+            or task.get("task_family_id") != request["task_family_id"]):
+        raise CycleOraclePacketError(
+            "cycle_oracle_query_policy_pilot_task_invalid")
+    prior_packets = request.get("prior_feedback_packets", [])
+    if (not isinstance(prior_packets, list)
+            or len(prior_packets) != request["sequence_index"]):
+        raise CycleOraclePacketError(
+            "cycle_oracle_query_policy_pilot_prior_feedback_invalid")
+    prior_inner_packets = []
+    outer_fields = {"schema_version", "action", "freeze_digest",
+        "task_digest", "task_family_id", "selected_query_policy_id",
+        "policy_selection_receipt_digest", "sequence_index",
+        "history_condition", "source_close_digest",
+        "prior_generation_close_digests", "feedback_packet",
+        "target_output_value_accessed", "authority", "packet_digest"}
+    for index, prior in enumerate(prior_packets):
+        if (not isinstance(prior, Mapping) or set(prior) != outer_fields
+                or prior.get("schema_version") !=
+                    "sentientos.binary_policy_history_baseline_feedback_result:v1"
+                or prior.get("action") != "binary_history_feedback"
+                or prior.get("freeze_digest") != request["freeze_digest"]
+                or prior.get("task_digest") != task_digest
+                or prior.get("task_family_id") != task["task_family_id"]
+                or prior.get("selected_query_policy_id")
+                    != request["selected_query_policy_id"]
+                or prior.get("policy_selection_receipt_digest")
+                    != request["policy_selection_receipt_digest"]
+                or prior.get("sequence_index") != index
+                or prior.get("history_condition") != "no-history"
+                or prior.get("source_close_digest") is not None
+                or prior.get("prior_generation_close_digests") != []
+                or prior.get("target_output_value_accessed") is not False
+                or prior.get("authority") is not False
+                or not isinstance(prior.get("feedback_packet"), Mapping)
+                or prior.get("packet_digest") != _digest({key: value
+                    for key, value in prior.items() if key != "packet_digest"})):
+            raise CycleOraclePacketError(
+                "cycle_oracle_query_policy_pilot_prior_feedback_invalid")
+        prior_inner_packets.append(dict(prior["feedback_packet"]))
+    try:
+        raw_public_key = key.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        feedback_packet = create_matched_query_policy_feedback_packet(
+            task=task, inventory=inventory,
+            freeze_digest=request["freeze_digest"],
+            selected_query_policy_id=request["selected_query_policy_id"],
+            policy_selection_receipt_digest=request[
+                "policy_selection_receipt_digest"],
+            query=request["query"], sequence_index=request["sequence_index"],
+            protocol_digest=freeze["protocol_digest"],
+            scorer_software_digest=freeze["scorer_software_digest"],
+            signing_key_id=signing_key_id, signer=key.sign,
+            public_key=raw_public_key,
+            prior_feedback_packets=prior_inner_packets)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_query_policy_pilot_feedback_invalid") from exc
+    semantic = {"schema_version":
+            "sentientos.binary_policy_history_baseline_feedback_result:v1",
+        "action": "binary_history_feedback",
+        "freeze_digest": request["freeze_digest"],
+        "task_digest": task_digest,
+        "task_family_id": task["task_family_id"],
+        "selected_query_policy_id": request["selected_query_policy_id"],
+        "policy_selection_receipt_digest": request[
+            "policy_selection_receipt_digest"],
+        "sequence_index": request["sequence_index"],
+        "history_condition": "no-history",
+        "source_close_digest": None,
+        "prior_generation_close_digests": [],
+        "feedback_packet": feedback_packet,
+        "target_output_value_accessed": False, "authority": False}
+    return {**semantic, "packet_digest": _digest(semantic)}
+
+
 def _ensure_key() -> dict[str, Any]:
     """Return the existing public identity or initialize it once if absent."""
     if SIGNING_KEY_PATH.exists() or SIGNING_KEY_PATH.is_symlink():
@@ -5115,7 +5243,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             bundle = _load_binary_history_bundle_for_freeze(
                 freeze_digest=request.get("freeze_digest"))
             key, _, key_id = _key_identity(key_path=SIGNING_KEY_PATH)
-            if request.get("action") == "binary_history_feedback":
+            if (bundle.get("schema_version") ==
+                    "sentientos.native_query_policy_pilot_bundle:v1"):
+                if request.get("action") != "binary_history_feedback":
+                    raise CycleOraclePacketError(
+                        "cycle_oracle_query_policy_pilot_action_invalid")
+                packet = _process_native_query_policy_pilot_feedback(
+                    request=request, bundle=bundle, key=key,
+                    signing_key_id=key_id)
+            elif request.get("action") == "binary_history_feedback":
                 packet = _process_binary_history_feedback(request=request,
                     bundle=bundle, key=key, signing_key_id=key_id)
             elif request.get("action") == "binary_history_policy_selection":
