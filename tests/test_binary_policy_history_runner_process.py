@@ -149,3 +149,40 @@ def test_baseline_runner_rejects_cross_arm_request_and_mismatched_receipt() -> N
     with pytest.raises(BinaryPolicyRunnerError,
             match="binary_runner_request_invalid"):
         run_binary_policy_history_step(request=request, arm_condition="static-relevant")
+
+
+def test_baseline_runner_enforces_fixed_feedback_label_ceiling() -> None:
+    cohort, _ = prepare_binary_policy_history_baseline_cohort(
+        protocol_digest="sha256:" + "c" * 64)
+    task = cohort["tasks"][0]
+    archive = build_binary_policy_history_candidate_library(cohort=cohort)
+    candidates = [row for row in archive["candidates"]
+        if row["task_family_id"] == task["task_family_id"]]
+    probes = [{"probe_id": row["probe_id"], "input": row["input"]}
+        for row in task["probe_rows"] if row["role"] == "acquisition"]
+    common = {"schema_version":
+            "sentientos.binary_policy_history_runner_request:v1",
+        "arm_condition": "no-history",
+        "protocol_digest": cohort["protocol_digest"],
+        "scorer_software_digest": "sha256:" + "d" * 64,
+        "signing_key_id": "runner-budget-test-v1",
+        "task_digest": boolean_procedure_task_digest(task=task),
+        "task_family_id": task["task_family_id"],
+        "policy_selection_receipt_digest": "sha256:" + "e" * 64,
+        "oracle_public_key_hex": "0" * 64}
+    step = run_binary_policy_history_step(request={**common,
+        "action": "begin", "candidates": candidates,
+        "acquisition_probe_pool": probes,
+        "selected_query_policy_id": QUERY_POLICY_MAX_ENTROPY,
+        "max_feedback_labels": 0})
+    assert step["status"] == "abstained"
+    assert step["acquisition_receipt"]["feedback_label_count"] == 0
+    assert step["session"]["feedback_label_limit"] == 0
+
+    with pytest.raises(BinaryPolicyRunnerError,
+            match="binary_runner_begin_scope_invalid"):
+        run_binary_policy_history_step(request={**common,
+            "action": "begin", "candidates": candidates,
+            "acquisition_probe_pool": probes,
+            "selected_query_policy_id": QUERY_POLICY_MAX_ENTROPY,
+            "max_feedback_labels": len(probes) + 1})

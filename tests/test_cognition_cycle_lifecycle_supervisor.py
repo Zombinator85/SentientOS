@@ -2146,9 +2146,15 @@ def test_binary_runner_boundary_binds_step_packet_and_rejects_raw_answers():
         "oracle_public_key_hex": "e" * 64,
         "candidates": [{"task_family_id": "baseline-target-contains-v1"}],
         "acquisition_probe_pool": [{"probe_id": "probe-1", "input": "x"}],
-        "selected_query_policy_id": "maximum_entropy:v1"}
+        "selected_query_policy_id": "maximum_entropy:v1",
+        "max_feedback_labels": 1}
     _validate_runner_request_payload(arm_condition="cumulative-relevant",
         payload=request)
+    with pytest.raises(CognitionCycleLifecycleError,
+            match="cycle_supervisor_runner_request_fields_invalid"):
+        _validate_runner_request_payload(
+            arm_condition="cumulative-relevant",
+            payload={**request, "max_feedback_labels": True})
 
     semantic = {"schema_version":
             "sentientos.binary_policy_history_runner_output:v1",
