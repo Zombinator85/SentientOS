@@ -475,11 +475,12 @@ def _request_for_source_task(bundle: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_lifecycle_task_driver_runs_signed_feedback_loop_and_requires_costs(
-        monkeypatch):
+        tmp_path, monkeypatch):
     from tools.run_binary_policy_history_acquisition import (
         run_binary_policy_history_step,
     )
 
+    monkeypatch.setattr(freezer, "PRIVATE", tmp_path)
     bundle = _fixture_bundle(monkeypatch)
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(serialization.Encoding.Raw,
@@ -545,6 +546,9 @@ def test_lifecycle_task_driver_runs_signed_feedback_loop_and_requires_costs(
     assert result["response_packet"]["status"] in {"candidate", "abstained"}
     assert result["feedback_label_count"] == len(
         result["response_packet"]["session"]["feedback_records"])
+    assert result["feedback_label_count"] == len(result["feedback_packets"])
+    assert all(packet["feedback_packet"]["receipt"]["attestation"][
+        "authority"] is False for packet in result["feedback_packets"])
     assert result["process_costs"]
     assert all(row["receipt_ref"]["record_digest"].startswith("sha256:")
         for row in result["process_costs"])

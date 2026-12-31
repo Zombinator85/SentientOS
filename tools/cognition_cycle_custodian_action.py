@@ -114,6 +114,11 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
             "target_family"},
         "prepare_binary_history_baseline": {"action", "protocol_digest",
             "signing_key_id"},
+        "prepare_native_query_policy_pilot": {"action",
+            "cycle_design_digest", "protocol_digest", "signing_key_id",
+            "tasks_per_generation", "maximum_support_fit_candidates",
+            "query_probe_count", "max_feedback_labels",
+            "max_candidate_evaluations"},
         "publish_library_inventory": {"action"},
         "publish_stitch_templates": {"action"},
         "build_procedure_history_generation_material": {
@@ -153,13 +158,16 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
         "prepare_confirmatory": ("cycle_design_digest", "seed_design_digest",
             "protocol_digest"),
         "prepare_binary_history_baseline": ("protocol_digest",),
+        "prepare_native_query_policy_pilot": ("cycle_design_digest",
+            "protocol_digest"),
     }.get(action, ())
     if any(not isinstance(request.get(key), str)
             or _DIGEST.fullmatch(request[key]) is None for key in digest_fields):
         raise CognitionCycleCustodianActionError(
             "cycle_custodian_action_digest_invalid")
     if action in {"prepare_source", "prepare_confirmatory",
-            "prepare_binary_history_baseline"}:
+            "prepare_binary_history_baseline",
+            "prepare_native_query_policy_pilot"}:
         if (not isinstance(request.get("signing_key_id"), str)
                 or _KEY_ID.fullmatch(request["signing_key_id"]) is None):
             raise CognitionCycleCustodianActionError(
@@ -249,6 +257,25 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
                 fields[action] | {"bundle_name"})):
         raise CognitionCycleCustodianActionError(
             "cycle_custodian_action_fields_invalid")
+    if action == "prepare_native_query_policy_pilot":
+        from work.native_query_policy_pilot import (
+            native_query_policy_pilot_protocol_plan,
+        )
+        try:
+            plan = native_query_policy_pilot_protocol_plan(
+                tasks_per_generation=request.get("tasks_per_generation"),
+                maximum_support_fit_candidates=request.get(
+                    "maximum_support_fit_candidates"),
+                query_probe_count=request.get("query_probe_count"),
+                max_feedback_labels=request.get("max_feedback_labels"),
+                max_candidate_evaluations=request.get(
+                    "max_candidate_evaluations"))
+        except (TypeError, ValueError) as exc:
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_query_policy_protocol_invalid") from exc
+        if plan["protocol_digest"] != request.get("protocol_digest"):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_query_policy_protocol_digest_mismatch")
     if action == "import_external_source":
         from tools.prepare_cognition_cycle_cohort import SEQUENCE_COHORT_FAMILY
 
@@ -546,6 +573,92 @@ def _verify_external_source() -> dict[str, Any]:
         run_receipt_bytes=files["run-receipt.json"])
 
 
+def _prepare_native_query_policy_pilot(*, request: Mapping[str, Any]
+        ) -> dict[str, Any]:
+    """Generate and seal a fresh three-generation dynamic query inventory."""
+    from tools.prepare_cognition_cycle_cohort import (
+        CYCLE_CONDITIONS,
+        prepare_cognition_cycle_cohort,
+    )
+    import grp
+    import pwd
+    from work.native_query_policy_pilot import (
+        current_query_policy_pilot_scorer_digest,
+        freeze_matched_query_policy_pilot_bundle,
+        generate_disjoint_query_probe_pools,
+        native_query_policy_pilot_protocol_plan,
+        aggregate_custodian_coverage_diagnosis,
+    )
+    from tools.score_boolean_procedure_cycle_independent import (
+        boolean_procedure_task_digest,
+    )
+
+    plan = native_query_policy_pilot_protocol_plan(
+        tasks_per_generation=request["tasks_per_generation"],
+        maximum_support_fit_candidates=request[
+            "maximum_support_fit_candidates"],
+        query_probe_count=request["query_probe_count"],
+        max_feedback_labels=request["max_feedback_labels"],
+        max_candidate_evaluations=request["max_candidate_evaluations"])
+    if plan["protocol_digest"] != request["protocol_digest"]:
+        raise CognitionCycleCustodianActionError(
+            "cycle_custodian_query_policy_protocol_digest_mismatch")
+    cohort, roster_audit = prepare_cognition_cycle_cohort(
+        cycle_design_digest=request["cycle_design_digest"],
+        target_tasks_per_generation=request["tasks_per_generation"],
+        target_depths_by_generation=[1, 2, 3])
+    condition = cohort["conditions"][0]
+    tasks = [task for generation in cohort["generations"]
+        for task in generation["tasks_by_condition"][condition]]
+    query_probe_pools = generate_disjoint_query_probe_pools(
+        tasks=tasks, query_probe_count=request["query_probe_count"])
+    bundle = freeze_matched_query_policy_pilot_bundle(
+        tasks=tasks, query_probe_pools=query_probe_pools,
+        maximum_support_fit_candidates=request[
+            "maximum_support_fit_candidates"],
+        max_feedback_labels=request["max_feedback_labels"],
+        max_candidate_evaluations=request["max_candidate_evaluations"],
+        protocol_digest=request["protocol_digest"],
+        scorer_software_digest=current_query_policy_pilot_scorer_digest(),
+        signing_key_id=request["signing_key_id"])
+    freeze = bundle["freeze"]
+    bundle_name = ("native-query-policy-pilot-bundle-"
+        + freeze["freeze_digest"][7:23] + ".json")
+    owner = pwd.getpwnam(CUSTODIAN).pw_uid
+    group = grp.getgrnam(SEALED_GROUP).gr_gid
+    _publish_external_source_blob(path=PRIVATE / bundle_name,
+        payload=_canonical(bundle), owner=owner, group=group)
+    inventories_by_task = {inventory["task_digest"]: inventory
+        for inventory in bundle["inventories"]}
+    diagnosis = aggregate_custodian_coverage_diagnosis(rows=[{
+        "task": task,
+        "inventory": inventories_by_task[
+            boolean_procedure_task_digest(task=task)],
+        "feedback_label_count": 0,
+        "survivor_candidate_digests_by_feedback_step": []}
+        for task in tasks])
+    return {"schema_version":
+            "sentientos.native_query_policy_pilot_prepare_result:v1",
+        "bundle_name": bundle_name,
+        "freeze_digest": freeze["freeze_digest"],
+        "protocol_digest": freeze["protocol_digest"],
+        "task_count": len(tasks),
+        "generation_count": roster_audit["generation_count"],
+        "tasks_per_generation": request["tasks_per_generation"],
+        "query_arm_eligible_task_count": diagnosis[
+            "query_arm_eligible_task_count"],
+        "grammar_representable_task_count": diagnosis[
+            "grammar_representable_task_count"],
+        "target_in_bounded_pool_task_count": diagnosis[
+            "target_in_bounded_pool_task_count"],
+        "candidate_pool_complete_task_count": diagnosis[
+            "candidate_pool_complete_task_count"],
+        "query_inputs_globally_disjoint_from_task_probes": True,
+        "heldout_answers_accessed": False,
+        "model_inference": False, "cuda_used": False, "gpu_used": False,
+        "authority": False}
+
+
 def _prepare_library_inventory(*, output_type: str = "boolean") -> dict[str, Any]:
     from tools import prepare_boolean_procedure_cycle_library_inventory
 
@@ -726,6 +839,8 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
             signing_key_id=request["signing_key_id"],
             bundle_name=request.get("bundle_name",
                 "binary-history-baseline-bundle.json"))
+    if action == "prepare_native_query_policy_pilot":
+        return _prepare_native_query_policy_pilot(request=request)
     if action == "publish_library_inventory":
         return _prepare_library_inventory(
             output_type=request.get("output_type", "boolean"))
