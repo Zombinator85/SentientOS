@@ -119,6 +119,9 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
             "tasks_per_generation", "maximum_support_fit_candidates",
             "query_probe_count", "max_feedback_labels",
             "max_candidate_evaluations"},
+        "prepare_failure_conflict_pilot": {"action",
+            "cycle_design_digest", "seed_design_digest", "protocol_digest",
+            "signing_key_id"},
         "publish_library_inventory": {"action"},
         "publish_stitch_templates": {"action"},
         "build_procedure_history_generation_material": {
@@ -160,6 +163,8 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
         "prepare_binary_history_baseline": ("protocol_digest",),
         "prepare_native_query_policy_pilot": ("cycle_design_digest",
             "protocol_digest"),
+        "prepare_failure_conflict_pilot": ("cycle_design_digest",
+            "seed_design_digest", "protocol_digest"),
     }.get(action, ())
     if any(not isinstance(request.get(key), str)
             or _DIGEST.fullmatch(request[key]) is None for key in digest_fields):
@@ -167,11 +172,25 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
             "cycle_custodian_action_digest_invalid")
     if action in {"prepare_source", "prepare_confirmatory",
             "prepare_binary_history_baseline",
-            "prepare_native_query_policy_pilot"}:
+            "prepare_native_query_policy_pilot",
+            "prepare_failure_conflict_pilot"}:
         if (not isinstance(request.get("signing_key_id"), str)
                 or _KEY_ID.fullmatch(request["signing_key_id"]) is None):
             raise CognitionCycleCustodianActionError(
                 "cycle_custodian_action_key_id_invalid")
+    if action == "prepare_failure_conflict_pilot":
+        from tools.prepare_cognition_cycle_frozen_cohorts import (
+            failure_conflict_pilot_protocol_plan,
+        )
+        plan = failure_conflict_pilot_protocol_plan(
+            repository_root=Path(__file__).resolve().parents[1])
+        if (request["protocol_digest"] != plan["protocol_digest"]
+                or request["cycle_design_digest"]
+                    != plan["cycle_design_digest"]
+                or request["seed_design_digest"]
+                    != plan["seed_design_digest"]):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_failure_conflict_protocol_digest_mismatch")
     if (action == "prepare_source"
             and "operator_profile_ids_by_generation" in request):
         from tools.prepare_cognition_cycle_cohort import (
@@ -841,6 +860,16 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
                 "binary-history-baseline-bundle.json"))
     if action == "prepare_native_query_policy_pilot":
         return _prepare_native_query_policy_pilot(request=request)
+    if action == "prepare_failure_conflict_pilot":
+        from tools.prepare_cognition_cycle_frozen_cohorts import (
+            prepare_and_freeze_failure_conflict_pilot,
+        )
+        return prepare_and_freeze_failure_conflict_pilot(
+            cycle_design_digest=request["cycle_design_digest"],
+            seed_design_digest=request["seed_design_digest"],
+            protocol_digest=request["protocol_digest"],
+            signing_key_id=request["signing_key_id"],
+            repository_root=Path(__file__).resolve().parents[1])
     if action == "publish_library_inventory":
         return _prepare_library_inventory(
             output_type=request.get("output_type", "boolean"))

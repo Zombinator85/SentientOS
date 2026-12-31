@@ -25,6 +25,7 @@ from tools.prepare_cognition_cycle_cohort import (
     SEQUENCE_BALANCED_TASKS_PER_GENERATION,
     TEXT_COHORT_FAMILY,
     TARGET_TASKS_PER_GENERATION,
+    audit_boolean_procedure_cycle_roster,
     audit_cycle_seed_cohort,
     boolean_procedure_task_digest,
     prepare_cognition_cycle_cohort,
@@ -45,6 +46,16 @@ _KEY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 SOURCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_source_freeze:v1"
 EXTERNAL_SEQUENCE_FREEZE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_external_sequence_freeze:v1")
+FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA = (
+    "sentientos.boolean_procedure_cycle_failure_conflict_freeze:v1")
+NO_LIBRARY_SOURCE_ARCHIVE = {
+    "schema_version": "sentientos.no_library_source_archive:v1",
+    "procedures": [],
+}
+FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION = 4
+FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION = [
+    [1, 2, 3, 3], [1, 2, 3, 3], [1, 2, 3, 3],
+]
 
 
 def _canonical(value: Any) -> bytes:
@@ -388,6 +399,182 @@ def _publish_bundle(*, payloads: Mapping[str, tuple[bytes, int]],
                 temporary.unlink()
             except FileNotFoundError:
                 pass
+
+
+def failure_conflict_pilot_protocol_plan(*, repository_root: str | Path
+        ) -> dict[str, Any]:
+    """Bind a fresh, no-library matched cohort to the native control path."""
+    from tools.cognition_cycle_lifecycle_supervisor import (
+        TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT,
+        TREATMENT_MAX_ATTEMPTS_PER_TASK,
+    )
+    from tools.score_boolean_procedure_cycle_packets import (
+        current_implementation_file_digests,
+        current_scorer_software_digest,
+    )
+    from tools.search_boolean_procedure_cycle_candidates import (
+        _MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS,
+    )
+    from tools.boolean_procedure_cycle_treatment_binding import (
+        TREATMENT_BINDING_SCHEMA_V3,
+    )
+    from tools.boolean_procedure_cycle_treatment_runner import (
+        current_treatment_search_implementation_digest,
+    )
+
+    root = Path(repository_root).resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("failure_conflict_pilot_repository_root_invalid")
+    source_archive_digest = _digest(NO_LIBRARY_SOURCE_ARCHIVE)
+    design = {
+        "schema_version":
+            "sentientos.native_failure_conflict_pilot_protocol:v1",
+        "cohort_family": "text-procedure-v1",
+        "target_tasks_per_generation":
+            FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION,
+        "target_depths_by_generation": [list(row) for row in
+            FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION],
+        "treatment_binding_schema": TREATMENT_BINDING_SCHEMA_V3,
+        "treatment_ids": ["primitive", "failure_conflict"],
+        "matched_condition": "no-library-no-history",
+        "source_material_mode": "empty-procedure-archive",
+        "source_archive_digest": source_archive_digest,
+        "search_implementation_digest":
+            current_treatment_search_implementation_digest(),
+        "candidate_evaluations_per_attempt":
+            TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT,
+        "maximum_attempts_per_task": TREATMENT_MAX_ATTEMPTS_PER_TASK,
+        "maximum_candidate_evaluations_per_task": (
+            TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT
+            * TREATMENT_MAX_ATTEMPTS_PER_TASK),
+        "maximum_partial_operator_applications_per_attempt":
+            _MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS,
+        "qualification_feedback": "signed_per_candidate",
+        "heldout_scoring":
+            "matched_generation_close_after_all_acquisitions_resolve",
+        "history_transfer_between_tasks_or_generations": False,
+        "model_inference": False,
+        "gpu": False,
+        "authority": False,
+    }
+    implementation_files = current_implementation_file_digests()
+    scorer_digest = current_scorer_software_digest()
+    manifest_digest = _digest(design)
+    protocol_digest = _digest({
+        "schema_version":
+            "sentientos.native_failure_conflict_protocol_binding:v1",
+        "manifest_digest": manifest_digest,
+        "implementation_file_digests": implementation_files,
+        "scorer_software_digest": scorer_digest,
+    })
+    return {
+        "manifest": design,
+        "manifest_digest": manifest_digest,
+        "protocol_digest": protocol_digest,
+        "cycle_design_digest": _digest({"protocol": protocol_digest,
+            "stage": "matched-failure-conflict-target-cohort"}),
+        "seed_design_digest": _digest({"protocol": protocol_digest,
+            "stage": "sealed-no-history-close-roster"}),
+        "source_archive_digest": source_archive_digest,
+        "implementation_file_digests": implementation_files,
+        "scorer_software_digest": scorer_digest,
+        "authority": False,
+    }
+
+
+def build_failure_conflict_pilot_freeze_record(*, cohort: Mapping[str, Any],
+        seed_cohort: Mapping[str, Any], protocol_digest: str,
+        signing_key_id: str) -> dict[str, Any]:
+    """Bind the matched no-library cohort without an unrelated source stage."""
+    from tools.score_boolean_procedure_cycle_packets import (
+        current_implementation_file_digests,
+        current_scorer_software_digest,
+    )
+
+    if (not isinstance(protocol_digest, str)
+            or not _DIGEST.fullmatch(protocol_digest)
+            or not isinstance(signing_key_id, str)
+            or not _KEY_ID.fullmatch(signing_key_id)):
+        raise ValueError("failure_conflict_pilot_freeze_input_invalid")
+    roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
+    seed_audit = audit_cycle_seed_cohort(cohort=seed_cohort)
+    if (not roster_audit["matched_task_rosters_verified"]
+            or roster_audit["cross_task_input_overlap_count"] != 0
+            or seed_audit["task_count"] < 1):
+        raise ValueError("failure_conflict_pilot_roster_invalid")
+    source_archive_digest = _digest(NO_LIBRARY_SOURCE_ARCHIVE)
+    return {
+        "schema_version": FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA,
+        "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
+        "source_archive_digest": source_archive_digest,
+        "source_close_digest": None,
+        "source_mode": "empty_procedure_archive",
+        "protocol_digest": protocol_digest,
+        "scorer_software_digest": current_scorer_software_digest(),
+        "signing_key_id": signing_key_id,
+        "implementation_file_digests": current_implementation_file_digests(),
+        "authority": False,
+    }
+
+
+def prepare_and_freeze_failure_conflict_pilot(*,
+        cycle_design_digest: str, seed_design_digest: str,
+        protocol_digest: str, signing_key_id: str,
+        repository_root: str | Path | None = None) -> dict[str, Any]:
+    """Custodian-freeze a new three-generation matched no-library roster."""
+    root = (Path(repository_root) if repository_root is not None else
+        Path(__file__).resolve().parents[1])
+    plan = failure_conflict_pilot_protocol_plan(repository_root=root)
+    if (cycle_design_digest != plan["cycle_design_digest"]
+            or seed_design_digest != plan["seed_design_digest"]
+            or protocol_digest != plan["protocol_digest"]):
+        raise ValueError("failure_conflict_pilot_protocol_binding_invalid")
+    owner, group = _verify_private_directory()
+    cohort, roster_audit = prepare_cognition_cycle_cohort(
+        cycle_design_digest=cycle_design_digest,
+        target_tasks_per_generation=(
+            FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION),
+        target_depths_by_generation=(
+            FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION))
+    seed_cohort, seed_audit = prepare_cycle_seed_cohort(
+        seed_design_digest=seed_design_digest)
+    separation = _audit_confirmatory_nonoverlap(source_seed_cohort=None,
+        seed_cohort=seed_cohort, cohort=cohort)
+    freeze = build_failure_conflict_pilot_freeze_record(cohort=cohort,
+        seed_cohort=seed_cohort, protocol_digest=protocol_digest,
+        signing_key_id=signing_key_id)
+    _publish_bundle(payloads={
+        "cohort.json": (_canonical(cohort), 0o640),
+        "seed-cohort.json": (_canonical(seed_cohort), 0o640),
+        "cycle-freeze.json": (_canonical(freeze), 0o440),
+    }, owner=owner, group=group)
+    return {
+        "schema_version":
+            "sentientos.native_failure_conflict_pilot_freeze_summary:v1",
+        "cohort_digest": freeze["cohort_digest"],
+        "seed_cohort_digest": freeze["seed_cohort_digest"],
+        "protocol_digest": protocol_digest,
+        "source_archive_digest": freeze["source_archive_digest"],
+        "generation_count": roster_audit["generation_count"],
+        "task_count": roster_audit["unique_task_count"],
+        "tasks_per_generation":
+            FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION,
+        "target_depths_by_generation": [list(row) for row in
+            FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION],
+        "seed_task_count": seed_audit["task_count"],
+        "cross_stage_task_overlap_count": separation[
+            "cross_stage_task_overlap_count"],
+        "cross_stage_context_overlap_count": separation[
+            "cross_stage_context_overlap_count"],
+        "cross_stage_input_overlap_count": separation[
+            "cross_stage_input_overlap_count"],
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "model_inference": False,
+        "gpu": False,
+        "authority": False,
+    }
 
 
 def prepare_and_freeze_cycle_cohorts(*, cycle_design_digest: str,

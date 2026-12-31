@@ -26,6 +26,10 @@ from tools.cognition_cycle_os_boundary_contract import (
     PROCEDURE_HISTORY_V2_ARMS,
 )
 from tools.cognition_cycle_paths import cycle_root
+from tools.prepare_cognition_cycle_frozen_cohorts import (
+    FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA,
+    NO_LIBRARY_SOURCE_ARCHIVE,
+)
 from tools import score_boolean_procedure_cycle_independent as cycle_scorer
 
 from tools.score_boolean_procedure_cycle_independent import (
@@ -4168,18 +4172,29 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
         "implementation_file_digests", "authority"}
     schema_version = freeze.get("schema_version")
     external_sequence = schema_version == EXTERNAL_SEQUENCE_FREEZE_SCHEMA
+    failure_conflict_no_library = (
+        schema_version == FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA)
     fields = (common_fields | {"sequence_depth_audit", "source_mode",
         "external_source_evidence_digest"} if external_sequence else
         common_fields | {"sequence_depth_audit"}
-            if schema_version == SEQUENCE_FREEZE_SCHEMA else common_fields)
+            if schema_version == SEQUENCE_FREEZE_SCHEMA else
+        common_fields | {"source_mode"} if failure_conflict_no_library else
+        common_fields)
     files = freeze.get("implementation_file_digests")
     if (set(freeze) != fields
             or schema_version not in {FREEZE_SCHEMA, SEQUENCE_FREEZE_SCHEMA,
-                EXTERNAL_SEQUENCE_FREEZE_SCHEMA}
+                EXTERNAL_SEQUENCE_FREEZE_SCHEMA,
+                FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA}
             or freeze.get("cohort_digest") != _digest(cohort)
             or freeze.get("seed_cohort_digest") != _digest(seed_cohort)
             or not _valid_digest(freeze.get("source_archive_digest"))
-            or (not external_sequence
+            or (failure_conflict_no_library
+                and (freeze.get("source_archive_digest")
+                        != _digest(NO_LIBRARY_SOURCE_ARCHIVE)
+                    or freeze.get("source_close_digest") is not None
+                    or freeze.get("source_mode")
+                        != "empty_procedure_archive"))
+            or (not external_sequence and not failure_conflict_no_library
                 and not _valid_digest(freeze.get("source_close_digest")))
             or (external_sequence
                 and (freeze.get("source_close_digest") is not None
