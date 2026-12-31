@@ -2109,6 +2109,107 @@ def test_v2_generation_orchestrator_binds_static_and_cumulative_inventories(
     assert close["treatment_version"] == "v2"
 
 
+def test_v3_generation_orchestrator_binds_matched_failure_conflict_pair(
+        monkeypatch):
+    import tools.prepare_cognition_cycle_cohort as cohort_module
+    import tools.score_boolean_procedure_cycle_independent as cycle_scorer
+    from tools.boolean_procedure_cycle_treatment_binding import (
+        TREATMENT_BINDING_SCHEMA_V3,
+    )
+
+    archive = "sha256:" + "b" * 64
+    protocol = "sha256:" + "a" * 64
+    conditions = {
+        "primitive": "no-library-no-history",
+        "failure_conflict": "no-library-no-history",
+    }
+    cohort = {"generations": [{"tasks_by_condition": {
+        condition: [{"fixture_task_digest": f"t{index}", "program": []}
+            for index in range(2)] for condition in CYCLE_CONDITIONS}}
+        for _ in range(3)]}
+    monkeypatch.setattr(cohort_module,
+        "audit_boolean_procedure_cycle_roster", lambda **kwargs: {})
+    monkeypatch.setattr(cohort_module,
+        "audit_cycle_seed_cohort", lambda **kwargs: {})
+    monkeypatch.setattr(supervisor, "boolean_procedure_task_digest",
+        lambda *, task: "sha256:" + task["fixture_task_digest"].encode()
+            .hex().ljust(64, "0")[:64])
+    monkeypatch.setattr(cycle_scorer,
+        "release_boolean_procedure_acquisition_examples",
+        lambda *, task: {"task_digest": supervisor.boolean_procedure_task_digest(
+            task=task), "release_digest": "sha256:" + "e" * 64})
+
+    failure_work = {
+        "enabled": True, "explanations_derived": 2,
+        "applicability_checks": 5, "candidate_programs_pruned": 3,
+        "partial_operator_applications": 7,
+        "partial_operator_application_budget": 128,
+        "budget_exhausted": False}
+
+    class FakeRuntime:
+        def __init__(self):
+            self.bindings = []
+            self.arm_conditions = []
+            self.acquisitions = []
+            self.close = None
+
+        @staticmethod
+        def process_cost_record(measurement):
+            return measurement
+
+        def attest_treatment_binding(self, **kwargs):
+            binding = kwargs["treatment_binding"]
+            self.bindings.append(binding)
+            self.arm_conditions.append(kwargs["arm_condition"])
+            return {"attestation": {"binding_digest":
+                binding["binding_digest"]}}, None
+
+        def acquire_treatment_task(self, **kwargs):
+            treatment_id = kwargs["treatment_binding"]["treatment_id"]
+            self.acquisitions.append((treatment_id, kwargs))
+            packet = {"candidate_evaluations": 9,
+                "candidate_example_evaluations": 27}
+            if treatment_id == "failure_conflict":
+                packet["failure_conflict_work"] = failure_work
+            return {"status": "qualified",
+                "runner_response_name": kwargs["request_prefix"]
+                    + "-p0.response.json", "runner_packet": packet}, []
+
+        def close_treatment_generation(self, **kwargs):
+            self.close = kwargs
+            return {"close_receipt": {"generation_index": 0,
+                "source_archive_digest": archive,
+                "close_digest": "sha256:" + "f" * 64}}, None
+
+    runtime = FakeRuntime()
+    packet, results, costs, close_cost = acquire_treatment_generation(
+        runtime=runtime, cohort=cohort, seed_cohort={"fixture": "seed"},
+        generation_index=0, procedure_archive_digest=archive,
+        library_inventory=None, stitch_template=None,
+        treatment_version="v3", protocol_digest=protocol,
+        scorer_software_digest="sha256:" + "1" * 64,
+        signing_key_id="cycle-oracle-test", oracle_public_key=b"k" * 32,
+        request_prefix="failure-conflict")
+
+    assert packet["close_receipt"]["generation_index"] == 0
+    assert set(results) == set(conditions)
+    assert all(len(rows) == 2 for rows in results.values())
+    assert len(runtime.bindings) == 4
+    assert all(binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V3
+        for binding in runtime.bindings)
+    assert runtime.arm_conditions == ["no-library-no-history"] * 4
+    assert all(binding["authorized_material_digest"] is None
+        for binding in runtime.bindings)
+    assert all(kwargs["library_inventory"] is None
+        and kwargs["stitch_template"] is None
+        for _, kwargs in runtime.acquisitions)
+    assert all(row["failure_conflict_work"] == failure_work
+        for row in results["failure_conflict"])
+    assert runtime.close["treatment_version"] == "v3"
+    assert set(runtime.close["treatment_results"]) == set(conditions)
+    assert close_cost is None
+
+
 def test_runner_boundary_accepts_only_fixed_answer_free_request_shapes():
     common = {"schema_version":
         "sentientos.boolean_procedure_cycle_runner_request:v2",
