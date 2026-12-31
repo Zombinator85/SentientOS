@@ -15,7 +15,9 @@ The independent complete-process-cost audit digest is
 The audit validated 502 process receipts (230 oracle and 272 runner), including
 complete child-process cost accounting. Summed process wall time was 174.498
 seconds and summed process CPU time was 92.110 seconds. These are sums across
-processes, not end-to-end elapsed time.
+processes, not end-to-end elapsed time. The reducer also saw two unrelated
+recent receipts; they were excluded by run-token binding. All 502 run receipts
+passed record and request digest validation.
 
 ## Results
 
@@ -46,16 +48,45 @@ helped this cohort under a two-label limit. It is not evidence of model-weight
 learning, and the pilot alone does not establish broad transfer or durable
 developmental improvement.
 
-## Cost boundary and next comparison
+## Complete process-cost accounting
 
-The runner's query work was counted: each target arm performed 2,664, 2,856,
-and 3,048 query predictions in generations 0, 1, and 2 respectively, with
-336, 360, and 384 feedback-filter executions. Selection and feedback therefore
-have material computational cost. The independent audit validates complete
-process receipts, but this public summary does not break all selection-oracle
-process time down by arm and generation. The per-arm task cost figures from the
-runner alone omit those selection subprocesses and must not be presented as
-complete lifecycle totals.
+Target totals below include every per-task oracle feedback/replay process,
+runner process, and selector process for that arm and generation. Wall and CPU
+columns are summed process seconds, not elapsed time. These are the complete
+available task-level lifecycle costs, with shared close operations reported
+separately rather than arbitrarily assigned to an arm.
+
+| Generation | Arm | Process wall seconds | Process CPU seconds |
+| --- | --- | ---: | ---: |
+| 0 | Cumulative history | 12.991824 | 7.000 |
+| 0 | No history | 8.136408 | 3.660 |
+| 0 | Static history | 13.491765 | 7.190 |
+| 0 | Irrelevant history | 13.190490 | 6.990 |
+| 1 | Cumulative history | 13.245231 | 7.090 |
+| 1 | No history | 8.591259 | 3.780 |
+| 1 | Static history | 13.348798 | 7.050 |
+| 1 | Irrelevant history | 13.192277 | 7.090 |
+| 2 | Cumulative history | 13.350275 | 7.260 |
+| 2 | No history | 8.140853 | 3.700 |
+| 2 | Static history | 13.140897 | 7.090 |
+| 2 | Irrelevant history | 13.393541 | 7.070 |
+
+The 14-task source phase cost 10.629893 process-wall / 4.400 process-CPU
+seconds for maximum-entropy selection and 10.531754 / 4.350 seconds for
+first-split selection. It used 14 runner begin and 14 runner feedback receipts
+per policy, plus 14 oracle feedback receipts per policy. Shared generation
+close operations cost 8.606671 / 8.100 seconds (three receipts); source close
+cost 0.516205 / 0.290 seconds (one receipt). Source and close costs are
+included in the 174.498 / 92.110 grand totals above.
+
+Each target arm performed 2,664, 2,856, and 3,048 query predictions in
+generations 0, 1, and 2 respectively, with 336, 360, and 384 feedback-filter
+executions. Selector work is included in the tables. Query selection and
+feedback are computationally material. The no-history arm also had a different
+execution path, so these figures do not establish savings against continuing
+native search.
+
+## Cost boundary and next comparison
 
 This pilot did not include a matched native-search arm on the frozen target
 tasks. A separate disposable preflight found that native archive search could
