@@ -19,6 +19,7 @@ from typing import Any
 from sentientos.experimental_binary_feedback_acquisition import (
     QUERY_POLICY_FIRST_SPLIT,
     QUERY_POLICY_MAX_ENTROPY,
+    select_binary_output_match_query,
 )
 from sentientos.experimental_procedural_skill import (
     build_experimental_program_candidate,
@@ -552,10 +553,16 @@ def aggregate_custodian_coverage_diagnosis(*, rows: Sequence[Mapping[str, Any]]
     """Return coverage and target-survival counts after every feedback step.
 
     This function is custodian-only. Each input row carries the private task,
-    its inventory, and the candidate digests independently replayed after each
-    released feedback label. The result exposes no task IDs, program digests,
-    inputs, or expected outputs. Callers must verify signed feedback before
-    supplying the replayed survivor trajectory.
+    its inventory, candidate digests independently replayed after each
+    released feedback label, and remaining query-probe IDs from that replay.
+    The result exposes no task IDs, program digests, probe IDs, inputs, or
+    expected outputs. Callers must verify signed feedback before supplying
+    the replayed survivor trajectory and remaining query probes.
+
+    At each replay step, both existing query policies are evaluated against
+    exactly the remaining disjoint probes. The aggregate reports whether a
+    query is still available and the selector's candidate/probe work; this is
+    diagnostic work and must be accounted separately from the original run.
     """
     if (not isinstance(rows, Sequence)
             or isinstance(rows, (str, bytes, bytearray)) or not rows):
@@ -581,13 +588,16 @@ def aggregate_custodian_coverage_diagnosis(*, rows: Sequence[Mapping[str, Any]]
     for row in rows:
         if (not isinstance(row, Mapping)
                 or set(row) != {"task", "inventory", "feedback_label_count",
-                    "survivor_candidate_digests_by_feedback_step"}
+                    "survivor_candidate_digests_by_feedback_step",
+                    "remaining_query_probe_ids_by_feedback_step"}
                 or not isinstance(row.get("task"), Mapping)
                 or not isinstance(row.get("inventory"), Mapping)
                 or type(row.get("feedback_label_count")) is not int
                 or row["feedback_label_count"] < 0
                 or not isinstance(row.get(
-                    "survivor_candidate_digests_by_feedback_step"), list)):
+                    "survivor_candidate_digests_by_feedback_step"), list)
+                or not isinstance(row.get(
+                    "remaining_query_probe_ids_by_feedback_step"), list)):
             raise ValueError("query_policy_pilot_diagnosis_row_invalid")
         task = row["task"]
         inventory = row["inventory"]
@@ -627,7 +637,10 @@ def aggregate_custodian_coverage_diagnosis(*, rows: Sequence[Mapping[str, Any]]
 
         labels = row["feedback_label_count"]
         trajectory = row["survivor_candidate_digests_by_feedback_step"]
+        remaining_probe_ids_by_step = row[
+            "remaining_query_probe_ids_by_feedback_step"]
         if (labels > inventory["max_feedback_labels"] or labels != len(trajectory)
+                or labels != len(remaining_probe_ids_by_step)
                 or (labels > 0 and not inventory["query_arm_eligible"])):
             raise ValueError("query_policy_pilot_diagnosis_survivors_invalid")
         candidate_digests = {candidate["candidate_digest"]
@@ -659,7 +672,16 @@ def aggregate_custodian_coverage_diagnosis(*, rows: Sequence[Mapping[str, Any]]
                 "survival_eligible_task_count": 0,
                 "target_survived_task_count": 0,
                 "multiple_hypotheses_task_count": 0,
-                "post_feedback_ambiguous_task_count": 0})
+                "post_feedback_ambiguous_task_count": 0,
+                "remaining_query_probe_task_count": 0,
+                "selector_query_selected_policy_count": 0,
+                "selector_no_discriminating_query_policy_count": 0,
+                "selector_candidate_unique_policy_count": 0,
+                "selector_no_probe_remaining_policy_count": 0,
+                "selector_program_probe_evaluations": 0,
+                "target_survived_with_multiple_hypotheses_and_query_available_task_count": 0,
+                "target_survived_with_multiple_hypotheses_and_no_query_task_count": 0,
+                "target_survived_with_multiple_hypotheses_and_no_probe_task_count": 0})
             step["feedback_observed_task_count"] += 1
             if len(surviving_programs) > 1:
                 step["multiple_hypotheses_task_count"] += 1
@@ -671,6 +693,62 @@ def aggregate_custodian_coverage_diagnosis(*, rows: Sequence[Mapping[str, Any]]
                     step["target_survived_task_count"] += 1
                     if len(surviving_programs) > 1:
                         step["post_feedback_ambiguous_task_count"] += 1
+            probe_ids = remaining_probe_ids_by_step[step_index]
+            available_probe_ids = {probe["probe_id"] for probe in
+                inventory["query_probe_pool"]}
+            if (not isinstance(probe_ids, list)
+                    or any(not isinstance(probe_id, str)
+                        for probe_id in probe_ids)
+                    or len(probe_ids) != len(set(probe_ids))
+                    or not set(probe_ids).issubset(available_probe_ids)):
+                raise ValueError(
+                    "query_policy_pilot_diagnosis_remaining_probes_invalid")
+            remaining_probes = [probe for probe in
+                inventory["query_probe_pool"]
+                if probe["probe_id"] in set(probe_ids)]
+            if remaining_probes:
+                step["remaining_query_probe_task_count"] += 1
+            query_available = False
+            if inventory["query_arm_eligible"]:
+                surviving_candidates = [candidate for candidate in
+                    inventory["candidates"] if candidate[
+                        "candidate_digest"] in prior_survivors]
+                for policy_id in QUERY_POLICY_IDS:
+                    if not remaining_probes:
+                        step[
+                            "selector_no_probe_remaining_policy_count"] += 1
+                        continue
+                    query = select_binary_output_match_query(
+                        candidates=surviving_candidates,
+                        probe_pool=remaining_probes,
+                        query_policy_id=policy_id)
+                    step["selector_program_probe_evaluations"] += query[
+                        "program_probe_evaluations"]
+                    if query["status"] == "query_selected":
+                        step["selector_query_selected_policy_count"] += 1
+                        query_available = True
+                    elif query["status"] == "no_discriminating_query":
+                        step[
+                            "selector_no_discriminating_query_policy_count"] += 1
+                    elif query["status"] == "candidate_unique":
+                        step[
+                            "selector_candidate_unique_policy_count"] += 1
+                    else:
+                        raise ValueError(
+                            "query_policy_pilot_diagnosis_selector_status_invalid")
+            if final_target_survived and len(surviving_programs) > 1:
+                if query_available:
+                    step[
+                        "target_survived_with_multiple_hypotheses_and_query_available_task_count"
+                    ] += 1
+                elif remaining_probes:
+                    step[
+                        "target_survived_with_multiple_hypotheses_and_no_query_task_count"
+                    ] += 1
+                else:
+                    step[
+                        "target_survived_with_multiple_hypotheses_and_no_probe_task_count"
+                    ] += 1
         if present and labels:
             counts["survival_eligible_task_count"] += 1
             if final_target_survived:
@@ -685,7 +763,7 @@ def aggregate_custodian_coverage_diagnosis(*, rows: Sequence[Mapping[str, Any]]
                 if candidate["candidate_digest"] in prior_survivors}) > 1:
             counts["post_feedback_multiple_hypotheses_task_count"] += 1
     semantic = {"schema_version":
-            "sentientos.native_query_policy_pilot_coverage_diagnosis:v2",
+            "sentientos.native_query_policy_pilot_coverage_diagnosis:v3",
         "task_count": len(rows), **counts,
         "feedback_step_counts": [{"step_index": step_index, **step}
             for step_index, step in sorted(per_step.items())],

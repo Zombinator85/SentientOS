@@ -654,7 +654,8 @@ def _prepare_native_query_policy_pilot(*, request: Mapping[str, Any]
         "inventory": inventories_by_task[
             boolean_procedure_task_digest(task=task)],
         "feedback_label_count": 0,
-        "survivor_candidate_digests_by_feedback_step": []}
+        "survivor_candidate_digests_by_feedback_step": [],
+        "remaining_query_probe_ids_by_feedback_step": []}
         for task in tasks])
     return {"schema_version":
             "sentientos.native_query_policy_pilot_prepare_result:v1",

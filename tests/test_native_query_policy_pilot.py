@@ -124,6 +124,7 @@ def test_custodian_summary_separates_coverage_and_feedback_survival():
         "task": task, "inventory": inventory, "feedback_label_count": 2,
         "survivor_candidate_digests_by_feedback_step": [
             initial_digests, [target_digest]],
+        "remaining_query_probe_ids_by_feedback_step": [["query-ab"], []],
     }])
     assert summary["grammar_representable_task_count"] == 1
     assert summary["target_in_bounded_pool_task_count"] == 1
@@ -136,15 +137,65 @@ def test_custodian_summary_separates_coverage_and_feedback_survival():
             "survival_eligible_task_count": 1,
             "target_survived_task_count": 1,
             "multiple_hypotheses_task_count": 1,
-            "post_feedback_ambiguous_task_count": 1},
+            "post_feedback_ambiguous_task_count": 1,
+            "remaining_query_probe_task_count": 1,
+            "selector_query_selected_policy_count": 2,
+            "selector_no_discriminating_query_policy_count": 0,
+            "selector_candidate_unique_policy_count": 0,
+            "selector_no_probe_remaining_policy_count": 0,
+            "selector_program_probe_evaluations": 6,
+            "target_survived_with_multiple_hypotheses_and_query_available_task_count": 1,
+            "target_survived_with_multiple_hypotheses_and_no_query_task_count": 0,
+            "target_survived_with_multiple_hypotheses_and_no_probe_task_count": 0},
         {"step_index": 1, "feedback_observed_task_count": 1,
             "survival_eligible_task_count": 1,
             "target_survived_task_count": 1,
             "multiple_hypotheses_task_count": 0,
-            "post_feedback_ambiguous_task_count": 0},
+            "post_feedback_ambiguous_task_count": 0,
+            "remaining_query_probe_task_count": 0,
+            "selector_query_selected_policy_count": 0,
+            "selector_no_discriminating_query_policy_count": 0,
+            "selector_candidate_unique_policy_count": 0,
+            "selector_no_probe_remaining_policy_count": 2,
+            "selector_program_probe_evaluations": 0,
+            "target_survived_with_multiple_hypotheses_and_query_available_task_count": 0,
+            "target_survived_with_multiple_hypotheses_and_no_query_task_count": 0,
+            "target_survived_with_multiple_hypotheses_and_no_probe_task_count": 0},
     ]
     assert summary["target_programs_revealed"] is False
     assert "task_id" not in summary and "candidate_digest" not in summary
+
+
+def test_custodian_summary_distinguishes_survivor_ambiguity_from_queryability():
+    from sentientos.experimental_procedural_skill import (
+        execute_experimental_candidate,
+    )
+    from work.native_query_policy_pilot import (
+        aggregate_custodian_coverage_diagnosis,
+    )
+
+    task = _task()
+    inventory = build_matched_query_policy_inventory(task=task,
+        query_probe_pool=[{"probe_id": "query-used", "input": "ab"},
+            {"probe_id": "query-remains", "input": "aba"}],
+        maximum_support_fit_candidates=3, max_feedback_labels=1)
+    survivors = [candidate["candidate_digest"]
+        for candidate in inventory["candidates"]
+        if execute_experimental_candidate(candidate, "ab") is True]
+    summary = aggregate_custodian_coverage_diagnosis(rows=[{
+        "task": task, "inventory": inventory, "feedback_label_count": 1,
+        "survivor_candidate_digests_by_feedback_step": [survivors],
+        "remaining_query_probe_ids_by_feedback_step": [["query-remains"]],
+    }])
+    step = summary["feedback_step_counts"][0]
+    assert step["multiple_hypotheses_task_count"] == 1
+    assert step["selector_query_selected_policy_count"] == 0
+    assert step["selector_no_discriminating_query_policy_count"] == 2
+    assert step["selector_program_probe_evaluations"] == 4
+    assert step[
+        "target_survived_with_multiple_hypotheses_and_no_query_task_count"
+    ] == 1
+    assert "query-remains" not in str(summary)
 
 
 def test_budget_exhaustion_is_distinct_from_grammar_and_pool_coverage():
@@ -164,6 +215,7 @@ def test_budget_exhaustion_is_distinct_from_grammar_and_pool_coverage():
     summary = aggregate_custodian_coverage_diagnosis(rows=[{
         "task": task, "inventory": inventory, "feedback_label_count": 0,
         "survivor_candidate_digests_by_feedback_step": [],
+        "remaining_query_probe_ids_by_feedback_step": [],
     }])
     assert summary["grammar_representable_task_count"] == 1
     assert summary["target_in_bounded_pool_task_count"] == 0
@@ -185,6 +237,7 @@ def test_pool_limit_is_distinct_from_search_budget_and_grammar_absence():
     summary = aggregate_custodian_coverage_diagnosis(rows=[{
         "task": task, "inventory": inventory, "feedback_label_count": 0,
         "survivor_candidate_digests_by_feedback_step": [],
+        "remaining_query_probe_ids_by_feedback_step": [],
     }])
     assert inventory["candidate_pool_status"] == "support_fit_pool_limit_reached"
     assert inventory["grammar_representable"] is True
@@ -216,6 +269,7 @@ def test_complete_pool_separates_grammar_absence_from_search_budget():
     summary = aggregate_custodian_coverage_diagnosis(rows=[{
         "task": task, "inventory": inventory, "feedback_label_count": 0,
         "survivor_candidate_digests_by_feedback_step": [],
+        "remaining_query_probe_ids_by_feedback_step": [],
     }])
     assert summary["grammar_unrepresentable_task_count"] == 1
     assert summary["target_absent_due_grammar_limit_task_count"] == 1
