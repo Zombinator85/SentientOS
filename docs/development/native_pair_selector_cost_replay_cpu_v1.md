@@ -14,7 +14,9 @@ Each condition had 31 timed calls; one warmup was excluded. The timer covered Py
 | Cumulative A+C+D | 24 | 2 | 2.113 ms | 2.780 ms |
 | Cumulative A+C+D | 28 | 2 | 2.347 ms | 2.875 ms |
 
-For this fixed, small inventory, history reduced pair enumeration from four evaluations to two, but every history-guided condition had higher median selector CPU than the empty-history exhaustive baseline. This is consistent with history qualification and receipt checks costing more than the two avoided pair evaluations at this scale. The replay did not measure the amortized cost of creating source banks or consolidating verified history.
+The receipt's numeric `pair_evaluations` counter is two for each history condition and four for empty history. Its human-readable interpretation describes the search as narrowing from four candidate pairs to one selected pair; those counters describe different stages.
+
+For this fixed, small inventory, history reduced the recorded pair evaluations from four to two, but every history-guided condition had higher median selector CPU than the empty-history exhaustive baseline. This is consistent with history qualification and receipt checks costing more than the avoided pair work at this scale. The replay did not measure the amortized cost of creating source banks or consolidating verified history.
 
 The result does not replace the pilot's per-arm lifecycle receipts. In the v6 target cycle, the cumulative arm's total measured CPU was 4.532 s versus 4.502 s with history withheld. The replay isolates selector work and cannot be used to claim a lifecycle saving.
 
