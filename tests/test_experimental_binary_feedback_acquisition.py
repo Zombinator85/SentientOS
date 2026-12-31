@@ -366,6 +366,23 @@ def test_verified_binary_sequence_binds_each_response_and_stops_at_unique(
     monkeypatch.setattr(binary_feedback, "execute_experimental_candidate",
         count_execution)
 
+    uncached_current = list(candidates)
+    for record in records:
+        recomputed_query = select_binary_output_match_query(
+            candidates=uncached_current, probe_pool=probes,
+            query_policy_id=query_policy_id)
+        assert recomputed_query == record["query"]
+        uncached_update = apply_binary_output_match_feedback(
+            query=recomputed_query, candidates=uncached_current,
+            probe_pool=probes,
+            target_output_matches_prediction=record["response"])
+        uncached_survivors = set(uncached_update[
+            "survivor_candidate_digests"])
+        uncached_current = [candidate for candidate in uncached_current
+            if candidate["candidate_digest"] in uncached_survivors]
+    uncached_procedure_executions = procedure_executions
+    procedure_executions = 0
+
     result = apply_verified_binary_feedback_sequence(candidates=candidates,
         probe_pool=probes, feedback_records=records,
         feedback_evidence_verifier=verify,
@@ -379,7 +396,11 @@ def test_verified_binary_sequence_binds_each_response_and_stops_at_unique(
     assert result["receipt"]["feedback_filter_program_evaluations"] > 0
     assert procedure_executions == (result["receipt"][
         "candidate_prediction_cache_program_probe_executions"])
-    assert result["receipt"]["procedure_executions_avoided_by_cache"] > 0
+    cached_procedure_executions = procedure_executions
+    assert cached_procedure_executions == result["receipt"][
+        "candidate_prediction_cache_program_probe_executions"]
+    assert result["receipt"]["procedure_executions_avoided_by_cache"] == (
+        uncached_procedure_executions - cached_procedure_executions)
     assert target["candidate_digest"] in {
         row["candidate_digest"] for row in result["survivor_candidates"]}
     assert result["receipt"]["qualification_performed"] is False

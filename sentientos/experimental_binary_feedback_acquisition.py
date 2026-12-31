@@ -604,7 +604,7 @@ def apply_verified_binary_feedback_sequence(*, candidates: Sequence[
             len(by_program) * len(probes),
         "procedure_executions_avoided_by_cache": max(0, sum(
             row["query_selection_program_probe_evaluations"]
-            + 2 * row["feedback_filter_program_evaluations"]
+            + row["feedback_filter_program_evaluations"] + 1
             for row in updates) - len(by_program) * len(probes)),
         "prediction_cache_ephemeral": True,
         "updates": updates,
