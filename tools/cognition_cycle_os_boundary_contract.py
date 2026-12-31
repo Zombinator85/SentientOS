@@ -36,7 +36,7 @@ PROCEDURE_HISTORY_V2_ARMS = {
 # identity, and learner state. It reads the same released task examples as the
 # primitive baseline and cannot access oracle answer material.
 FAILURE_CONFLICT_V3_ARMS = {
-    "failure_conflict": "treat-failure-conflict-v3",
+    "failure_conflict": "fail-conflict-v3",
 }
 
 # Main-cycle library arms receive one answer-free inventory each. The

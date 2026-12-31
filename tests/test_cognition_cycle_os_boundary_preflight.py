@@ -57,7 +57,7 @@ def test_v2_procedure_history_arms_have_distinct_isolated_identities():
 
 def test_v3_failure_conflict_uses_a_separate_runner_identity():
     assert FAILURE_CONFLICT_V3_ARMS == {
-        "failure_conflict": "treat-failure-conflict-v3"}
+        "failure_conflict": "fail-conflict-v3"}
     assert not set(FAILURE_CONFLICT_V3_ARMS.values()).intersection({
         *TREATMENT_ARMS.values(), *PROCEDURE_HISTORY_V2_ARMS.values(),
         *BASELINE_ARMS.values(), *LIBRARY_ARMS.values()})
