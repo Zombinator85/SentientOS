@@ -280,6 +280,33 @@ def test_custodian_response_accepts_procedure_history_generation_material():
             match="cycle_process_response_invalid"):
         _parse_response(role="custodian", output=_canonical(changed))
 
+
+def test_custodian_response_accepts_native_query_pilot_aggregate_only_summary():
+    from tools.cognition_cycle_custodian_action import _canonical, _digest
+
+    semantic = {"action": "prepare_native_query_policy_pilot",
+        "result_summary": {"task_count": 6, "generation_count": 3,
+            "tasks_per_generation": 2,
+            "query_arm_eligible_task_count": 6,
+            "grammar_representable_task_count": 6,
+            "target_in_bounded_pool_task_count": 6,
+            "candidate_pool_complete_task_count": 0,
+            "query_inputs_globally_disjoint_from_task_probes": True,
+            "heldout_answers_accessed": False,
+            "model_inference": False, "cuda_used": False,
+            "gpu_used": False, "authority": False},
+        "authority": False}
+    packet = {**semantic, "result_digest": _digest(semantic)}
+
+    assert _parse_response(role="custodian",
+        output=_canonical(packet))["action"] == (
+            "prepare_native_query_policy_pilot")
+    changed = {**packet, "result_summary": {
+        **semantic["result_summary"], "heldout_answers_accessed": True}}
+    with pytest.raises(CycleRunnerProcessError,
+            match="cycle_process_response_invalid"):
+        _parse_response(role="custodian", output=_canonical(changed))
+
 def test_custodian_response_accepts_stitch_template_publication_summary():
     from tools.cognition_cycle_custodian_action import _canonical, _digest
 

@@ -961,6 +961,19 @@ class CycleLifecycleRuntime:
             owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
             mode=0o440)
 
+    def load_native_query_policy_pilot_bundle(self, *, bundle_name: str
+            ) -> dict[str, Any]:
+        """Load one digest-named private dynamic-query bundle for the supervisor."""
+        if (not isinstance(bundle_name, str)
+                or re.fullmatch(
+                    r"native-query-policy-pilot-bundle-[0-9a-f]{16}\.json",
+                    bundle_name) is None):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_query_policy_bundle_name_invalid")
+        return self._read_json(path=PRIVATE / bundle_name,
+            owner=self._uid[CUSTODIAN], group=self._gid[SEALED_GROUP],
+            mode=0o440)
+
     def run_os_boundary_preflight(self, *,
             target_tasks_per_generation: int = TARGET_TASKS_PER_GENERATION,
             target_family: str = TEXT_COHORT_FAMILY,

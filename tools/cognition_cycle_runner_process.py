@@ -269,6 +269,7 @@ def _parse_response(*, role: str, output: bytes) -> dict[str, Any]:
             ensure_ascii=False, allow_nan=False).encode("utf-8")).hexdigest()
         if (value.get("action") not in {"prepare_source", "build_archive",
                     "prepare_confirmatory", "prepare_binary_history_baseline",
+                    "prepare_native_query_policy_pilot",
                     "build_procedure_history_generation_material",
                     "publish_library_inventory", "publish_stitch_templates",
                     "verify_external_source",

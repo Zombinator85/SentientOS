@@ -16,6 +16,8 @@ from work.native_query_policy_pilot import (
     create_matched_query_policy_feedback_packet,
     current_query_policy_pilot_scorer_digest,
     freeze_matched_query_policy_pilot_bundle,
+    generate_disjoint_query_probe_pools,
+    native_query_policy_pilot_protocol_plan,
     verify_matched_query_policy_pilot_bundle,
     verify_matched_query_policy_inventory,
 )
@@ -281,8 +283,9 @@ def test_dynamic_inventory_uses_existing_signed_feedback_and_runner_replay():
 
 def test_frozen_bundle_verifies_global_query_disjointness_and_bindings():
     from tools.score_boolean_procedure_cycle_independent import (
-        boolean_procedure_task_digest,
+        PROGRAM_RESPONSE_SCHEMA, boolean_procedure_task_digest,
     )
+    from work.native_query_policy_pilot import _digest as pilot_digest
 
     first = _task()
     second = _task()
@@ -331,6 +334,161 @@ def test_frozen_bundle_rejects_query_overlap_across_different_tasks():
             protocol_digest="sha256:" + "a" * 64,
             scorer_software_digest=current_query_policy_pilot_scorer_digest(),
             signing_key_id="native-query-test-key")
+
+
+def test_fresh_query_probe_generation_is_globally_disjoint_and_task_bound():
+    from tools.score_boolean_procedure_cycle_independent import (
+        boolean_procedure_task_digest,
+    )
+
+    first = _task()
+    second = _task()
+    second.update({"task_id": "query-pilot-cpu-fixture-v2",
+        "custody_nonce": "3" * 64,
+        "recurrence_context_id": "ctx_" + "4" * 64})
+    pools = generate_disjoint_query_probe_pools(tasks=[first, second],
+        query_probe_count=2)
+    assert set(pools) == {
+        boolean_procedure_task_digest(task=first),
+        boolean_procedure_task_digest(task=second)}
+    inputs = [row["input"] for rows in pools.values() for row in rows]
+    task_inputs = {row["input"] for task in (first, second)
+        for row in task["probe_rows"]}
+    assert len(inputs) == len(set(inputs)) == 4
+    assert not set(inputs).intersection(task_inputs)
+    assert all("qp" in value for value in inputs)
+
+
+def test_native_query_protocol_pins_small_three_generation_design():
+    plan = native_query_policy_pilot_protocol_plan()
+    assert plan["generation_count"] == 3
+    assert plan["tasks_per_generation"] == 2
+    assert plan["target_depths_by_generation"] == [1, 2, 3]
+    assert plan["query_policy_ids"] == [
+        QUERY_POLICY_MAX_ENTROPY, QUERY_POLICY_FIRST_SPLIT]
+    assert plan["max_feedback_labels_per_task"] == 1
+    assert plan["protocol_digest"].startswith("sha256:")
+
+
+def test_custodian_prepare_action_binds_protocol_and_exposes_aggregate_only():
+    from tools.cognition_cycle_custodian_action import (
+        CognitionCycleCustodianActionError,
+        _check_request,
+    )
+
+    plan = native_query_policy_pilot_protocol_plan()
+    request = {"action": "prepare_native_query_policy_pilot",
+        "cycle_design_digest": "sha256:" + "5" * 64,
+        "protocol_digest": plan["protocol_digest"],
+        "signing_key_id": "native-query-test-key",
+        "tasks_per_generation": 2,
+        "maximum_support_fit_candidates": 32,
+        "query_probe_count": 4, "max_feedback_labels": 1,
+        "max_candidate_evaluations": 5_000_000}
+    assert _check_request(request=request) == (
+        "prepare_native_query_policy_pilot")
+    with pytest.raises(CognitionCycleCustodianActionError,
+            match="cycle_custodian_query_policy_protocol_digest_mismatch"):
+        _check_request(request={**request,
+            "protocol_digest": "sha256:" + "6" * 64})
+
+
+def test_oracle_score_route_signs_independent_heldout_score_counts():
+    from tools.score_boolean_procedure_cycle_packets import (
+        _process_native_query_policy_pilot_score,
+    )
+    from tools.score_boolean_procedure_cycle_independent import (
+        PROGRAM_RESPONSE_SCHEMA, boolean_procedure_task_digest,
+    )
+    from work.native_query_policy_pilot import _digest as pilot_digest
+    from work.binary_policy_history_baseline_scorer import (
+        build_binary_policy_history_empty_history_selection,
+    )
+
+    task = _task()
+    task_digest = boolean_procedure_task_digest(task=task)
+    bundle = freeze_matched_query_policy_pilot_bundle(tasks=[task],
+        query_probe_pools={task_digest: [
+            {"probe_id": "query-ba", "input": "ba"},
+            {"probe_id": "query-ab", "input": "ab"}]},
+        maximum_support_fit_candidates=3, max_feedback_labels=1,
+        max_candidate_evaluations=5000,
+        protocol_digest="sha256:" + "a" * 64,
+        scorer_software_digest=current_query_policy_pilot_scorer_digest(),
+        signing_key_id="native-query-test-key")
+    inventory = bundle["inventories"][0]
+    policy_id = QUERY_POLICY_MAX_ENTROPY
+    arm = verify_matched_query_policy_inventory(task=task,
+        inventory=inventory)["arm_inputs"][policy_id]
+    selection, _, _, _, = build_binary_policy_history_empty_history_selection(
+        candidates=arm["candidates"],
+        acquisition_probe_pool=arm["acquisition_probe_pool"], task=task,
+        freeze_digest=bundle["freeze"]["freeze_digest"],
+        default_strategy_id=policy_id)
+    receipt_semantic = {"task_digest": task_digest,
+        "task_family_id": task["task_family_id"],
+        "selected_query_policy_id": policy_id,
+        "policy_selection_receipt_digest": selection[
+            "selection_receipt_digest"],
+        "feedback_label_count": 0, "feedback_records": []}
+    receipt = {**receipt_semantic,
+        "acquisition_digest": pilot_digest(receipt_semantic)}
+    response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
+        "task_digest": task_digest, "status": "candidate",
+        "candidate_program": task["program"]}
+    runner_semantic = {"schema_version":
+            "sentientos.binary_policy_history_runner_output:v1",
+        "action": "begin", "arm_condition": "no-history",
+        "task_digest": task_digest,
+        "protocol_digest": bundle["freeze"]["protocol_digest"],
+        "scorer_software_digest": bundle["freeze"][
+            "scorer_software_digest"],
+        "signing_key_id": "native-query-test-key",
+        "policy_selection_receipt_digest": selection[
+            "selection_receipt_digest"],
+        "status": "candidate", "response": response,
+        "session": {}, "feedback_request": None,
+        "acquisition_receipt": receipt,
+        "target_output_value_accessed": False, "authority": False}
+    runner = {**runner_semantic,
+        "packet_digest": pilot_digest(runner_semantic)}
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    request = {"schema_version":
+            "sentientos.native_query_policy_pilot_score_request:v1",
+        "action": "native_query_policy_pilot_score",
+        "freeze_digest": bundle["freeze"]["freeze_digest"],
+        "task_digest": task_digest, "task_family_id": task["task_family_id"],
+        "selected_query_policy_id": policy_id,
+        "policy_selection_receipt_digest": selection[
+            "selection_receipt_digest"],
+        "runner_packet": runner}
+    packet = _process_native_query_policy_pilot_score(request=request,
+        bundle=bundle, key=private_key,
+        signing_key_id="native-query-test-key", oracle_public_key=public_key)
+    assert packet["candidate_qualified"] is True
+    assert packet["qualification_packet"]["candidate_qualified"] is True
+    assert packet["heldout_score_packet"][
+        "heldout_accuracy_numerator"] == 1
+    assert packet["heldout_score_packet"][
+        "heldout_accuracy_denominator"] == 1
+    assert packet["heldout_answers_accessed"] is True
+    assert packet["answer_values_revealed"] is False
+
+    invalid_response = {**response, "candidate_program": [
+        {"op": "text_contains_literal", "value": "b"}]}
+    invalid_runner_semantic = {**runner_semantic,
+        "response": invalid_response}
+    invalid_runner = {**invalid_runner_semantic,
+        "packet_digest": pilot_digest(invalid_runner_semantic)}
+    invalid_request = {**request, "runner_packet": invalid_runner}
+    rejected_packet = _process_native_query_policy_pilot_score(
+        request=invalid_request, bundle=bundle, key=private_key,
+        signing_key_id="native-query-test-key", oracle_public_key=public_key)
+    assert rejected_packet["candidate_qualified"] is False
+    assert rejected_packet["heldout_score_packet"] is None
+    assert rejected_packet["heldout_answers_accessed"] is False
 
 
 def test_oracle_packet_route_replays_query_against_sealed_dynamic_bundle():

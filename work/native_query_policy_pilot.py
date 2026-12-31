@@ -9,6 +9,7 @@ itself. Callers must bind its receipt into a separately sealed cohort.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -51,6 +52,9 @@ PILOT_IMPLEMENTATION_FILES = (
     "tools/score_boolean_procedure_cycle_independent.py",
     "tools/score_boolean_procedure_cycle_packets.py",
     "tools/search_boolean_procedure_cycle_candidates.py",
+    "tools/cognition_cycle_runner_process.py",
+    "tools/prepare_cognition_cycle_cohort.py",
+    "tools/cognition_cycle_custodian_action.py",
     "work/binary_policy_history_acquisition.py",
     "work/binary_policy_history_baseline_scorer.py",
     "work/native_query_policy_pilot.py",
@@ -87,6 +91,96 @@ def current_query_policy_pilot_implementation_file_digests() -> dict[str, str]:
 def current_query_policy_pilot_scorer_digest() -> str:
     implementations = current_query_policy_pilot_implementation_file_digests()
     return _digest({path: implementations[path] for path in PILOT_SCORER_FILES})
+
+
+def native_query_policy_pilot_protocol_plan(*, tasks_per_generation: int = 2,
+        maximum_support_fit_candidates: int = 32, query_probe_count: int = 4,
+        max_feedback_labels: int = 1,
+        max_candidate_evaluations: int = 5_000_000) -> dict[str, Any]:
+    """Pin the smallest fresh three-depth matched query-policy cohort."""
+    if (type(tasks_per_generation) is not int
+            or not 2 <= tasks_per_generation <= 16
+            or type(maximum_support_fit_candidates) is not int
+            or not 1 <= maximum_support_fit_candidates <= 4096
+            or type(query_probe_count) is not int
+            or not 1 <= query_probe_count <= 64
+            or type(max_feedback_labels) is not int
+            or not 0 <= max_feedback_labels <= query_probe_count
+            or type(max_candidate_evaluations) is not int
+            or not 1 <= max_candidate_evaluations <= 5_000_000):
+        raise ValueError("query_policy_pilot_protocol_input_invalid")
+    semantic = {"schema_version":
+            "sentientos.native_query_policy_pilot_protocol:v1",
+        "task_family_id": "text-procedure-v1",
+        "generation_count": 3,
+        "tasks_per_generation": tasks_per_generation,
+        "target_depths_by_generation": [1, 2, 3],
+        "candidate_pool_policy": "single_pass_support_fit:v1",
+        "maximum_support_fit_candidates": maximum_support_fit_candidates,
+        "max_candidate_evaluations": max_candidate_evaluations,
+        "query_probe_generation": "ordered_acquisition_vocabulary_pairs_with_task_marker:v1",
+        "query_probe_count": query_probe_count,
+        "query_policy_ids": list(QUERY_POLICY_IDS),
+        "max_feedback_labels_per_task": max_feedback_labels,
+        "query_inputs_disjoint_from_all_scored_task_inputs": True,
+        "qualification_precedes_heldout_scoring": True,
+        "oracle_feedback": "signed_binary_output_match:v1",
+        "model_inference": False, "cuda_used": False,
+        "gpu_used": False, "authority": False}
+    return {**semantic, "protocol_digest": _digest(semantic)}
+
+
+def generate_disjoint_query_probe_pools(*, tasks: Sequence[Mapping[str, Any]],
+        query_probe_count: int) -> dict[str, list[dict[str, str]]]:
+    """Derive unlabeled query inputs from each task's acquisition vocabulary.
+
+    A task-specific marker makes probes distinct across tasks. Every generated
+    input is checked against all acquisition, qualification, and held-out
+    inputs before a pool is returned. No reference outputs are evaluated.
+    """
+    if (not isinstance(tasks, Sequence)
+            or isinstance(tasks, (str, bytes, bytearray)) or not tasks
+            or type(query_probe_count) is not int
+            or not 1 <= query_probe_count <= 64
+            or any(not isinstance(task, Mapping) for task in tasks)):
+        raise ValueError("query_policy_pilot_probe_generation_invalid")
+    from tools.score_boolean_procedure_cycle_independent import (
+        boolean_procedure_task_digest, release_boolean_procedure_acquisition_examples,
+    )
+
+    task_inputs = {_digest(row["input"]) for task in tasks
+        for row in task.get("probe_rows", []) if isinstance(row, Mapping)
+        and isinstance(row.get("input"), str)}
+    all_query_inputs: set[str] = set()
+    result: dict[str, list[dict[str, str]]] = {}
+    seen_task_digests: set[str] = set()
+    for task in tasks:
+        task_digest = boolean_procedure_task_digest(task=task)
+        if task_digest in seen_task_digests:
+            raise ValueError("query_policy_pilot_probe_task_duplicate")
+        seen_task_digests.add(task_digest)
+        release = release_boolean_procedure_acquisition_examples(task=task)
+        _, _, _, words, input_type = _validate_acquisition_release(release)
+        if input_type != "text":
+            raise ValueError("query_policy_pilot_probe_task_type_invalid")
+        vocabulary = sorted(set(words))
+        marker = "qp" + task_digest[7:23]
+        rows: list[dict[str, str]] = []
+        for index, (left, right) in enumerate(itertools.product(
+                vocabulary, repeat=2)):
+            value = f"{left} {right} {marker}{index:03d}"
+            input_digest = _digest(value)
+            if input_digest in task_inputs or input_digest in all_query_inputs:
+                continue
+            rows.append({"probe_id": f"qp-{task_digest[7:19]}-{index:03d}",
+                "input": value})
+            all_query_inputs.add(input_digest)
+            if len(rows) == query_probe_count:
+                break
+        if len(rows) != query_probe_count:
+            raise ValueError("query_policy_pilot_probe_pool_too_small")
+        result[task_digest] = rows
+    return result
 
 
 def _target_is_in_declared_grammar(*, target_program: Sequence[Any],
@@ -466,6 +560,8 @@ def aggregate_custodian_coverage_diagnosis(*, rows: Sequence[Mapping[str, Any]]
             or isinstance(rows, (str, bytes, bytearray)) or not rows):
         raise ValueError("query_policy_pilot_diagnosis_rows_invalid")
     counts = {
+        "candidate_pool_complete_task_count": 0,
+        "candidate_pool_incomplete_task_count": 0,
         "grammar_representable_task_count": 0,
         "grammar_unrepresentable_task_count": 0,
         "target_in_bounded_pool_task_count": 0,
@@ -495,6 +591,9 @@ def aggregate_custodian_coverage_diagnosis(*, rows: Sequence[Mapping[str, Any]]
         verify_matched_query_policy_inventory(task=task, inventory=inventory)
         if boolean_procedure_task_digest(task=task) != inventory["task_digest"]:
             raise ValueError("query_policy_pilot_diagnosis_task_binding_invalid")
+        counts["candidate_pool_complete_task_count" if inventory[
+            "candidate_pool_complete"] else
+            "candidate_pool_incomplete_task_count"] += 1
         if inventory["grammar_representable"]:
             counts["grammar_representable_task_count"] += 1
         else:
