@@ -18,6 +18,8 @@ from tools.boolean_procedure_cycle_library import (
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V2,
+    TREATMENT_ARM_CONDITION_V3,
+    TREATMENT_BINDING_SCHEMA_V3,
     TREATMENT_BINDING_SCHEMA_V2,
     CycleTreatmentBindingError,
     verify_cycle_treatment_attestation,
@@ -46,6 +48,9 @@ TREATMENT_ARM_CONDITION = {
     "retained_procedure": "library-no-history",
     "stitch_abstraction": "ordinary-exposure",
 }
+TREATMENT_ARM_CONDITION_ALL = {
+    **TREATMENT_ARM_CONDITION, **TREATMENT_ARM_CONDITION_V2,
+    **TREATMENT_ARM_CONDITION_V3}
 STITCH_SEARCH_MAX_CANDIDATE_EVALUATIONS = 100_000
 _TREATMENT_SEARCH_FILES = (
     "tools/boolean_procedure_cycle_treatment_runner.py",
@@ -129,13 +134,17 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
         raise CycleTreatmentRunnerError(
             "cycle_treatment_runner_input_type_invalid")
     treatment_id = binding["treatment_id"]
-    arm_conditions = (TREATMENT_ARM_CONDITION_V2
+    arm_conditions = (
+        TREATMENT_ARM_CONDITION_V3
+        if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V3 else
+        TREATMENT_ARM_CONDITION_V2
         if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V2 else
         TREATMENT_ARM_CONDITION)
     library_treatments = {"retained_procedure", "retained_static",
         "retained_cumulative"}
+    primitive_treatments = {"primitive", "failure_conflict"}
     if (treatment_id not in arm_conditions
-            or (treatment_id == "primitive"
+            or (treatment_id in primitive_treatments
                 and (library_inventory is not None or stitch_template is not None))
             or (treatment_id in library_treatments
                 and (library_inventory is None or stitch_template is not None))
@@ -143,7 +152,7 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
                 and (stitch_template is None or library_inventory is not None))):
         raise CycleTreatmentRunnerError(
             "cycle_treatment_runner_material_scope_invalid")
-    if treatment_id == "primitive":
+    if treatment_id in primitive_treatments:
         if binding["authorized_material_digest"] is not None:
             raise CycleTreatmentRunnerError(
                 "cycle_treatment_runner_material_digest_invalid")
@@ -152,6 +161,8 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
             excluded_candidate_digests=excluded_candidate_digests,
             strategy_order=DEFAULT_STRATEGY_ORDER,
             max_candidate_evaluations=max_candidate_evaluations,
+            enable_failure_conflict_pruning=(
+                treatment_id == "failure_conflict"),
             event_observer=event_observer)
     elif treatment_id in library_treatments:
         if library_inventory is None:
@@ -244,7 +255,7 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
     else:
         raise CycleTreatmentRunnerError(
             "cycle_treatment_runner_search_status_invalid")
-    return {
+    result = {
         "treatment_id": treatment_id,
         "arm_condition": arm_conditions[treatment_id],
         "treatment_binding_digest": binding["binding_digest"],
@@ -265,3 +276,19 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
         "heldout_answers_accessed": False,
         "authority": False,
     }
+    if treatment_id == "failure_conflict":
+        result["failure_conflict_work"] = {
+            "enabled": True,
+            "explanations_derived": proposal.get(
+                "failure_conflict_explanations_derived", 0),
+            "applicability_checks": proposal.get(
+                "failure_conflict_applicability_checks", 0),
+            "candidate_programs_pruned": proposal.get(
+                "failure_conflict_candidate_programs_pruned", 0),
+            "partial_operator_applications": proposal.get(
+                "failure_conflict_partial_operator_applications", 0),
+            "partial_operator_application_budget": proposal.get(
+                "failure_conflict_partial_operator_application_budget", 0),
+            "budget_exhausted": proposal.get(
+                "failure_conflict_budget_exhausted", False)}
+    return result

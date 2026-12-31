@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 import tools.score_boolean_procedure_cycle_independent as cycle_scorer
+import tools.search_boolean_procedure_cycle_candidates as search
 from sentientos.experimental_active_query_selection import (
     select_discriminating_probe,
 )
@@ -317,3 +318,76 @@ def test_sequence_search_finds_a_joined_text_rule_without_a_library():
     else:
         pytest.fail("primitive sequence search exhausted before qualification")
     assert score["candidate_qualified"] is True
+
+
+def test_opt_in_failure_conflict_pruning_preserves_first_support_fit():
+    prefix = {"op": "text_replace_after_token",
+        "preceding_token": "a", "target_token": "b", "replacement": ""}
+    suffix = {"op": "text_replace_after_token",
+        "preceding_token": "b", "target_token": "a", "replacement": ""}
+    task = _task(0)
+    task.update(task_id="failure-conflict-native-search-v1",
+        task_family_id="failure-conflict-native-search-v1", input_type="text",
+        program=[prefix, suffix, {"op": "text_length_parity", "parity": 1}],
+        probe_rows=[
+            {"probe_id": f"a{index}", "role": "acquisition", "input": value}
+            for index, value in enumerate(("a b", "a a", "b a", "b b",
+                "a b a", "a b b", "b a a", "b a b", "a a a", "b b b",
+                "a a b", "b b a"))] + [
+            {"probe_id": "q1", "role": "qualification", "input": "a b a b"},
+            {"probe_id": "h1", "role": "heldout", "input": "b a b a"}])
+    acquisition = release_boolean_procedure_acquisition_examples(task=task)
+    baseline = propose_next_cycle_candidate(acquisition_release=acquisition)
+    trace = CycleSearchEventCapture(
+        task_digest=acquisition["task_digest"],
+        acquisition_release_digest=acquisition["release_digest"],
+        strategy_policy_digest="sha256:" + "f" * 64,
+        support_example_count=len(acquisition["examples"]))
+    controlled = propose_next_cycle_candidate(acquisition_release=acquisition,
+        enable_failure_conflict_pruning=True, event_observer=trace)
+    bounded = propose_next_cycle_candidate(acquisition_release=acquisition,
+        enable_failure_conflict_pruning=True,
+        max_failure_conflict_partial_operator_applications=0)
+
+    assert baseline["status"] == controlled["status"] == "candidate_found"
+    assert baseline["candidate_program_digest"] == controlled[
+        "candidate_program_digest"]
+    assert controlled["failure_conflict_pruning_enabled"] is True
+    assert controlled["failure_conflict_explanations_derived"] > 0
+    assert controlled["failure_conflict_applicability_checks"] > 0
+    assert controlled["failure_conflict_candidate_programs_pruned"] > 0
+    assert controlled["candidate_evaluations"] < baseline["candidate_evaluations"]
+    assert controlled["candidate_example_evaluations"] == (
+        controlled["candidate_evaluations"] * len(acquisition["examples"]))
+    assert trace.evidence_payload()["candidate_evaluations"] == controlled[
+        "candidate_evaluations"]
+    assert controlled["qualification_answers_accessed"] is False
+    assert controlled["heldout_answers_accessed"] is False
+    assert bounded["candidate_program_digest"] == baseline[
+        "candidate_program_digest"]
+    assert bounded["candidate_evaluations"] == baseline[
+        "candidate_evaluations"]
+    assert bounded["failure_conflict_budget_exhausted"] is True
+    assert bounded["failure_conflict_partial_operator_applications"] == 0
+
+
+def test_failure_conflict_keeps_a_suffix_that_compensates_the_failure():
+    intermediate = search._apply("a b a", {"op": "text_replace_after_token",
+        "preceding_token": "a", "target_token": "b", "replacement": ""})
+    predicate = {"op": "text_length_parity", "parity": 1}
+    compensating_suffix = {"op": "text_replace_after_token",
+        "preceding_token": "a", "target_token": "a", "replacement": ""}
+    later_suffixes = [compensating_suffix,
+        {"op": "text_replace_after_token", "preceding_token": "a",
+            "target_token": "b", "replacement": ""}]
+
+    conflicts, applicability_checks, partial_applications = (
+        search._derive_noop_suffix_conflicts(
+            intermediate=intermediate, predicate=predicate,
+            expected_output=True, later_suffixes=later_suffixes))
+
+    assert applicability_checks == len(later_suffixes)
+    assert partial_applications == 1 + len(later_suffixes)
+    assert search._apply(search._apply(intermediate, compensating_suffix),
+        predicate) is True
+    assert compensating_suffix not in conflicts

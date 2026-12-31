@@ -32,6 +32,13 @@ PROCEDURE_HISTORY_V2_ARMS = {
     "retained_cumulative": "treat-cumulative-v2",
 }
 
+# The native failure-conflict arm has its own inbox, response channel, process
+# identity, and learner state. It reads the same released task examples as the
+# primitive baseline and cannot access oracle answer material.
+FAILURE_CONFLICT_V3_ARMS = {
+    "failure_conflict": "fail-conflict-v3",
+}
+
 # Main-cycle library arms receive one answer-free inventory each. The
 # per-arm subdirectory is owned by the custodian and grouped to that arm's
 # existing sc-in identity; library arms do not gain cross-arm file access.

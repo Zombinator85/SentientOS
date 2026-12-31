@@ -31,6 +31,7 @@ DEFAULT_STRATEGY_ORDER = (
     "double_conditional_rewrite",
 )
 _MAX_CANDIDATE_EVALUATIONS = 5_000_000
+_MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS = 1_000_000
 _MAX_EXAMPLES = 16
 _MAX_VOCABULARY = 32
 _SEARCH_TRACE_SCHEMA = "sentientos.boolean_procedure_cycle_search_trace:v1"
@@ -456,11 +457,69 @@ def _fits(program: Sequence[Mapping[str, Any]],
     return fits
 
 
+def _fits_with_prefix_failure_witnesses(program: Sequence[Mapping[str, Any]],
+        examples: Sequence[Mapping[str, Any]], *, candidate_digest: str,
+        event_observer: Callable[[str, Mapping[str, Any]], None] | None = None
+        ) -> tuple[bool, list[tuple[Any, Any]]]:
+    """Evaluate a candidate and retain safe prefix conflict witnesses.
+
+    A witness records the state after the first rewrite and the released
+    expected Boolean for a support row where the full candidate failed. The
+    opt-in search path still verifies each later suffix against this state
+    before pruning that distinct composition.
+    """
+    fits = True
+    witnesses: list[tuple[Any, Any]] = []
+    for feedback_index, example in enumerate(examples):
+        if event_observer is not None:
+            event_observer("candidate_example_evaluation", {
+                "candidate_digest": candidate_digest,
+                "feedback_index": feedback_index})
+        value: Any = example["input"]
+        after_prefix: Any = None
+        for operation_index, operation in enumerate(program):
+            value = _apply(value, operation)
+            if operation_index == 0:
+                after_prefix = value
+        if type(value) is not bool or value != example["expected_output"]:
+            fits = False
+            if (len(program) == 3
+                    and program[0].get("op") == "text_replace_after_token"
+                    and program[1].get("op") == "text_replace_after_token"
+                    and (program[2].get("op") == "text_length_parity"
+                        or program[2].get("op") == "text_length_modulo")):
+                witnesses.append((after_prefix, example["expected_output"]))
+    return fits, witnesses
+
+
+def _derive_noop_suffix_conflicts(*, intermediate: Any,
+        predicate: Mapping[str, Any], expected_output: bool,
+        later_suffixes: Sequence[Mapping[str, Any]]
+        ) -> tuple[list[Mapping[str, Any]], int, int]:
+    """Return later suffixes proven to preserve one released failure.
+
+    The final predicate must already disagree with the released support label
+    on the prefix state. A suffix is included only after the native interpreter
+    confirms that it leaves that exact state unchanged.
+    """
+    observed = _apply(intermediate, predicate)
+    if type(observed) is not bool or observed == expected_output:
+        return [], 0, 1
+    conflicts = []
+    for suffix in later_suffixes:
+        if _apply(intermediate, suffix) == intermediate:
+            conflicts.append(suffix)
+    return conflicts, len(later_suffixes), 1 + len(later_suffixes)
+
+
 def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         excluded_candidate_digests: Sequence[str] = (),
         strategy_order: Sequence[str] = DEFAULT_STRATEGY_ORDER,
         max_candidate_evaluations: int = _MAX_CANDIDATE_EVALUATIONS,
         library_candidates: Sequence[Mapping[str, Any]] = (),
+        enable_failure_conflict_pruning: bool = False,
+        max_failure_conflict_partial_operator_applications: int = (
+            _MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS),
         event_observer: Callable[[str, Mapping[str, Any]], None] | None = None,
         ) -> dict[str, Any]:
     """Return the first support-fitting program and search cost, if found.
@@ -468,7 +527,9 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
     Callers may provide only a verified ordered subset/permutation of the
     three strategies. Failed qualification candidates can be excluded on the
     next invocation; all work is then charged again because this stateless
-    function restarts its deterministic enumeration.
+    function restarts its deterministic enumeration. The opt-in failure
+    conflict control applies only to text double-rewrite compositions and
+    includes its extra predicate and suffix checks in dedicated counters.
     """
     task_digest, release_digest, examples, words, input_type = _validate_acquisition_release(
         acquisition_release)
@@ -483,6 +544,14 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
             or not 1 <= max_candidate_evaluations
                 <= _MAX_CANDIDATE_EVALUATIONS):
         raise ValueError("cycle_candidate_search_policy_invalid")
+    if type(enable_failure_conflict_pruning) is not bool:
+        raise ValueError("cycle_candidate_failure_control_invalid")
+    if (type(max_failure_conflict_partial_operator_applications) is not int
+            or not 0 <= max_failure_conflict_partial_operator_applications
+                <= _MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS):
+        raise ValueError("cycle_candidate_failure_control_budget_invalid")
+    if enable_failure_conflict_pruning and input_type != "text":
+        raise ValueError("cycle_candidate_failure_control_input_type_invalid")
     if (not isinstance(excluded_candidate_digests, Sequence)
             or isinstance(excluded_candidate_digests,
                 (str, bytes, bytearray))):
@@ -494,6 +563,31 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
 
     enumerated = 0
     evaluated = 0
+    conflict_explanations = 0
+    conflict_checks = 0
+    conflict_pruned = 0
+    conflict_partial_operator_applications = 0
+    conflict_budget_exhausted = False
+    conflict_skip: set[tuple[str, str, str]] = set()
+    ordered_rewrites: tuple[dict[str, Any], ...] = ()
+    rewrite_indexes: dict[str, int] = {}
+    if enable_failure_conflict_pruning and input_type == "text":
+        ordered_rewrites = tuple(_conditional_rewrites(words))
+        rewrite_indexes = {_digest(rewrite): index for index, rewrite in
+            enumerate(ordered_rewrites)}
+
+    def failure_control_fields() -> dict[str, Any]:
+        if not enable_failure_conflict_pruning:
+            return {}
+        return {"failure_conflict_pruning_enabled": True,
+            "failure_conflict_explanations_derived": conflict_explanations,
+            "failure_conflict_applicability_checks": conflict_checks,
+            "failure_conflict_candidate_programs_pruned": conflict_pruned,
+            "failure_conflict_budget_exhausted": conflict_budget_exhausted,
+            "failure_conflict_partial_operator_application_budget": (
+                max_failure_conflict_partial_operator_applications),
+            "failure_conflict_partial_operator_applications": (
+                conflict_partial_operator_applications)}
     if (not isinstance(library_candidates, Sequence)
             or isinstance(library_candidates, (str, bytes, bytearray))):
         raise ValueError("cycle_candidate_library_invalid")
@@ -532,6 +626,15 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         SEARCH_GRAMMAR if input_type == "text" else SEQUENCE_SEARCH_GRAMMAR)
     for strategy_id, program in candidates:
         enumerated += 1
+        if (enable_failure_conflict_pruning
+                and strategy_id == "double_conditional_rewrite"
+                and len(program) == 3):
+            conflict_key = (_digest(program[0]), _digest(program[1]),
+                _digest(program[2]))
+            if (conflict_key in conflict_skip
+                    and _digest(program) not in excluded):
+                conflict_pruned += 1
+                continue
         if evaluated >= max_candidate_evaluations:
             semantic = {
                 "schema_version": SEARCH_SCHEMA,
@@ -550,14 +653,24 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                 "qualification_answers_accessed": False,
                 "heldout_answers_accessed": False,
                 "authority": False,
+                **failure_control_fields(),
             }
             return {**semantic, "search_digest": _digest(semantic)}
         candidate_digest = _digest(program)
         if candidate_digest in excluded:
             continue
         evaluated += 1
-        if _fits(program, examples, candidate_digest=candidate_digest,
-                event_observer=event_observer):
+        if (enable_failure_conflict_pruning
+                and strategy_id == "double_conditional_rewrite"
+                and len(program) == 3):
+            fits, failure_witnesses = _fits_with_prefix_failure_witnesses(
+                program, examples, candidate_digest=candidate_digest,
+                event_observer=event_observer)
+        else:
+            fits = _fits(program, examples, candidate_digest=candidate_digest,
+                event_observer=event_observer)
+            failure_witnesses = []
+        if fits:
             semantic = {
                 "schema_version": SEARCH_SCHEMA,
                 "grammar_id": grammar_id,
@@ -575,8 +688,39 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                 "qualification_answers_accessed": False,
                 "heldout_answers_accessed": False,
                 "authority": False,
+                **failure_control_fields(),
             }
             return {**semantic, "search_digest": _digest(semantic)}
+
+        if (enable_failure_conflict_pruning and not conflict_budget_exhausted
+                and input_type == "text"
+                and strategy_id == "double_conditional_rewrite"
+                and len(program) == 3):
+            suffix_index = rewrite_indexes.get(_digest(program[1]))
+            if suffix_index is not None:
+                future_rewrites = ordered_rewrites[suffix_index + 1:]
+                for intermediate, expected in failure_witnesses:
+                    needed_applications = 1 + len(future_rewrites)
+                    if (conflict_partial_operator_applications
+                            + needed_applications
+                            > max_failure_conflict_partial_operator_applications):
+                        conflict_budget_exhausted = True
+                        break
+                    scoped_rewrites, applicability_checks, partial_apps = (
+                        _derive_noop_suffix_conflicts(
+                            intermediate=intermediate,
+                            predicate=program[2],
+                            expected_output=expected,
+                            later_suffixes=future_rewrites))
+                    conflict_partial_operator_applications += partial_apps
+                    conflict_checks += applicability_checks
+                    newly_scoped = [(_digest(program[0]),
+                        _digest(later_rewrite), _digest(program[2]))
+                        for later_rewrite in scoped_rewrites]
+                    if newly_scoped:
+                        conflict_explanations += 1
+                        conflict_skip.update(newly_scoped)
+                        break
 
     semantic = {
         "schema_version": SEARCH_SCHEMA,
@@ -595,6 +739,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         "qualification_answers_accessed": False,
         "heldout_answers_accessed": False,
         "authority": False,
+        **failure_control_fields(),
     }
     return {**semantic, "search_digest": _digest(semantic)}
 

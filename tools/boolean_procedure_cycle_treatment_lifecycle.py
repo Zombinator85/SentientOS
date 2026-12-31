@@ -18,6 +18,7 @@ from typing import Any
 
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V2,
+    TREATMENT_ARM_CONDITION_V3,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
 )
@@ -35,7 +36,8 @@ from tools.search_boolean_procedure_cycle_candidates import (
 TREATMENT_STATE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_treatment_state:v1")
 _TREATMENT_ARM_CONDITION_ALL = {
-    **TREATMENT_ARM_CONDITION, **TREATMENT_ARM_CONDITION_V2}
+    **TREATMENT_ARM_CONDITION, **TREATMENT_ARM_CONDITION_V2,
+    **TREATMENT_ARM_CONDITION_V3}
 QUALIFICATION_SCHEMA = (
     "sentientos.boolean_procedure_cycle_qualification_score:v1")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -279,6 +281,28 @@ def record_treatment_proposal(*, state: Mapping[str, Any],
     if proposal.get("candidate_program_digest") != candidate_digest:
         raise CycleTreatmentLifecycleError(
             "cycle_treatment_proposal_candidate_digest_invalid")
+    failure_work = proposal.get("failure_conflict_work")
+    if checked["treatment_id"] == "failure_conflict":
+        fields = {"enabled", "explanations_derived", "applicability_checks",
+            "candidate_programs_pruned", "partial_operator_applications",
+            "partial_operator_application_budget", "budget_exhausted"}
+        if (not isinstance(failure_work, Mapping)
+                or set(failure_work) != fields
+                or failure_work.get("enabled") is not True
+                or any(type(failure_work.get(field)) is not int
+                    or failure_work[field] < 0 for field in (
+                        "explanations_derived", "applicability_checks",
+                        "candidate_programs_pruned",
+                        "partial_operator_applications",
+                        "partial_operator_application_budget"))
+                or failure_work["partial_operator_applications"]
+                    > failure_work["partial_operator_application_budget"]
+                or type(failure_work.get("budget_exhausted")) is not bool):
+            raise CycleTreatmentLifecycleError(
+                "cycle_treatment_proposal_failure_work_invalid")
+    elif failure_work is not None:
+        raise CycleTreatmentLifecycleError(
+            "cycle_treatment_proposal_failure_work_invalid")
     pending = {
         "program_response": dict(response),
         "search_status": proposal["status"],
@@ -290,6 +314,8 @@ def record_treatment_proposal(*, state: Mapping[str, Any],
         "candidate_example_evaluations": proposal.get(
             "candidate_example_evaluations"),
     }
+    if checked["treatment_id"] == "failure_conflict":
+        pending["failure_conflict_work"] = dict(failure_work)
     if (not _valid_digest(pending["proposal_digest"])
             or type(pending["candidate_evaluations"]) is not int
             or pending["candidate_evaluations"] < 0

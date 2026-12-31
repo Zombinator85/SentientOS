@@ -24,8 +24,11 @@ from sentientos.experimental_procedural_skill_archive import (
     verify_experimental_procedure_archive,
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
+    TREATMENT_BINDING_SCHEMA,
     TREATMENT_ARM_CONDITION_V2,
+    TREATMENT_ARM_CONDITION_V3,
     TREATMENT_BINDING_SCHEMA_V2,
+    TREATMENT_BINDING_SCHEMA_V3,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
 )
@@ -50,6 +53,7 @@ _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _PACKET_SCHEMA = "sentientos.boolean_procedure_cycle_oracle_packet:v1"
 _CLOSE_SCHEMA = "sentientos.boolean_procedure_cycle_treatment_generation_close:v1"
 _CLOSE_SCHEMA_V2 = "sentientos.boolean_procedure_cycle_treatment_generation_close:v2"
+_CLOSE_SCHEMA_V3 = "sentientos.boolean_procedure_cycle_treatment_generation_close:v3"
 
 
 class CycleTreatmentArchiveError(ValueError):
@@ -94,6 +98,10 @@ def build_cycle_treatment_procedure_archive(*, cohort: Mapping[str, Any],
         expected_treatment_ids = ["primitive", "retained_static",
             "retained_cumulative"]
         close_schema = _CLOSE_SCHEMA_V2
+    elif treatment_version == "v3":
+        arm_condition_map = TREATMENT_ARM_CONDITION_V3
+        expected_treatment_ids = ["primitive", "failure_conflict"]
+        close_schema = _CLOSE_SCHEMA_V3
     else:
         raise CycleTreatmentArchiveError("cycle_treatment_archive_input_invalid")
     if (not isinstance(cohort, Mapping)
@@ -201,10 +209,12 @@ def build_cycle_treatment_procedure_archive(*, cohort: Mapping[str, Any],
         except (TypeError, ValueError) as exc:
             raise CycleTreatmentArchiveError(
                 "cycle_treatment_archive_binding_invalid") from exc
+        expected_binding_schema = (
+            TREATMENT_BINDING_SCHEMA_V3 if treatment_version == "v3" else
+            TREATMENT_BINDING_SCHEMA_V2 if treatment_version == "v2" else
+            TREATMENT_BINDING_SCHEMA)
         if (binding.get("treatment_id") != treatment_id
-                or (treatment_version == "v2") != (
-                    binding.get("schema_version")
-                    == TREATMENT_BINDING_SCHEMA_V2)
+                or binding.get("schema_version") != expected_binding_schema
                 or binding.get("task_digest") != task_digest
                 or binding.get("protocol_digest") != protocol_digest
                 or binding.get("source_archive_digest")
