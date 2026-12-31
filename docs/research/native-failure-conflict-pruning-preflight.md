@@ -64,8 +64,10 @@ not measured. They do not establish developmental learning or transfer.
 ## Evidence status and next gate
 
 The treatment path is covered by binding, runner-dispatch, scorer-close,
-summary, and isolated-identity tests. The treatment has not been run on a
-frozen cohort, and these tests do not demonstrate acquisition improvement.
+summary, and isolated-identity tests. A disposable WSL preflight also verified
+the new runner's file, process-memory, and network isolation against the
+existing custodian and oracle identities. The treatment has not been run on a
+frozen cohort, and these checks do not demonstrate acquisition improvement.
 
 The next evidence gate is a fresh matched CPU cohort scored through the
 independent oracle. Compare fail-fast and explanation-enabled search under
