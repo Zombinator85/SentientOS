@@ -42,3 +42,6 @@ docs/development/evidence/native_text_pair_cross_profile_correction_cycle_e888_s
 docs/development/evidence/native_text_pair_cross_profile_correction_cycle_e888_selector_preflight.sig binary
 
 docs/development/evidence/native_pair_balanced_support_fallback_cpu_v1/*.sig binary
+
+# Preserve byte-exact selector-cost replay signature.
+docs/development/evidence/native_pair_selector_cost_replay_cpu_v1.sig binary
