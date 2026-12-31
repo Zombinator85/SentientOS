@@ -22,7 +22,7 @@ These are bounded cycle costs, not full-lifetime costs. The summary allocates me
 
 ## Evidence and custody limits
 
-The public summary, analysis plan, protocol, freeze record, roster preflight receipt, isolation postflight receipt, signatures, and custodian public key are in [`evidence/native_text_pair_e888_confirmatory_v1`](evidence/native_text_pair_e888_confirmatory_v1/). Detached signatures and semantic digests were checked against the included Ed25519 public key. The signed summary binds the protocol and roster digests; the protocol binds the analysis-plan digest. All three generation score receipts were independently signed and checked locally against the frozen protocol before this public-safe summary was prepared.
+The public summary, analysis plan, protocol, freeze record, roster preflight receipt, isolation postflight receipt, signatures, and custodian public key are in [signed public evidence](evidence/native_text_pair_e888_confirmatory_v1/cycle-summary.json). Detached signatures and semantic digests were checked against the included Ed25519 public key. The signed summary binds the protocol and roster digests; the protocol binds the analysis-plan digest. All three generation score receipts were independently signed and checked locally against the frozen protocol before this public-safe summary was prepared.
 
 The roster preflight was completed before target-roster generation: 96 proposed inputs across 12 tasks were checked against 2,387 prior public inputs in 363 files, with unique inputs and no target tasks or answers written during preflight. The answer key and raw generation receipts remain private.
 
