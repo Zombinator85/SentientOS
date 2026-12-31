@@ -24,7 +24,7 @@ Evidence bindings:
 - Cumulative history bank: `sha256:2df375d54265bf00f177c1c4cc6493e2552729f5f15ee6082a182a97d94b3a8f`
 - Pair inventory: `sha256:22b36345d983f1236fbb63a340c6e15e6b8f6a17d9826a24bf92d14b72397bbb`
 
-No model inference, CUDA, or GPU use occurred. Raw receipts, task packets, answer material, private keys, and machine-specific paths remain in private study custody.
+No model inference, CUDA, or GPU use occurred. Raw receipts, task packets, answer material, private keys, and machine-specific paths remain in private study custody. A public-safe aggregate and signed postscore audit are available in [the published evidence](evidence/native_pair_balanced_support_fallback_cpu_v1/summary.json).
 
 ## Results
 
@@ -61,14 +61,14 @@ Fresh target generation took 58.581 ms wall time and 60.639 ms Python CPU time, 
 
 The 24-record cumulative bundle is traceable to eight seed outcomes and sixteen later outcomes. The sixteen later records map to four tasks in the history-withheld exhaustive arm, with four ordered-pair outcomes per task.
 
-| Source records | Tasks and outcomes | Candidate-example evaluations | Worker CPU / wall | Task generation | Scoring process |
+| Source records | Tasks and outcomes | Candidate-example evaluations | Worker CPU / wall | Task generation (unsigned local cost record) | Scoring process (signed) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Eight seed outcomes | 2 tasks, 8 pair outcomes | 32 | 3.466 ms / 3.121 ms | Not recorded | Not recorded |
 | Sixteen later outcomes | 4 tasks, 16 pair outcomes | 128 | 10.307 ms / 19.057 ms | 11.870 ms Python CPU, 16.535 ms wall, 5.700 ms signing-child CPU | 3.925 ms CPU, 6.455 ms wall for the full three-arm scoring process |
 
-The signed seed-bank audit also records 24.035 MB maximum worker memory across its two source tasks. The later exhaustive arm used 3.418 s isolation-wrapper wall time and 4.116 s child-process CPU time. Cross-profile inventory and bank-adapter preparation was separately recorded at 11.486 ms CPU and 28.511 ms wall time.
+The signed seed-bank score receipt records 24.035 MB as the maximum worker memory across its two source tasks. It preserves those worker costs and the eight scored outcomes, but the frozen source protocol did not retain task-generation or independent-scoring process costs.
 
-The later sixteen outcomes have generation, runner, and scorer receipts bound to their signed four-task source cohort. The seed receipt binds eight outcomes and its worker costs, but its frozen protocol explicitly records that task-generation and independent-scoring process costs were not preserved. Those missing seed costs prevent a complete all-in cost for creating the cumulative bank.
+The score receipt for the later sixteen outcomes binds their four-task source cohort, candidate counts, worker CPU and wall measurements, and independent-scoring process cost. The associated task-generation and launcher/child process measurements are in private files carrying protocol and roster digests, but those files have no detached signatures in the preserved public evidence. Treat those values as custodian-recorded measurements, not independently attested cost evidence. Cross-profile adapter preparation time is likewise not included in the signed summary. The missing seed-bank setup costs prevent a complete all-in cost for creating the cumulative bank.
 
 ## Interpretation
 
