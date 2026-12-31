@@ -79,14 +79,26 @@ counts may leave the frozen cohort.
 
 Cost accounting must include the selector's distinct-program by query-probe
 evaluations, signed one-bit feedback replay, and any prediction-cache work.
-The existing selector recomputes candidate predictions for each selection;
-the current matched inventory does not enable a cross-selection cache. Report
-cache hits and misses as observed, with zero reuse when the existing path does
-not use a cache. A fresh behavioral comparison is justified only if the
-retrospective diagnosis shows the intended behavior survived among multiple
-distinct hypotheses. Its query inputs must remain disjoint from qualification
-and held-out inputs, and its feedback budget must match the native-search
-control. The control must make native search real work under the same frozen
-grammar and search budget, rather than simply disabling the query arm; account
-for candidate generation, execution, selection, verification, scoring, and
-coordination across both paths.
+There are two existing execution paths, and their cache behavior differs.
+`experimental_active_query_selection.select_discriminating_probe` executes
+each distinct-program/probe pair during each call and has no prediction-cache
+input. The matched policy inventory uses this path, so its cross-selection
+cache reuse is zero. In contrast,
+`experimental_binary_feedback_acquisition.apply_verified_binary_feedback_sequence`
+builds one ephemeral prediction index for the initial candidate and probe
+sets, then reuses it for later query selection and feedback-filter replay.
+Its sequence receipt separates per-step logical query evaluations and
+feedback-filter evaluations from initial cached procedure executions and
+executions avoided by reuse. Report those counters separately; do not count a
+logical program/probe product as a fresh execution when the prediction came
+from the cache. Also measure the CPU and wall cost of building the index,
+ranking each query, verifying signed feedback, replaying each one-bit update,
+and maintaining the candidate set. A cache hit or avoided execution does not
+make those operations free. A fresh behavioral comparison is justified only
+if the retrospective diagnosis shows the intended behavior survived among
+multiple distinct hypotheses. Its query inputs must remain disjoint from
+qualification and held-out inputs, and its feedback budget must match the
+native-search control. The control must make native search real work under
+the same frozen grammar and search budget, rather than simply disabling the
+query arm; account for candidate generation, execution, selection,
+verification, scoring, and coordination across both paths.
