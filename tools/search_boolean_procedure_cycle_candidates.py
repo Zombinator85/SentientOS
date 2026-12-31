@@ -599,6 +599,173 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
     return {**semantic, "search_digest": _digest(semantic)}
 
 
+def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
+        maximum_support_fit_candidates: int,
+        excluded_candidate_digests: Sequence[str] = (),
+        strategy_order: Sequence[str] = DEFAULT_STRATEGY_ORDER,
+        max_candidate_evaluations: int = _MAX_CANDIDATE_EVALUATIONS,
+        library_candidates: Sequence[Mapping[str, Any]] = (),
+        event_observer: Callable[[str, Mapping[str, Any]], None] | None = None,
+        ) -> dict[str, Any]:
+    """Collect a bounded ordered pool of distinct support-fitting programs.
+
+    Unlike repeated calls to :func:`propose_next_cycle_candidate`, this scans
+    the candidate grammar once. A pool-limit result is explicitly incomplete;
+    a budget-exceeded result discards partial fits so callers cannot mistake a
+    budget-truncated prefix for a complete pool. The function sees only the
+    released acquisition examples and carries no qualification authority.
+    """
+    task_digest, release_digest, examples, words, input_type = (
+        _validate_acquisition_release(acquisition_release))
+    if (type(maximum_support_fit_candidates) is not int
+            or not 1 <= maximum_support_fit_candidates <= 4096
+            or not isinstance(strategy_order, Sequence)
+            or isinstance(strategy_order, (str, bytes, bytearray))
+            or not strategy_order
+            or any(not isinstance(item, str) for item in strategy_order)
+            or set(strategy_order) != set(DEFAULT_STRATEGY_ORDER)
+            or len(strategy_order) != len(DEFAULT_STRATEGY_ORDER)
+            or len(set(strategy_order)) != len(strategy_order)
+            or type(max_candidate_evaluations) is not int
+            or not 1 <= max_candidate_evaluations
+                <= _MAX_CANDIDATE_EVALUATIONS):
+        raise ValueError("cycle_candidate_search_policy_invalid")
+    if (not isinstance(excluded_candidate_digests, Sequence)
+            or isinstance(excluded_candidate_digests,
+                (str, bytes, bytearray))):
+        raise ValueError("cycle_candidate_exclusion_invalid")
+    excluded = set(excluded_candidate_digests)
+    if any(not isinstance(item, str) or _DIGEST.fullmatch(item) is None
+            for item in excluded):
+        raise ValueError("cycle_candidate_exclusion_invalid")
+    if (not isinstance(library_candidates, Sequence)
+            or isinstance(library_candidates, (str, bytes, bytearray))):
+        raise ValueError("cycle_candidate_library_invalid")
+    for candidate in library_candidates:
+        if (not isinstance(candidate, Mapping)
+                or set(candidate) != {"source_skill_id", "source_skill_digest",
+                    "source_task_family_id", "source_context_id",
+                    "candidate_program", "candidate_program_digest",
+                    "source_qualification_status",
+                    "target_applicability_established"}
+                or not isinstance(candidate.get("source_skill_id"), str)
+                or _ID.fullmatch(candidate["source_skill_id"]) is None
+                or not _valid_digest(candidate.get("source_skill_digest"))
+                or not isinstance(candidate.get("candidate_program"), list)
+                or not candidate["candidate_program"]
+                or any(not isinstance(operation, Mapping)
+                    for operation in candidate["candidate_program"])
+                or not _valid_digest(candidate.get("candidate_program_digest"))
+                or candidate["candidate_program_digest"]
+                    != _digest(candidate["candidate_program"])
+                or candidate.get("source_qualification_status")
+                    != "target_validated"
+                or candidate.get("target_applicability_established") is not False):
+            raise ValueError("cycle_candidate_library_invalid")
+
+    if input_type == "text":
+        retained_candidates = (("retained_procedure",
+            candidate["candidate_program"]) for candidate in library_candidates)
+        candidates = itertools.chain(retained_candidates,
+            _candidate_programs(words, strategy_order))
+    else:
+        candidates = _sequence_candidate_programs(
+            words=words, examples=examples, strategy_order=strategy_order,
+            library_candidates=library_candidates)
+    grammar_id = (TEXT_RETAINED_SEARCH_GRAMMAR
+        if input_type == "text" and library_candidates else
+        SEARCH_GRAMMAR if input_type == "text" else SEQUENCE_SEARCH_GRAMMAR)
+
+    pool: list[dict[str, Any]] = []
+    seen_candidate_digests: set[str] = set()
+    enumerated = evaluated = excluded_count = duplicate_count = 0
+    for strategy_id, program in candidates:
+        enumerated += 1
+        candidate_digest = _digest(program)
+        if candidate_digest in excluded:
+            excluded_count += 1
+            continue
+        if candidate_digest in seen_candidate_digests:
+            duplicate_count += 1
+            continue
+        seen_candidate_digests.add(candidate_digest)
+        if evaluated >= max_candidate_evaluations:
+            semantic = {
+                "schema_version": SEARCH_SCHEMA,
+                "grammar_id": grammar_id,
+                "task_digest": task_digest,
+                "acquisition_release_digest": release_digest,
+                "status": "search_budget_exceeded",
+                "maximum_support_fit_candidates":
+                    maximum_support_fit_candidates,
+                "candidate_pool": [],
+                "candidate_pool_complete": False,
+                "candidate_programs_enumerated": enumerated,
+                "candidate_evaluations": evaluated,
+                "candidate_example_evaluations": evaluated * len(examples),
+                "excluded_candidate_count": excluded_count,
+                "duplicate_candidate_count": duplicate_count,
+                "support_label_count": len(examples),
+                "answer_values_recorded": False,
+                "qualification_answers_accessed": False,
+                "heldout_answers_accessed": False,
+                "authority": False,
+            }
+            return {**semantic, "search_digest": _digest(semantic)}
+        evaluated += 1
+        if not _fits(program, examples, candidate_digest=candidate_digest,
+                event_observer=event_observer):
+            continue
+        pool.append({"strategy_id": strategy_id,
+            "candidate_program": program,
+            "candidate_program_digest": candidate_digest})
+        if len(pool) == maximum_support_fit_candidates:
+            semantic = {
+                "schema_version": SEARCH_SCHEMA,
+                "grammar_id": grammar_id,
+                "task_digest": task_digest,
+                "acquisition_release_digest": release_digest,
+                "status": "support_fit_pool_limit_reached",
+                "maximum_support_fit_candidates":
+                    maximum_support_fit_candidates,
+                "candidate_pool": pool,
+                "candidate_pool_complete": False,
+                "candidate_programs_enumerated": enumerated,
+                "candidate_evaluations": evaluated,
+                "candidate_example_evaluations": evaluated * len(examples),
+                "excluded_candidate_count": excluded_count,
+                "duplicate_candidate_count": duplicate_count,
+                "support_label_count": len(examples),
+                "answer_values_recorded": False,
+                "qualification_answers_accessed": False,
+                "heldout_answers_accessed": False,
+                "authority": False,
+            }
+            return {**semantic, "search_digest": _digest(semantic)}
+
+    semantic = {
+        "schema_version": SEARCH_SCHEMA,
+        "grammar_id": grammar_id,
+        "task_digest": task_digest,
+        "acquisition_release_digest": release_digest,
+        "status": "search_exhausted",
+        "maximum_support_fit_candidates": maximum_support_fit_candidates,
+        "candidate_pool": pool,
+        "candidate_pool_complete": True,
+        "candidate_programs_enumerated": enumerated,
+        "candidate_evaluations": evaluated,
+        "candidate_example_evaluations": evaluated * len(examples),
+        "excluded_candidate_count": excluded_count,
+        "duplicate_candidate_count": duplicate_count,
+        "support_label_count": len(examples),
+        "answer_values_recorded": False,
+        "qualification_answers_accessed": False,
+        "heldout_answers_accessed": False,
+        "authority": False,
+    }
+    return {**semantic, "search_digest": _digest(semantic)}
+
+
 def as_program_response(*, search_result: Mapping[str, Any]
         ) -> dict[str, Any]:
     """Convert a proposal to the scorer's candidate-response packet."""

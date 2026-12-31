@@ -2,6 +2,12 @@ from __future__ import annotations
 
 import pytest
 import tools.score_boolean_procedure_cycle_independent as cycle_scorer
+from sentientos.experimental_active_query_selection import (
+    select_discriminating_probe,
+)
+from sentientos.experimental_procedural_skill import (
+    build_experimental_program_candidate,
+)
 
 from tools.prepare_cognition_cycle_cohort import (
     prepare_cognition_cycle_cohort,
@@ -18,6 +24,7 @@ from tools.search_boolean_procedure_cycle_candidates import (
     SEARCH_GRAMMAR,
     SEQUENCE_SEARCH_GRAMMAR,
     as_program_response,
+    propose_cycle_candidate_pool,
     propose_next_cycle_candidate,
 )
 
@@ -125,6 +132,85 @@ def test_model_free_search_can_propose_length_modulo_predicate():
     assert result["grammar_id"] == SEARCH_GRAMMAR
     assert result["candidate_program"] == [
         {"op": "text_length_modulo", "modulus": 3, "residue": 0}]
+    assert result["qualification_answers_accessed"] is False
+    assert result["heldout_answers_accessed"] is False
+
+
+def test_single_pass_pool_matches_restarts_and_feeds_existing_selector():
+    task = _task(0)
+    task.update(task_id="support-fit-pool-preflight-v1",
+        task_family_id="support-fit-pool-preflight-v1",
+        input_type="text",
+        program=[{"op": "text_contains_literal", "value": "a"}],
+        probe_rows=[
+            {"probe_id": "a0", "role": "acquisition", "input": "a"},
+            {"probe_id": "a1", "role": "acquisition", "input": "b"},
+            {"probe_id": "q0", "role": "qualification", "input": "aa"},
+            {"probe_id": "h0", "role": "heldout", "input": "bb"}])
+    acquisition = release_boolean_procedure_acquisition_examples(task=task)
+
+    pool = propose_cycle_candidate_pool(acquisition_release=acquisition,
+        maximum_support_fit_candidates=3)
+
+    excluded = []
+    restarted = []
+    repeated_enumerated = repeated_evaluated = 0
+    for _ in range(3):
+        result = propose_next_cycle_candidate(
+            acquisition_release=acquisition,
+            excluded_candidate_digests=excluded)
+        assert result["status"] == "candidate_found"
+        restarted.append(result["candidate_program"])
+        excluded.append(result["candidate_program_digest"])
+        repeated_enumerated += result["candidate_programs_enumerated"]
+        repeated_evaluated += result["candidate_evaluations"]
+
+    assert pool["status"] == "support_fit_pool_limit_reached"
+    assert pool["candidate_pool_complete"] is False
+    assert [row["candidate_program"] for row in pool["candidate_pool"]] == restarted
+    assert pool["candidate_programs_enumerated"] == 5
+    assert pool["candidate_evaluations"] == 5
+    assert pool["candidate_example_evaluations"] == 10
+    assert repeated_enumerated == 12
+    assert repeated_evaluated == 9
+    assert repeated_evaluated * len(acquisition["examples"]) == 18
+
+    query_candidates = [build_experimental_program_candidate(
+        candidate_id=f"fit-{index}",
+        task_family_id=task["task_family_id"], input_type="text",
+        output_type="boolean", program=row["candidate_program"],
+        recurrence_context_id=task["recurrence_context_id"])
+        for index, row in enumerate(pool["candidate_pool"])]
+    selected = select_discriminating_probe(candidates=query_candidates,
+        probe_pool=[{"probe_id": "probe-ba", "input": "ba"},
+            {"probe_id": "probe-ab", "input": "ab"}])
+    assert selected["program_probe_evaluations"] == 6
+    assert selected["output_partition_count"] == 2
+    assert pool["qualification_answers_accessed"] is False
+    assert pool["heldout_answers_accessed"] is False
+    assert selected["target_label_accessed"] is False
+
+
+def test_candidate_pool_discards_partial_results_on_search_budget_exhaustion():
+    task = _task(0)
+    task.update(task_id="support-fit-pool-budget-v1",
+        task_family_id="support-fit-pool-budget-v1",
+        input_type="text",
+        program=[{"op": "text_contains_literal", "value": "a"}],
+        probe_rows=[
+            {"probe_id": "a0", "role": "acquisition", "input": "a"},
+            {"probe_id": "a1", "role": "acquisition", "input": "b"},
+            {"probe_id": "q0", "role": "qualification", "input": "aa"},
+            {"probe_id": "h0", "role": "heldout", "input": "bb"}])
+    acquisition = release_boolean_procedure_acquisition_examples(task=task)
+
+    result = propose_cycle_candidate_pool(acquisition_release=acquisition,
+        maximum_support_fit_candidates=3, max_candidate_evaluations=1)
+
+    assert result["status"] == "search_budget_exceeded"
+    assert result["candidate_pool"] == []
+    assert result["candidate_pool_complete"] is False
+    assert result["candidate_evaluations"] == 1
     assert result["qualification_answers_accessed"] is False
     assert result["heldout_answers_accessed"] is False
 
