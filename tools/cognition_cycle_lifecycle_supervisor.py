@@ -27,6 +27,7 @@ from tools.boolean_procedure_cycle_strategy_policy import (
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V2,
+    TREATMENT_ARM_CONDITION_V3,
     build_cycle_treatment_binding,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
@@ -36,6 +37,7 @@ from tools.boolean_procedure_cycle_treatment_runner import (
     current_treatment_search_implementation_digest,
 )
 from tools.cognition_cycle_os_boundary_contract import (
+    FAILURE_CONFLICT_V3_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
 )
 from tools.prepare_cognition_cycle_cohort import (
@@ -298,6 +300,7 @@ _TREATMENT_SLUGS = {
     "retained_procedure": "lib-treat-retained",
     "stitch_abstraction": "treat-stitch",
     **PROCEDURE_HISTORY_V2_ARMS,
+    **FAILURE_CONFLICT_V3_ARMS,
 }
 _TREATMENT_ARM_CONDITION = {
     "primitive": "no-library-no-history",
@@ -305,7 +308,8 @@ _TREATMENT_ARM_CONDITION = {
     "stitch_abstraction": "ordinary-exposure",
 }
 _TREATMENT_ARM_CONDITION_ALL = {
-    **_TREATMENT_ARM_CONDITION, **TREATMENT_ARM_CONDITION_V2}
+    **_TREATMENT_ARM_CONDITION, **TREATMENT_ARM_CONDITION_V2,
+    **TREATMENT_ARM_CONDITION_V3}
 
 
 class CognitionCycleLifecycleError(ValueError):
@@ -2342,6 +2346,9 @@ class CycleLifecycleRuntime:
             treatment_ids_ordered = ["primitive", "retained_static",
                 "retained_cumulative"]
             close_action = "procedure_history_generation_close_v2"
+        elif treatment_version == "v3":
+            treatment_ids_ordered = ["primitive", "failure_conflict"]
+            close_action = "failure_conflict_generation_close_v3"
         else:
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_treatment_close_version_invalid")
@@ -3336,6 +3343,7 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
     """Acquire and independently close all three matched source treatments."""
     from tools.boolean_procedure_cycle_treatment_binding import (
         TREATMENT_ARM_CONDITION_V2,
+        TREATMENT_BINDING_SCHEMA_V3,
         TREATMENT_BINDING_SCHEMA,
         TREATMENT_BINDING_SCHEMA_V2,
     )
@@ -3367,7 +3375,7 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
             or len(oracle_public_key) != 32):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_binding_invalid")
-    if treatment_version not in {"v1", "v2"}:
+    if treatment_version not in {"v1", "v2", "v3"}:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_version_invalid")
     if treatment_version == "v1" and treatment_inventories is not None:
@@ -3378,6 +3386,10 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
             or not isinstance(treatment_inventories, Mapping)
             or set(treatment_inventories) != {"retained_static",
                 "retained_cumulative"}):
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_treatment_generation_material_invalid")
+    if treatment_version == "v3" and (library_inventory is not None
+            or stitch_template is not None or treatment_inventories is not None):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_material_invalid")
     try:
@@ -3393,7 +3405,7 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                 input_type="text", output_type="boolean")
             template = verify_stitch_program_template(template=stitch_template)
             inventories = {}
-        else:
+        elif treatment_version == "v2":
             library = None
             template = None
             inventories = {
@@ -3402,6 +3414,10 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                     expected_archive_digest=procedure_archive_digest,
                     input_type="text", output_type="boolean")
                 for treatment_id, inventory in treatment_inventories.items()}
+        else:
+            library = None
+            template = None
+            inventories = {}
     except (CycleLibraryCandidateError, StitchCandidateSearchError,
             TypeError, ValueError) as exc:
         raise CognitionCycleLifecycleError(
@@ -3427,8 +3443,10 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
     costs: list[dict[str, Any]] = []
     search_digest = current_treatment_search_implementation_digest()
 
-    treatment_conditions = (TREATMENT_ARM_CONDITION if treatment_version == "v1"
-        else TREATMENT_ARM_CONDITION_V2)
+    treatment_conditions = (
+        TREATMENT_ARM_CONDITION if treatment_version == "v1" else
+        TREATMENT_ARM_CONDITION_V2 if treatment_version == "v2" else
+        TREATMENT_ARM_CONDITION_V3)
     candidate_evaluations_per_attempt = (
         PROCEDURE_HISTORY_CANDIDATE_EVALUATIONS_PER_ATTEMPT
         if treatment_version == "v2" else
@@ -3442,7 +3460,8 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
             selected_inventory = (inventories.get(treatment_id)
                 if treatment_version == "v2" else
                 library if treatment_id == "retained_procedure" else None)
-            material_digest = (None if treatment_id == "primitive" else
+            material_digest = (None if treatment_id in {
+                "primitive", "failure_conflict"} else
                 selected_inventory["inventory_digest"]
                 if treatment_id in {"retained_static", "retained_cumulative"}
                     or treatment_id == "retained_procedure" else
@@ -3456,7 +3475,9 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                     max_candidate_evaluations=(
                         candidate_evaluations_per_attempt),
                     authorized_material_digest=material_digest,
-                    schema_version=(TREATMENT_BINDING_SCHEMA_V2
+                    schema_version=(TREATMENT_BINDING_SCHEMA_V3
+                        if treatment_version == "v3" else
+                        TREATMENT_BINDING_SCHEMA_V2
                         if treatment_version == "v2" else
                         TREATMENT_BINDING_SCHEMA))
             except ValueError as exc:
@@ -3531,10 +3552,15 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                     "candidate_evaluations", 0),
                 "candidate_example_evaluations": runner_packet.get(
                     "candidate_example_evaluations", 0),
+                **({"failure_conflict_work": dict(runner_packet[
+                    "failure_conflict_work"])}
+                    if treatment_id == "failure_conflict" else {}),
                 "process_cost": summarize_process_costs(task_costs)})
 
     close_packet, measurement = runtime.close_treatment_generation(
-        request_name=(f"cycle-score-procedure-history-v2-g{generation_index}-"
+        request_name=(f"cycle-score-failure-conflict-v3-g{generation_index}-"
+            "close.json" if treatment_version == "v3" else
+            f"cycle-score-procedure-history-v2-g{generation_index}-"
             "close.json" if treatment_version == "v2" else
             f"cycle-score-treatment-generation-{generation_index}-close.json"),
         cohort_digest=cohort_digest,
@@ -3571,6 +3597,8 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
         treatment_conditions = TREATMENT_ARM_CONDITION
     elif treatment_version == "v2":
         treatment_conditions = TREATMENT_ARM_CONDITION_V2
+    elif treatment_version == "v3":
+        treatment_conditions = TREATMENT_ARM_CONDITION_V3
     else:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_summary_version_invalid")
@@ -3583,6 +3611,12 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
         status_counts: dict[str, int] = {}
         qualified = heldout_numerator = heldout_denominator = 0
         candidate_evaluations = example_evaluations = 0
+        failure_work_totals = {
+            "explanations_derived": 0, "applicability_checks": 0,
+            "candidate_programs_pruned": 0,
+            "partial_operator_applications": 0,
+            "partial_operator_application_budget": 0,
+            "budget_exhausted_task_count": 0}
         task_costs = []
         depth_rows: dict[int, dict[str, Any]] = {}
         for row in rows:
@@ -3605,6 +3639,24 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
                         "cycle_supervisor_treatment_summary_invalid")
             candidate_evaluations += row["candidate_evaluations"]
             example_evaluations += row["candidate_example_evaluations"]
+            if treatment_id == "failure_conflict":
+                work = row.get("failure_conflict_work")
+                if not isinstance(work, Mapping):
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_failure_work_invalid")
+                for field in ("explanations_derived", "applicability_checks",
+                        "candidate_programs_pruned",
+                        "partial_operator_applications",
+                        "partial_operator_application_budget"):
+                    if type(work.get(field)) is not int or work[field] < 0:
+                        raise CognitionCycleLifecycleError(
+                            "cycle_supervisor_treatment_failure_work_invalid")
+                    failure_work_totals[field] += work[field]
+                if type(work.get("budget_exhausted")) is not bool:
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_failure_work_invalid")
+                if work["budget_exhausted"]:
+                    failure_work_totals["budget_exhausted_task_count"] += 1
             process_cost = row.get("process_cost")
             if not isinstance(process_cost, Mapping):
                 raise CognitionCycleLifecycleError(
@@ -3669,6 +3721,8 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
             "candidate_evaluations": candidate_evaluations,
             "candidate_example_evaluations": example_evaluations,
             "depth_summary": depth_summary_by_depth,
+            **({"failure_conflict_work": failure_work_totals}
+                if treatment_id == "failure_conflict" else {}),
             "process_cost": summarize_process_costs(task_costs)}
     return {"generation_index": receipt.get("generation_index"),
         "close_digest": receipt.get("close_digest"),

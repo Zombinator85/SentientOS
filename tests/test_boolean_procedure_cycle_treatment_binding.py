@@ -5,6 +5,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tools.boolean_procedure_cycle_treatment_binding import (
+    TREATMENT_BINDING_SCHEMA_V3,
     TREATMENT_BINDING_SCHEMA_V2,
     CycleTreatmentBindingError,
     build_cycle_treatment_binding,
@@ -141,3 +142,40 @@ def test_v1_binding_contract_does_not_accept_v2_treatment_ids():
     with pytest.raises(CycleTreatmentBindingError,
             match="cycle_treatment_binding_input_invalid"):
         _binding("retained_cumulative", DIGEST_A)
+
+
+@pytest.mark.parametrize("treatment", ["primitive", "failure_conflict"])
+def test_v3_failure_conflict_binding_is_signed_and_has_no_extra_material(
+        treatment):
+    binding = build_cycle_treatment_binding(
+        treatment_id=treatment, task_digest=DIGEST_A,
+        protocol_digest=DIGEST_B, source_archive_digest=DIGEST_C,
+        search_implementation_digest=DIGEST_A,
+        max_candidate_evaluations=100,
+        schema_version=TREATMENT_BINDING_SCHEMA_V3)
+    assert binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V3
+    assert binding["authorized_material_digest"] is None
+    assert verify_cycle_treatment_binding(binding=binding) == binding
+
+    key = Ed25519PrivateKey.generate()
+    public_key = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    attestation = create_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=DIGEST_B,
+        signing_key_id="failure-conflict-custodian", signer=key.sign)
+    assert verify_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=DIGEST_B,
+        signing_key_id="failure-conflict-custodian", public_key=public_key,
+        attestation=attestation)
+
+
+def test_v3_binding_rejects_library_material():
+    with pytest.raises(CycleTreatmentBindingError,
+            match="cycle_treatment_binding_input_invalid"):
+        build_cycle_treatment_binding(
+            treatment_id="failure_conflict", task_digest=DIGEST_A,
+            protocol_digest=DIGEST_B, source_archive_digest=DIGEST_C,
+            search_implementation_digest=DIGEST_A,
+            max_candidate_evaluations=100,
+            authorized_material_digest=DIGEST_C,
+            schema_version=TREATMENT_BINDING_SCHEMA_V3)

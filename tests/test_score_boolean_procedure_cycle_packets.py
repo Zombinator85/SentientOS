@@ -14,6 +14,7 @@ from tools.boolean_procedure_cycle_strategy_policy import (
     verify_cycle_strategy_policy_attestation,
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
+    TREATMENT_BINDING_SCHEMA_V3,
     TREATMENT_BINDING_SCHEMA_V2,
     build_cycle_treatment_binding,
     create_cycle_treatment_attestation,
@@ -1821,6 +1822,7 @@ def test_treatment_generation_close_scores_only_after_complete_qualification(
         cohort_digest=_digest(cohort), protocol_digest=protocol_digest,
         scorer_software_digest=scorer_digest, signing_key_id=key_id,
         public_key=public_key)
+
     close_semantic = {key: value for key, value in close.items()
         if key not in {"packet_digest", "oracle_public_key_hex"}}
     assert close["packet_digest"] == _digest(close_semantic)
@@ -1981,8 +1983,7 @@ def test_v2_treatment_generation_close_scores_static_and_cumulative_arms(
                 "response_name": response_name,
                 "treatment_binding": bindings[treatment_id][task_digest],
                 "treatment_binding_attestation":
-                    attestations[treatment_id][task_digest],
-            }
+                    attestations[treatment_id][task_digest]}
     monkeypatch.setattr(cycle_packets, "_read_treatment_runner_response",
         lambda *, treatment_id, response_name: runner_lookup[
             (treatment_id, response_name)])
@@ -1999,3 +2000,122 @@ def test_v2_treatment_generation_close_scores_static_and_cumulative_arms(
         public_key=public_key, key_id=key_id)
     assert oracle_close["close_receipt"]["schema_version"] == (
         cycle_packets.TREATMENT_GENERATION_CLOSE_SCHEMA_V2)
+
+
+def test_v3_failure_conflict_close_scores_matched_primitive_and_pruned_arms(
+        monkeypatch):
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "7" * 64)
+    protocol_digest = "sha256:" + "8" * 64
+    scorer_digest = "sha256:" + "9" * 64
+    key_id = "cycle-oracle-failure-conflict-v3-close-test"
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    arm_conditions = {
+        "primitive": "no-library-no-history",
+        "failure_conflict": "no-library-no-history",
+    }
+    runner_packets = {}
+    bindings = {}
+    attestations = {}
+    for treatment_id in arm_conditions:
+        runner_packets[treatment_id] = {}
+        bindings[treatment_id] = {}
+        attestations[treatment_id] = {}
+        for task in cohort["generations"][0]["tasks_by_condition"][
+                arm_conditions[treatment_id]]:
+            task_digest = boolean_procedure_task_digest(task=task)
+            release = release_boolean_procedure_acquisition_examples(task=task)
+            search = propose_next_cycle_candidate(
+                acquisition_release=release, max_candidate_evaluations=500,
+                enable_failure_conflict_pruning=(
+                    treatment_id == "failure_conflict"))
+            response = as_program_response(search_result=search)
+            binding = build_cycle_treatment_binding(
+                treatment_id=treatment_id, task_digest=task_digest,
+                protocol_digest=protocol_digest,
+                source_archive_digest="sha256:" + "a" * 64,
+                search_implementation_digest=(
+                    current_treatment_search_implementation_digest()),
+                max_candidate_evaluations=500,
+                schema_version=TREATMENT_BINDING_SCHEMA_V3)
+            attestation = create_cycle_treatment_attestation(
+                binding=binding, scorer_software_digest=scorer_digest,
+                signing_key_id=key_id, signer=private_key.sign)
+            packet = {
+                "schema_version":
+                    "sentientos.boolean_procedure_cycle_treatment_output:v1",
+                "action": "propose", "treatment_id": treatment_id,
+                "task_digest": task_digest,
+                "state_digest": "sha256:" + "b" * 64,
+                "status": "qualification_pending",
+                "search_status": search["status"],
+                "program_response": response,
+                "proposal_digest": search["search_digest"],
+                "candidate_program_digest": search[
+                    "candidate_program_digest"],
+                "candidate_evaluations": search["candidate_evaluations"],
+                "candidate_example_evaluations": search[
+                    "candidate_example_evaluations"],
+                "authority": False}
+            if treatment_id == "failure_conflict":
+                packet["failure_conflict_work"] = {
+                    "enabled": True,
+                    "explanations_derived": search.get(
+                        "failure_conflict_explanations_derived", 0),
+                    "applicability_checks": search.get(
+                        "failure_conflict_applicability_checks", 0),
+                    "candidate_programs_pruned": search.get(
+                        "failure_conflict_candidate_programs_pruned", 0),
+                    "partial_operator_applications": search.get(
+                        "failure_conflict_partial_operator_applications", 0),
+                    "partial_operator_application_budget": search.get(
+                        "failure_conflict_partial_operator_application_budget", 0),
+                    "budget_exhausted": search.get(
+                        "failure_conflict_budget_exhausted", False)}
+            runner_packets[treatment_id][task_digest] = packet
+            bindings[treatment_id][task_digest] = binding
+            attestations[treatment_id][task_digest] = attestation
+
+    close = cycle_packets.close_treatment_generation_packet(
+        cohort=cohort, generation_index=0, runner_packets=runner_packets,
+        treatment_bindings=bindings,
+        treatment_binding_attestations=attestations,
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        public_key=public_key, signer=private_key.sign,
+        treatment_version="v3")
+    assert close["close_receipt"]["schema_version"] == (
+        cycle_packets.TREATMENT_GENERATION_CLOSE_SCHEMA_V3)
+    assert close["close_receipt"]["treatment_ids"] == [
+        "primitive", "failure_conflict"]
+
+    runner_lookup = {}
+    treatment_results = {}
+    for treatment_id, packets in runner_packets.items():
+        treatment_results[treatment_id] = {}
+        for task_digest, packet in packets.items():
+            response_name = f"{treatment_id}-{task_digest[-8:]}.response.json"
+            runner_lookup[(treatment_id, response_name)] = packet
+            treatment_results[treatment_id][task_digest] = {
+                "response_name": response_name,
+                "treatment_binding": bindings[treatment_id][task_digest],
+                "treatment_binding_attestation":
+                    attestations[treatment_id][task_digest]}
+    monkeypatch.setattr(cycle_packets, "_read_treatment_runner_response",
+        lambda *, treatment_id, response_name: runner_lookup[
+            (treatment_id, response_name)])
+    oracle_close = cycle_packets._process_request(
+        request={"schema_version": cycle_packets.REQUEST_SCHEMA,
+            "action": "failure_conflict_generation_close_v3",
+            "cohort_digest": _digest(cohort),
+            "seed_cohort_digest": _digest({}),
+            "protocol_digest": protocol_digest,
+            "scorer_software_digest": scorer_digest,
+            "signing_key_id": key_id, "generation_index": 0,
+            "treatment_results": treatment_results},
+        cohort=cohort, seed_cohort={}, key=private_key,
+        public_key=public_key, key_id=key_id)
+    assert oracle_close["close_receipt"]["treatment_ids"] == [
+        "primitive", "failure_conflict"]

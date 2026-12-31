@@ -2473,6 +2473,51 @@ def test_treatment_public_summary_reports_depth_qualification_and_costs():
     assert by_depth["2"]["candidate_evaluations"] == 2000
 
 
+def test_v3_treatment_summary_accounts_failure_conflict_work_and_process_cost():
+    from tools.boolean_procedure_cycle_treatment_binding import (
+        TREATMENT_ARM_CONDITION_V3,
+    )
+
+    treatment = "failure_conflict"
+    task_digest = "sha256:" + "a" * 64
+    cost = summarize_process_costs([{
+        "wall_clock_ns": 25, "cpu_time_ns": 19, "peak_memory_bytes": 40}])
+    failure_work = {
+        "explanations_derived": 3, "applicability_checks": 11,
+        "candidate_programs_pruned": 7,
+        "partial_operator_applications": 18,
+        "partial_operator_application_budget": 100,
+        "budget_exhausted": False}
+    rows = {arm: [] for arm in TREATMENT_ARM_CONDITION_V3}
+    rows[treatment] = [{
+        "task_digest": task_digest, "task_depth": 2,
+        "acquisition_status": "qualified", "candidate_evaluations": 9,
+        "candidate_example_evaluations": 27,
+        "failure_conflict_work": failure_work, "process_cost": cost}]
+    final = {arm: {} for arm in TREATMENT_ARM_CONDITION_V3}
+    final[treatment] = {task_digest: {
+        "qualification_score": {"candidate_qualified": True},
+        "heldout_score": {"heldout_accuracy_numerator": 8,
+            "heldout_accuracy_denominator": 8}}}
+    packet = {"close_receipt": {
+        "generation_index": 0, "close_digest": "sha256:" + "b" * 64,
+        "source_archive_digest": "sha256:" + "c" * 64,
+        "qualification_complete_before_heldout_scoring": True},
+        "final_score_packets": final}
+
+    summary = supervisor._treatment_generation_public_summary(
+        packet=packet, task_results=rows, shared_close_process_cost=None,
+        treatment_version="v3")
+    arm = summary["treatment_summary"][treatment]
+    assert arm["failure_conflict_work"] == {
+        **{key: value for key, value in failure_work.items()
+            if key != "budget_exhausted"},
+        "budget_exhausted_task_count": 0}
+    assert arm["candidate_evaluations"] == 9
+    assert arm["process_cost"]["cpu_time_ns"] == 19
+    assert arm["heldout_accuracy_numerator"] == 8
+
+
 def test_runtime_saved_process_cost_is_payload_bound_and_reusable():
     import tools.cognition_cycle_lifecycle_supervisor as supervisor
 

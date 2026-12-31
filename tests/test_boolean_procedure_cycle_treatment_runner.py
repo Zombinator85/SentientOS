@@ -13,6 +13,7 @@ from tools.boolean_procedure_cycle_library import (
     _SELECTION_RULE_V2,
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
+    TREATMENT_BINDING_SCHEMA_V3,
     TREATMENT_BINDING_SCHEMA_V2,
     build_cycle_treatment_binding,
     create_cycle_treatment_attestation,
@@ -439,6 +440,34 @@ def test_v2_procedure_arms_use_exact_digest_bound_inventory(
             signing_key_id=KEY_ID, acquisition_release=release,
             library_inventory=altered_inventory,
             max_candidate_evaluations=100)
+
+
+def test_v3_failure_conflict_arm_is_bound_and_reports_search_control_work():
+    release = _text_release()
+    binding, attestation, public = _signed_binding(
+        "failure_conflict", release=release,
+        schema_version=TREATMENT_BINDING_SCHEMA_V3)
+
+    proposal = propose_treatment_candidate(
+        treatment_binding=binding, treatment_attestation=attestation,
+        public_key=public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release,
+        max_candidate_evaluations=100)
+
+    assert proposal["treatment_id"] == "failure_conflict"
+    assert proposal["arm_condition"] == "no-library-no-history"
+    assert proposal["failure_conflict_work"]["enabled"] is True
+    assert proposal["failure_conflict_work"]["partial_operator_applications"] >= 0
+    assert proposal["failure_conflict_work"][
+        "partial_operator_application_budget"] > 0
+    assert proposal["candidate_qualification_status"] == "unqualified"
+    state = new_cycle_treatment_state(
+        treatment_binding=binding, treatment_attestation=attestation,
+        public_key=public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release)
+    pending = record_treatment_proposal(state=state, proposal=proposal)
+    assert pending["pending_candidate"]["failure_conflict_work"] == proposal[
+        "failure_conflict_work"]
 
 
 def test_text_treatment_uses_text_to_boolean_retained_procedure():

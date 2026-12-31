@@ -1,5 +1,6 @@
 from tools.cognition_cycle_os_boundary_contract import (
     BASELINE_ARMS,
+    FAILURE_CONFLICT_V3_ARMS,
     LIBRARY_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
     SOURCE_RESPONSE_GROUP,
@@ -52,6 +53,14 @@ def test_v2_procedure_history_arms_have_distinct_isolated_identities():
         *TREATMENT_ARMS.values(), *BASELINE_ARMS.values(),
         *LIBRARY_ARMS.values(), "nolib-none", "nolib-static",
         "nolib-cum", "exposure"})
+
+
+def test_v3_failure_conflict_uses_a_separate_runner_identity():
+    assert FAILURE_CONFLICT_V3_ARMS == {
+        "failure_conflict": "treat-failure-conflict-v3"}
+    assert not set(FAILURE_CONFLICT_V3_ARMS.values()).intersection({
+        *TREATMENT_ARMS.values(), *PROCEDURE_HISTORY_V2_ARMS.values(),
+        *BASELINE_ARMS.values(), *LIBRARY_ARMS.values()})
 
 
 def test_main_library_arms_have_distinct_inventory_directories():

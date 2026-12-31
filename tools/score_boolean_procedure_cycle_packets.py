@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from tools.cognition_cycle_os_boundary_contract import (
+    FAILURE_CONFLICT_V3_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
 )
 from tools.cognition_cycle_paths import cycle_root
@@ -52,6 +53,8 @@ from tools.boolean_procedure_cycle_strategy_policy import (
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V2,
+    TREATMENT_ARM_CONDITION_V3,
+    TREATMENT_BINDING_SCHEMA_V3,
     TREATMENT_BINDING_SCHEMA_V2,
     create_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
@@ -106,6 +109,8 @@ TREATMENT_GENERATION_CLOSE_SCHEMA_V1 = (
     "sentientos.boolean_procedure_cycle_treatment_generation_close:v1")
 TREATMENT_GENERATION_CLOSE_SCHEMA_V2 = (
     "sentientos.boolean_procedure_cycle_treatment_generation_close:v2")
+TREATMENT_GENERATION_CLOSE_SCHEMA_V3 = (
+    "sentientos.boolean_procedure_cycle_treatment_generation_close:v3")
 FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v4"
 SEQUENCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v5"
 EXTERNAL_SEQUENCE_FREEZE_SCHEMA = (
@@ -134,6 +139,7 @@ _TREATMENT_SLUGS = {
     "retained_procedure": "lib-treat-retained",
     "stitch_abstraction": "treat-stitch",
     **PROCEDURE_HISTORY_V2_ARMS,
+    **FAILURE_CONFLICT_V3_ARMS,
 }
 _SCORER_FILES = (
     "tools/boolean_procedure_cycle_strategy_policy.py",
@@ -526,7 +532,10 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
         raise CycleOraclePacketError(
             "cycle_oracle_treatment_binding_invalid") from exc
     treatment_id = binding["treatment_id"]
-    arm_condition_map = (TREATMENT_ARM_CONDITION_V2
+    arm_condition_map = (
+        TREATMENT_ARM_CONDITION_V3
+        if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V3 else
+        TREATMENT_ARM_CONDITION_V2
         if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V2 else
         TREATMENT_ARM_CONDITION)
     if (arm_condition_map.get(treatment_id) != arm_condition
@@ -542,13 +551,14 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
             "cycle_oracle_treatment_binding_scope_invalid")
     task = _find_task(cohort=cohort, generation_index=generation_index,
         arm_condition=arm_condition, task_digest=task_digest)
+    runner_fields = {"schema_version", "action", "treatment_id",
+        "task_digest", "state_digest", "status", "search_status",
+        "program_response", "proposal_digest", "candidate_program_digest",
+        "candidate_evaluations", "candidate_example_evaluations", "authority"}
+    if treatment_id == "failure_conflict":
+        runner_fields.add("failure_conflict_work")
     if (not isinstance(runner_packet, Mapping)
-            or set(runner_packet) != {"schema_version", "action", "treatment_id",
-                "task_digest", "state_digest", "status", "search_status",
-                "program_response",
-                "proposal_digest", "candidate_program_digest",
-                "candidate_evaluations", "candidate_example_evaluations",
-                "authority"}
+            or set(runner_packet) != runner_fields
             or runner_packet.get("schema_version")
                 != "sentientos.boolean_procedure_cycle_treatment_output:v1"
             or runner_packet.get("action") != "propose"
@@ -569,6 +579,26 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
             or runner_packet.get("authority") is not False):
         raise CycleOraclePacketError(
             "cycle_oracle_treatment_runner_packet_invalid")
+    if treatment_id == "failure_conflict":
+        failure_work = runner_packet.get("failure_conflict_work")
+        failure_fields = {"enabled", "explanations_derived",
+            "applicability_checks", "candidate_programs_pruned",
+            "partial_operator_applications",
+            "partial_operator_application_budget", "budget_exhausted"}
+        if (not isinstance(failure_work, Mapping)
+                or set(failure_work) != failure_fields
+                or failure_work.get("enabled") is not True
+                or any(type(failure_work.get(field)) is not int
+                    or failure_work[field] < 0 for field in (
+                        "explanations_derived", "applicability_checks",
+                        "candidate_programs_pruned",
+                        "partial_operator_applications",
+                        "partial_operator_application_budget"))
+                or failure_work["partial_operator_applications"]
+                    > failure_work["partial_operator_application_budget"]
+                or type(failure_work.get("budget_exhausted")) is not bool):
+            raise CycleOraclePacketError(
+                "cycle_oracle_treatment_failure_work_invalid")
     response = runner_packet.get("program_response")
     if (not isinstance(response, Mapping)
             or set(response) != {"schema_version", "task_digest", "status",
@@ -647,6 +677,10 @@ def close_treatment_generation_packet(*, cohort: Mapping[str, Any],
             "retained_cumulative")
         arm_condition_map = TREATMENT_ARM_CONDITION_V2
         close_schema = TREATMENT_GENERATION_CLOSE_SCHEMA_V2
+    elif treatment_version == "v3":
+        treatment_ids = ("primitive", "failure_conflict")
+        arm_condition_map = TREATMENT_ARM_CONDITION_V3
+        close_schema = TREATMENT_GENERATION_CLOSE_SCHEMA_V3
     else:
         raise CycleOraclePacketError(
             "cycle_oracle_treatment_generation_version_invalid")
@@ -751,7 +785,7 @@ def close_treatment_generation_packet(*, cohort: Mapping[str, Any],
         raise CycleOraclePacketError(
             "cycle_oracle_treatment_source_archive_mismatch")
 
-    # No held-out scoring occurs until all three arms and every task have
+    # No held-out scoring occurs until all arms and every task have
     # passed the complete schema, binding, and qualification validation above.
     final_score_packets: dict[str, dict[str, dict[str, Any]]] = {}
     for treatment_id in treatment_ids:
@@ -1017,14 +1051,17 @@ def verify_treatment_generation_close_attestation(*,
             ["primitive", "retained_procedure", "stitch_abstraction"]
             if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V1 else
             ["primitive", "retained_static", "retained_cumulative"]
-            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V2 else None)
+            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V2 else
+            ["primitive", "failure_conflict"]
+            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V3 else None)
         if (not isinstance(close_receipt, Mapping)
                 or set(close_receipt) != receipt_fields
                 or expected_treatments is None
                 or close_receipt.get("treatment_ids") != expected_treatments
                 or close_receipt.get("schema_version") not in {
                     TREATMENT_GENERATION_CLOSE_SCHEMA_V1,
-                    TREATMENT_GENERATION_CLOSE_SCHEMA_V2}
+                    TREATMENT_GENERATION_CLOSE_SCHEMA_V2,
+                    TREATMENT_GENERATION_CLOSE_SCHEMA_V3}
                 or close_receipt.get("cohort_digest") != cohort_digest
                 or not _valid_digest(cohort_digest)
                 or not _valid_digest(protocol_digest)
@@ -4336,11 +4373,16 @@ def _process_request(*, request: Mapping[str, Any],
         return {**packet, "oracle_public_key_hex": public_key.hex()}
     if request.get("action") in {
             "treatment_generation_close",
-            "procedure_history_generation_close_v2"}:
+            "procedure_history_generation_close_v2",
+            "failure_conflict_generation_close_v3"}:
         treatment_version = ("v2" if request.get("action")
-            == "procedure_history_generation_close_v2" else "v1")
-        treatment_arm_map = (TREATMENT_ARM_CONDITION_V2
-            if treatment_version == "v2" else TREATMENT_ARM_CONDITION)
+            == "procedure_history_generation_close_v2" else
+            "v3" if request.get("action")
+            == "failure_conflict_generation_close_v3" else "v1")
+        treatment_arm_map = (
+            TREATMENT_ARM_CONDITION_V3 if treatment_version == "v3" else
+            TREATMENT_ARM_CONDITION_V2 if treatment_version == "v2" else
+            TREATMENT_ARM_CONDITION)
         expected = common | {"generation_index", "treatment_results"}
         treatment_ids = set(treatment_arm_map)
         if (set(request) != expected

@@ -36,6 +36,7 @@ from tools.boolean_procedure_cycle_treatment_runner import (
     propose_treatment_candidate,
 )
 from tools.cognition_cycle_os_boundary_contract import (
+    FAILURE_CONFLICT_V3_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
 )
 from tools.cognition_cycle_paths import cycle_root
@@ -46,6 +47,7 @@ _SLUGS = {
     "retained_procedure": "lib-treat-retained",
     "stitch_abstraction": "treat-stitch",
     **PROCEDURE_HISTORY_V2_ARMS,
+    **FAILURE_CONFLICT_V3_ARMS,
 }
 _LIBRARY_TREATMENT_IDS = {
     "retained_procedure", "retained_static", "retained_cumulative"}
@@ -291,6 +293,9 @@ def run_treatment_request(*, request_name: str) -> dict[str, Any]:
                 "candidate_evaluations": pending["candidate_evaluations"],
                 "candidate_example_evaluations": pending[
                     "candidate_example_evaluations"]}
+            if treatment_id == "failure_conflict":
+                proposal["failure_conflict_work"] = pending[
+                    "failure_conflict_work"]
             updated = state
         else:
             raise CycleTreatmentProcessError(
@@ -305,6 +310,9 @@ def run_treatment_request(*, request_name: str) -> dict[str, Any]:
             "candidate_evaluations": proposal["candidate_evaluations"],
             "candidate_example_evaluations": proposal[
                 "candidate_example_evaluations"], "authority": False}
+        if treatment_id == "failure_conflict":
+            output["failure_conflict_work"] = proposal[
+                "failure_conflict_work"]
     else:
         state = load_cycle_treatment_state(path=state_path,
             expected_treatment_id=treatment_id,

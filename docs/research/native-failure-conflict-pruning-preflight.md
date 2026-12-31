@@ -28,6 +28,24 @@ checks stop and search continues without adding new exclusions. Already proven
 no-op suffixes remain safe to skip. The option is disabled by default and
 rejects non-text input.
 
+## Bound treatment path
+
+The existing isolated treatment lifecycle now has a v3 matched pair:
+`primitive` and `failure_conflict`. Both bind to the same frozen
+`no-library-no-history` task roster. The failure arm has a distinct WSL runner
+identity, inbox, response channel, and learner state. Its signed treatment
+binding selects the pruning option; the baseline binding does not. The oracle
+accepts both arms only after checking their exact task roster and binding, and
+keeps the existing qualification barrier ahead of held-out scoring.
+
+The failure arm carries explanation derivations, applicability checks, pruned
+completions, partial operator applications, and budget exhaustion through its
+runner receipt. The public summary keeps those counts separate from candidate
+and candidate-example evaluations and includes the existing per-task process
+cost receipts. This provides accounting fields for a later matched pilot; it
+does not make elapsed process cost or held-out performance favorable by
+assumption.
+
 ## Synthetic preflight
 
 On 12 synthetic support inputs over the full default candidate order, baseline
@@ -43,12 +61,15 @@ measurements are a mechanism preflight only: task generation, process
 isolation, qualification, held-out performance, and independent custody were
 not measured. They do not establish developmental learning or transfer.
 
-## Next evidence gate
+## Evidence status and next gate
 
-Before a confirmatory cohort, bind this implementation in an experimental
-runner path while leaving default search unchanged. Freeze a fresh matched
-cohort and score through the existing independent oracle. Compare fail-fast
-and explanation-enabled search under identical budgets. Include negative,
-inapplicable, and compensating suffix cases, and account for explanation,
-applicability, fallback, candidate execution, process, qualification, and
-held-out costs.
+The treatment path is covered by binding, runner-dispatch, scorer-close,
+summary, and isolated-identity tests. The treatment has not been run on a
+frozen cohort, and these tests do not demonstrate acquisition improvement.
+
+The next evidence gate is a fresh matched CPU cohort scored through the
+independent oracle. Compare fail-fast and explanation-enabled search under
+identical budgets. Include negative, inapplicable, and compensating suffix
+cases, and account for explanation, applicability, fallback, candidate
+execution, process, qualification, and held-out costs. Keep target answers
+sealed from both runner identities.

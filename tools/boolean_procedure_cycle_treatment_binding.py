@@ -32,6 +32,15 @@ TREATMENT_ARM_CONDITION_V2 = {
     "retained_static": "library-no-history",
     "retained_cumulative": "ordinary-exposure",
 }
+TREATMENT_BINDING_SCHEMA_V3 = (
+    "sentientos.boolean_procedure_cycle_treatment_binding:v3")
+TREATMENT_ATTESTATION_SCHEMA_V3 = (
+    "sentientos.boolean_procedure_cycle_treatment_attestation:v3")
+TREATMENTS_V3 = {"primitive", "failure_conflict"}
+TREATMENT_ARM_CONDITION_V3 = {
+    "primitive": "no-library-no-history",
+    "failure_conflict": "no-library-no-history",
+}
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 
@@ -76,6 +85,9 @@ def build_cycle_treatment_binding(*, treatment_id: str, task_digest: str,
         accepted_treatments = TREATMENTS_V2
         expected_material = treatment_id in {"retained_static",
             "retained_cumulative"}
+    elif schema_version == TREATMENT_BINDING_SCHEMA_V3:
+        accepted_treatments = TREATMENTS_V3
+        expected_material = False
     else:
         raise CycleTreatmentBindingError(
             "cycle_treatment_binding_input_invalid")
@@ -129,6 +141,9 @@ def verify_cycle_treatment_binding(*, binding: Mapping[str, Any]
         accepted_treatments = TREATMENTS_V2
         expected_material = (isinstance(treatment, str) and treatment in {
             "retained_static", "retained_cumulative"})
+    elif schema_version == TREATMENT_BINDING_SCHEMA_V3:
+        accepted_treatments = TREATMENTS_V3
+        expected_material = False
     else:
         accepted_treatments = set()
         expected_material = False
@@ -161,7 +176,9 @@ def create_cycle_treatment_attestation(*, binding: Mapping[str, Any],
             "cycle_treatment_attestation_input_invalid")
     attestation_schema = (TREATMENT_ATTESTATION_SCHEMA
         if checked["schema_version"] == TREATMENT_BINDING_SCHEMA else
-        TREATMENT_ATTESTATION_SCHEMA_V2)
+        TREATMENT_ATTESTATION_SCHEMA_V2
+        if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V2 else
+        TREATMENT_ATTESTATION_SCHEMA_V3)
     payload = {
         "schema_version": attestation_schema,
         "protocol_digest": checked["protocol_digest"],
@@ -199,7 +216,9 @@ def verify_cycle_treatment_attestation(*, binding: Mapping[str, Any],
         expected_attestation_schema = (
             TREATMENT_ATTESTATION_SCHEMA
             if checked["schema_version"] == TREATMENT_BINDING_SCHEMA else
-            TREATMENT_ATTESTATION_SCHEMA_V2)
+            TREATMENT_ATTESTATION_SCHEMA_V2
+            if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V2 else
+            TREATMENT_ATTESTATION_SCHEMA_V3)
         if (not _valid_digest(scorer_software_digest)
                 or not isinstance(signing_key_id, str)
                 or _ID.fullmatch(signing_key_id) is None
