@@ -77,12 +77,14 @@ def _validate_request(*, request: Mapping[str, Any],
     if action == "begin":
         expected = common | {"candidates", "acquisition_probe_pool",
             "selected_query_policy_id"}
+        optional = {"max_feedback_labels"}
     elif action == "advance":
         expected = common | {"session", "feedback_packet"}
+        optional = set()
     else:
         raise BinaryPolicyRunnerError("binary_runner_action_invalid")
     value = dict(request)
-    if (set(value) != expected
+    if (not expected <= set(value) or not set(value) <= expected | optional
             or value.get("schema_version") != REQUEST_SCHEMA
             or value.get("arm_condition") not in _ARMS
             or (arm_condition is not None
@@ -103,6 +105,10 @@ def _validate_request(*, request: Mapping[str, Any],
         probes = value.get("acquisition_probe_pool")
         if (not isinstance(candidates, list) or not candidates
                 or not isinstance(probes, list) or not probes
+                or ("max_feedback_labels" in value
+                    and (type(value["max_feedback_labels"]) is not int
+                        or value["max_feedback_labels"] < 0
+                        or value["max_feedback_labels"] > len(probes)))
                 or any(not isinstance(row, Mapping)
                     or row.get("task_family_id") != value["task_family_id"]
                     for row in candidates)
@@ -141,7 +147,8 @@ def _run_step(*, request: Mapping[str, Any],
             acquisition_probe_pool=value["acquisition_probe_pool"],
             selected_query_policy_id=value["selected_query_policy_id"],
             policy_selection_receipt_digest=(
-                value["policy_selection_receipt_digest"]))
+                value["policy_selection_receipt_digest"]),
+            max_feedback_labels=value.get("max_feedback_labels"))
         result = advance_binary_policy_history_acquisition_session(
             session=session)
     else:

@@ -161,14 +161,26 @@ def _validate_runner_request_payload(*, arm_condition: str,
         if action == "begin":
             expected = common | {"candidates", "acquisition_probe_pool",
                 "selected_query_policy_id"}
+            optional = {"max_feedback_labels"}
         elif action == "advance":
             expected = common | {"session", "feedback_packet"}
+            optional = set()
         else:
             expected = set()
-        if (not expected or set(payload) != expected
+            optional = set()
+        if (not expected or not expected <= set(payload)
+                or not set(payload) <= expected | optional
                 or arm_condition not in {"no-history", "static-relevant",
                     "cumulative-relevant", "irrelevant-history"}
                 or payload.get("arm_condition") != arm_condition):
+            raise CognitionCycleLifecycleError(
+                "cycle_supervisor_runner_request_fields_invalid")
+        if (action == "begin" and "max_feedback_labels" in payload
+                and (type(payload["max_feedback_labels"]) is not int
+                    or payload["max_feedback_labels"] < 0
+                    or not isinstance(payload.get("acquisition_probe_pool"), list)
+                    or payload["max_feedback_labels"] > len(
+                        payload["acquisition_probe_pool"]))):
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_runner_request_fields_invalid")
         return

@@ -51,7 +51,8 @@ class BinaryHistoryLifecycleError(ValueError):
     """A sealed binary-policy lifecycle step failed a binding check."""
 
 
-def binary_policy_history_protocol_plan() -> dict[str, Any]:
+def binary_policy_history_protocol_plan(*, max_feedback_labels: int | None = None
+        ) -> dict[str, Any]:
     """Return the answer-free design pinned into a fresh baseline freeze."""
     from sentientos.experimental_binary_feedback_acquisition import (
         QUERY_POLICY_FIRST_SPLIT, QUERY_POLICY_MAX_ENTROPY,
@@ -104,10 +105,18 @@ def binary_policy_history_protocol_plan() -> dict[str, Any]:
         "coordinator_cpu_clock": "time.process_time_ns:v1",
         "gpu_or_model_inference": False,
         "authority": False}
+    if max_feedback_labels is not None:
+        if type(max_feedback_labels) is not int or max_feedback_labels < 0:
+            raise BinaryHistoryLifecycleError(
+                "binary_history_lifecycle_feedback_budget_invalid")
+        semantic["schema_version"] = (
+            "sentientos.binary_policy_history_lifecycle_protocol:v7")
+        semantic["max_feedback_labels_per_task"] = max_feedback_labels
     return {**semantic, "protocol_digest": _digest(semantic)}
 
 
-def prepare_binary_policy_history_baseline(*, runtime: Any
+def prepare_binary_policy_history_baseline(*, runtime: Any,
+        max_feedback_labels: int | None = None
         ) -> dict[str, Any]:
     """Run the disposable boundary preflight and freeze a current baseline.
 
@@ -126,7 +135,8 @@ def prepare_binary_policy_history_baseline(*, runtime: Any
         _valid_binary_history_overlap_audit,
         current_implementation_file_digests, current_scorer_software_digest,
     )
-    plan = binary_policy_history_protocol_plan()
+    plan = binary_policy_history_protocol_plan(
+        max_feedback_labels=max_feedback_labels)
     implementation_digests = current_implementation_file_digests()
     bundle_version = _digest({"protocol_digest": plan["protocol_digest"],
         "implementation_file_digests": implementation_digests})[7:23]
@@ -244,7 +254,8 @@ def run_binary_policy_history_task(*, runtime: Any, request_prefix: str,
         history_condition: str | None = None,
         source_close_result_name: str | None = None,
         generation_index: int | None = None,
-        prior_generation_result_names: list[str] | None = None
+        prior_generation_result_names: list[str] | None = None,
+        max_feedback_labels: int | None = None
         ) -> dict[str, Any]:
     """Run a task to completion, binding every isolated child cost receipt.
 
@@ -319,6 +330,12 @@ def run_binary_policy_history_task(*, runtime: Any, request_prefix: str,
                 for row in candidates)):
         raise BinaryHistoryLifecycleError(
             "binary_history_lifecycle_candidate_scope_invalid")
+    if (max_feedback_labels is not None
+            and (type(max_feedback_labels) is not int
+                or max_feedback_labels < 0
+                or max_feedback_labels > len(acquisition_probe_pool))):
+        raise BinaryHistoryLifecycleError(
+            "binary_history_lifecycle_feedback_budget_invalid")
 
     common = {"schema_version": _RUNNER_SCHEMA,
         "arm_condition": arm_condition, "protocol_digest": protocol_digest,
@@ -333,6 +350,8 @@ def run_binary_policy_history_task(*, runtime: Any, request_prefix: str,
     begin_request = {**common, "action": "begin", "candidates": candidates,
         "acquisition_probe_pool": acquisition_probe_pool,
         "selected_query_policy_id": selected_query_policy_id}
+    if max_feedback_labels is not None:
+        begin_request["max_feedback_labels"] = max_feedback_labels
     packet, measurement = runtime.runner_request(arm_condition=arm_condition,
         request_name=begin_name, payload=begin_request)
     costs.append(_require_cost(measurement=measurement, role="runner",
@@ -530,7 +549,8 @@ def _generation_public_score_summary(*, close_packet: Mapping[str, Any]
 def run_binary_policy_history_lifecycle(*, runtime: Any,
         bundle: Mapping[str, Any], signing_key_id: str,
         oracle_public_key_hex: str,
-        preflight_receipt: Mapping[str, Any]) -> dict[str, Any]:
+        preflight_receipt: Mapping[str, Any],
+        max_feedback_labels: int | None = None) -> dict[str, Any]:
     """Execute the frozen source plus three-generation matched baseline.
 
     The caller must be the trusted WSL supervisor and supply the already
@@ -560,7 +580,8 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
         verify_binary_policy_history_candidate_library,
     )
 
-    expected_plan_digest = binary_policy_history_protocol_plan()[
+    expected_plan_digest = binary_policy_history_protocol_plan(
+        max_feedback_labels=max_feedback_labels)[
         "protocol_digest"]
 
     if (runtime is None or not isinstance(preflight_receipt, Mapping)
@@ -635,7 +656,8 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
                 freeze_digest=freeze_digest, protocol_digest=protocol_digest,
                 scorer_software_digest=scorer_digest,
                 signing_key_id=signing_key_id,
-                oracle_public_key_hex=oracle_public_key_hex)
+                oracle_public_key_hex=oracle_public_key_hex,
+                max_feedback_labels=max_feedback_labels)
             source_response_names[policy_id][task_digest] = result["response_name"]
             task_cost_binding = {
                 "task_feedback_label_count": result["feedback_label_count"],
@@ -781,7 +803,8 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
                     protocol_digest=protocol_digest,
                     scorer_software_digest=scorer_digest,
                     signing_key_id=signing_key_id,
-                    oracle_public_key_hex=oracle_public_key_hex, **kwargs)
+                    oracle_public_key_hex=oracle_public_key_hex,
+                    max_feedback_labels=max_feedback_labels, **kwargs)
                 response_names_by_arm[arm][task_digest] = result["response_name"]
                 task_cost_binding = {
                     "task_feedback_label_count": result[
@@ -873,16 +896,19 @@ def run_binary_policy_history_lifecycle(*, runtime: Any,
         "authority": False}
 
 
-def run_current_binary_policy_history_lifecycle(*, runtime: Any
+def run_current_binary_policy_history_lifecycle(*, runtime: Any,
+        max_feedback_labels: int | None = None
         ) -> dict[str, Any]:
     """Preflight, freeze or reuse, and run one current pinned CPU lifecycle."""
     lifecycle_wall_start = time.perf_counter_ns()
     lifecycle_cpu_start = time.process_time_ns()
-    setup = prepare_binary_policy_history_baseline(runtime=runtime)
+    setup = prepare_binary_policy_history_baseline(runtime=runtime,
+        max_feedback_labels=max_feedback_labels)
     result = run_binary_policy_history_lifecycle(runtime=runtime,
         bundle=setup["bundle"], signing_key_id=setup["signing_key_id"],
         oracle_public_key_hex=setup["oracle_public_key_hex"],
-        preflight_receipt=setup["preflight_receipt"])
+        preflight_receipt=setup["preflight_receipt"],
+        max_feedback_labels=max_feedback_labels)
     lifecycle_coordinator_cost = {
         "wall_clock_ns": time.perf_counter_ns() - lifecycle_wall_start,
         "cpu_time_ns": time.process_time_ns() - lifecycle_cpu_start,
