@@ -549,12 +549,13 @@ def verify_matched_query_policy_inventory(*, task: Mapping[str, Any],
 
 def aggregate_custodian_coverage_diagnosis(*, rows: Sequence[Mapping[str, Any]]
         ) -> dict[str, Any]:
-    """Return aggregate answer-free target coverage and post-feedback counts.
+    """Return coverage and target-survival counts after every feedback step.
 
     This function is custodian-only. Each input row carries the private task,
-    its inventory, a feedback-label count, and the surviving candidate
-    digests. The result exposes no task IDs, program digests, inputs, or
-    expected outputs.
+    its inventory, and the candidate digests independently replayed after each
+    released feedback label. The result exposes no task IDs, program digests,
+    inputs, or expected outputs. Callers must verify signed feedback before
+    supplying the replayed survivor trajectory.
     """
     if (not isinstance(rows, Sequence)
             or isinstance(rows, (str, bytes, bytearray)) or not rows):
@@ -576,15 +577,17 @@ def aggregate_custodian_coverage_diagnosis(*, rows: Sequence[Mapping[str, Any]]
         "post_feedback_multiple_hypotheses_task_count": 0,
         "post_feedback_ambiguous_task_count": 0,
     }
+    per_step: dict[int, dict[str, int]] = {}
     for row in rows:
         if (not isinstance(row, Mapping)
                 or set(row) != {"task", "inventory", "feedback_label_count",
-                    "surviving_candidate_digests"}
+                    "survivor_candidate_digests_by_feedback_step"}
                 or not isinstance(row.get("task"), Mapping)
                 or not isinstance(row.get("inventory"), Mapping)
                 or type(row.get("feedback_label_count")) is not int
                 or row["feedback_label_count"] < 0
-                or not isinstance(row.get("surviving_candidate_digests"), list)):
+                or not isinstance(row.get(
+                    "survivor_candidate_digests_by_feedback_step"), list)):
             raise ValueError("query_policy_pilot_diagnosis_row_invalid")
         task = row["task"]
         inventory = row["inventory"]
@@ -623,38 +626,69 @@ def aggregate_custodian_coverage_diagnosis(*, rows: Sequence[Mapping[str, Any]]
             raise ValueError("query_policy_pilot_incomplete_pool_status_invalid")
 
         labels = row["feedback_label_count"]
-        survivor_digests = row["surviving_candidate_digests"]
-        if (labels > inventory["max_feedback_labels"]
-                or (labels > 0 and (not inventory["query_arm_eligible"]
-                    or not survivor_digests))
-                or any(not isinstance(digest, str) for digest in survivor_digests)
-                or len(set(survivor_digests)) != len(survivor_digests)):
+        trajectory = row["survivor_candidate_digests_by_feedback_step"]
+        if (labels > inventory["max_feedback_labels"] or labels != len(trajectory)
+                or (labels > 0 and not inventory["query_arm_eligible"])):
             raise ValueError("query_policy_pilot_diagnosis_survivors_invalid")
         candidate_digests = {candidate["candidate_digest"]
             for candidate in inventory["candidates"]}
-        if any(not isinstance(digest, str) or digest not in candidate_digests
-                for digest in survivor_digests):
-            raise ValueError("query_policy_pilot_diagnosis_survivors_invalid")
+        target_candidate_digests = {candidate["candidate_digest"]
+            for candidate in target_candidates}
+        prior_survivors = candidate_digests
+        final_target_survived = False
         if labels:
             counts["feedback_observed_task_count"] += 1
+        for step_index, survivor_digests in enumerate(trajectory):
+            if (not isinstance(survivor_digests, list) or not survivor_digests
+                    or any(not isinstance(digest, str)
+                        for digest in survivor_digests)):
+                raise ValueError(
+                    "query_policy_pilot_diagnosis_survivors_invalid")
+            step_survivors = set(survivor_digests)
+            if (len(step_survivors) != len(survivor_digests)
+                    or not step_survivors.issubset(candidate_digests)
+                    or not step_survivors.issubset(prior_survivors)):
+                raise ValueError(
+                    "query_policy_pilot_diagnosis_survivors_invalid")
+            prior_survivors = step_survivors
             surviving_programs = {_canonical(candidate["program"])
                 for candidate in inventory["candidates"]
-                if candidate["candidate_digest"] in survivor_digests}
+                if candidate["candidate_digest"] in prior_survivors}
+            step = per_step.setdefault(step_index, {
+                "feedback_observed_task_count": 0,
+                "survival_eligible_task_count": 0,
+                "target_survived_task_count": 0,
+                "multiple_hypotheses_task_count": 0,
+                "post_feedback_ambiguous_task_count": 0})
+            step["feedback_observed_task_count"] += 1
             if len(surviving_programs) > 1:
-                counts["post_feedback_multiple_hypotheses_task_count"] += 1
+                step["multiple_hypotheses_task_count"] += 1
+            final_target_survived = bool(target_candidate_digests.intersection(
+                prior_survivors))
+            if present:
+                step["survival_eligible_task_count"] += 1
+                if final_target_survived:
+                    step["target_survived_task_count"] += 1
+                    if len(surviving_programs) > 1:
+                        step["post_feedback_ambiguous_task_count"] += 1
         if present and labels:
             counts["survival_eligible_task_count"] += 1
-            target_candidate_digests = {candidate["candidate_digest"]
-                for candidate in target_candidates}
-            survived = bool(target_candidate_digests.intersection(
-                survivor_digests))
-            if survived:
+            if final_target_survived:
                 counts["target_survived_feedback_task_count"] += 1
-                if len(surviving_programs) > 1:
+                final_programs = {_canonical(candidate["program"])
+                    for candidate in inventory["candidates"]
+                    if candidate["candidate_digest"] in prior_survivors}
+                if len(final_programs) > 1:
                     counts["post_feedback_ambiguous_task_count"] += 1
+        if labels and len({_canonical(candidate["program"])
+                for candidate in inventory["candidates"]
+                if candidate["candidate_digest"] in prior_survivors}) > 1:
+            counts["post_feedback_multiple_hypotheses_task_count"] += 1
     semantic = {"schema_version":
-            "sentientos.native_query_policy_pilot_coverage_diagnosis:v1",
+            "sentientos.native_query_policy_pilot_coverage_diagnosis:v2",
         "task_count": len(rows), **counts,
+        "feedback_step_counts": [{"step_index": step_index, **step}
+            for step_index, step in sorted(per_step.items())],
         "survival_unobserved_task_count": len(rows)
             - counts["survival_eligible_task_count"],
         "target_programs_revealed": False,

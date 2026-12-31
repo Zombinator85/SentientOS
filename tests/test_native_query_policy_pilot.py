@@ -112,14 +112,18 @@ def test_custodian_summary_separates_coverage_and_feedback_survival():
 
     task = _task()
     inventory = build_matched_query_policy_inventory(task=task,
-        query_probe_pool=[{"probe_id": "query-ba", "input": "ba"}],
-        maximum_support_fit_candidates=3, max_feedback_labels=1)
+        query_probe_pool=[{"probe_id": "query-ba", "input": "ba"},
+            {"probe_id": "query-ab", "input": "ab"}],
+        maximum_support_fit_candidates=3, max_feedback_labels=2)
+    initial_digests = [candidate["candidate_digest"]
+        for candidate in inventory["candidates"]]
     target_digest = next(candidate["candidate_digest"]
         for candidate in inventory["candidates"]
         if candidate["program"] == task["program"])
     summary = aggregate_custodian_coverage_diagnosis(rows=[{
-        "task": task, "inventory": inventory, "feedback_label_count": 1,
-        "surviving_candidate_digests": [target_digest],
+        "task": task, "inventory": inventory, "feedback_label_count": 2,
+        "survivor_candidate_digests_by_feedback_step": [
+            initial_digests, [target_digest]],
     }])
     assert summary["grammar_representable_task_count"] == 1
     assert summary["target_in_bounded_pool_task_count"] == 1
@@ -127,6 +131,18 @@ def test_custodian_summary_separates_coverage_and_feedback_survival():
     assert summary["target_survived_feedback_task_count"] == 1
     assert summary["survival_eligible_task_count"] == 1
     assert summary["post_feedback_ambiguous_task_count"] == 0
+    assert summary["feedback_step_counts"] == [
+        {"step_index": 0, "feedback_observed_task_count": 1,
+            "survival_eligible_task_count": 1,
+            "target_survived_task_count": 1,
+            "multiple_hypotheses_task_count": 1,
+            "post_feedback_ambiguous_task_count": 1},
+        {"step_index": 1, "feedback_observed_task_count": 1,
+            "survival_eligible_task_count": 1,
+            "target_survived_task_count": 1,
+            "multiple_hypotheses_task_count": 0,
+            "post_feedback_ambiguous_task_count": 0},
+    ]
     assert summary["target_programs_revealed"] is False
     assert "task_id" not in summary and "candidate_digest" not in summary
 
@@ -147,7 +163,7 @@ def test_budget_exhaustion_is_distinct_from_grammar_and_pool_coverage():
     assert inventory["query_arm_eligible"] is False
     summary = aggregate_custodian_coverage_diagnosis(rows=[{
         "task": task, "inventory": inventory, "feedback_label_count": 0,
-        "surviving_candidate_digests": [],
+        "survivor_candidate_digests_by_feedback_step": [],
     }])
     assert summary["grammar_representable_task_count"] == 1
     assert summary["target_in_bounded_pool_task_count"] == 0
@@ -168,7 +184,7 @@ def test_pool_limit_is_distinct_from_search_budget_and_grammar_absence():
         max_candidate_evaluations=5000)
     summary = aggregate_custodian_coverage_diagnosis(rows=[{
         "task": task, "inventory": inventory, "feedback_label_count": 0,
-        "surviving_candidate_digests": [],
+        "survivor_candidate_digests_by_feedback_step": [],
     }])
     assert inventory["candidate_pool_status"] == "support_fit_pool_limit_reached"
     assert inventory["grammar_representable"] is True
@@ -199,7 +215,7 @@ def test_complete_pool_separates_grammar_absence_from_search_budget():
     assert inventory["target_in_bounded_pool"] is False
     summary = aggregate_custodian_coverage_diagnosis(rows=[{
         "task": task, "inventory": inventory, "feedback_label_count": 0,
-        "surviving_candidate_digests": [],
+        "survivor_candidate_digests_by_feedback_step": [],
     }])
     assert summary["grammar_unrepresentable_task_count"] == 1
     assert summary["target_absent_due_grammar_limit_task_count"] == 1
