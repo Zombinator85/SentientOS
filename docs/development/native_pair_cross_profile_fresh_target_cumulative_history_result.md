@@ -8,7 +8,7 @@ The target profile uses a new text vocabulary and a distinct profile digest. The
 
 The study reused the signed 12-record source bank from the earlier native pair cycle, with six records per ordered pair. Its source profile differs from this target profile. The target strategy was frozen to oppose the source bank's preferred strategy, making generation 0 a deliberate negative-transfer test. Source attempts were not rerun.
 
-The saved audit verified all 36 detached signatures, the protocol, freeze, roster, summary, and generation-receipt digests, matched task bindings, and the append-only cumulative-history chain. All 50 protocol-pinned files matched their recorded digests; the pinned implementation commit is in current `main`. The sealed answer key's file digest matched the signed roster and its permissions were owner-only. No answer values or task inputs are included in the signed public summary.
+A later provenance audit verified all 39 stored detached signatures, recomputed the protocol, freeze, roster, and summary digests, and checked all 50 protocol-pinned files against the exact pinned implementation commit and frozen cohort snapshot. The pinned commit itself is not an ancestor of current `main`; its parent is. Of the 50 pins, 49 match current `main` byte-for-byte. The remaining file, `work/history_guided_bounded_composition.py`, differs only by a later addition allowing `boolean` output types; this cohort's output type is `sequence_text`. The earlier statement that the pinned implementation commit itself is in current `main` was imprecise. The sealed answer key's file digest matched the signed roster and its permissions were owner-only. No answer values or task inputs are included in the signed public summary.
 
 Public evidence bindings:
 
