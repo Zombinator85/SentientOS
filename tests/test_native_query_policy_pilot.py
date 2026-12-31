@@ -398,11 +398,16 @@ def test_oracle_score_route_signs_independent_heldout_score_counts():
         _process_native_query_policy_pilot_score,
     )
     from tools.score_boolean_procedure_cycle_independent import (
-        PROGRAM_RESPONSE_SCHEMA, boolean_procedure_task_digest,
+        boolean_procedure_task_digest,
     )
     from work.native_query_policy_pilot import _digest as pilot_digest
     from work.binary_policy_history_baseline_scorer import (
         build_binary_policy_history_empty_history_selection,
+        verify_binary_policy_history_feedback_receipt,
+    )
+    from work.binary_policy_history_acquisition import (
+        advance_binary_policy_history_acquisition_session,
+        begin_binary_policy_history_acquisition_session,
     )
 
     task = _task()
@@ -411,7 +416,7 @@ def test_oracle_score_route_signs_independent_heldout_score_counts():
         query_probe_pools={task_digest: [
             {"probe_id": "query-ba", "input": "ba"},
             {"probe_id": "query-ab", "input": "ab"}]},
-        maximum_support_fit_candidates=3, max_feedback_labels=1,
+        maximum_support_fit_candidates=3, max_feedback_labels=2,
         max_candidate_evaluations=5000,
         protocol_digest="sha256:" + "a" * 64,
         scorer_software_digest=current_query_policy_pilot_scorer_digest(),
@@ -425,20 +430,69 @@ def test_oracle_score_route_signs_independent_heldout_score_counts():
         acquisition_probe_pool=arm["acquisition_probe_pool"], task=task,
         freeze_digest=bundle["freeze"]["freeze_digest"],
         default_strategy_id=policy_id)
-    receipt_semantic = {"task_digest": task_digest,
-        "task_family_id": task["task_family_id"],
-        "selected_query_policy_id": policy_id,
-        "policy_selection_receipt_digest": selection[
-            "selection_receipt_digest"],
-        "feedback_label_count": 0, "feedback_records": []}
-    receipt = {**receipt_semantic,
-        "acquisition_digest": pilot_digest(receipt_semantic)}
-    response = {"schema_version": PROGRAM_RESPONSE_SCHEMA,
-        "task_digest": task_digest, "status": "candidate",
-        "candidate_program": task["program"]}
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    step = advance_binary_policy_history_acquisition_session(
+        session=begin_binary_policy_history_acquisition_session(
+            task_digest=task_digest, task_family_id=task["task_family_id"],
+            candidates=arm["candidates"],
+            acquisition_probe_pool=arm["acquisition_probe_pool"],
+            selected_query_policy_id=policy_id,
+            policy_selection_receipt_digest=selection[
+                "selection_receipt_digest"], max_feedback_labels=2))
+    feedback_packets = []
+    sequence_index = 0
+    while step["feedback_request"] is not None:
+        inner = create_matched_query_policy_feedback_packet(task=task,
+            inventory=inventory,
+            freeze_digest=bundle["freeze"]["freeze_digest"],
+            selected_query_policy_id=policy_id,
+            policy_selection_receipt_digest=selection[
+                "selection_receipt_digest"],
+            query=step["feedback_request"]["query"],
+            sequence_index=sequence_index,
+            protocol_digest=bundle["freeze"]["protocol_digest"],
+            scorer_software_digest=bundle["freeze"][
+                "scorer_software_digest"], signing_key_id="native-query-test-key",
+            signer=private_key.sign, public_key=public_key,
+            prior_feedback_packets=[row["feedback_packet"]
+                for row in feedback_packets])
+        outer_semantic = {"schema_version":
+                "sentientos.binary_policy_history_baseline_feedback_result:v1",
+            "action": "binary_history_feedback",
+            "freeze_digest": bundle["freeze"]["freeze_digest"],
+            "task_digest": task_digest,
+            "task_family_id": task["task_family_id"],
+            "selected_query_policy_id": policy_id,
+            "policy_selection_receipt_digest": selection[
+                "selection_receipt_digest"],
+            "sequence_index": sequence_index,
+            "history_condition": "no-history", "source_close_digest": None,
+            "prior_generation_close_digests": [],
+            "feedback_packet": inner,
+            "target_output_value_accessed": False, "authority": False}
+        outer = {**outer_semantic,
+            "packet_digest": pilot_digest(outer_semantic)}
+        feedback_packets.append(outer)
+
+        def verify_feedback(*, evidence_ref, expected_bindings):
+            return verify_binary_policy_history_feedback_receipt(
+                evidence_ref=evidence_ref,
+                expected_bindings=expected_bindings, receipt=inner["receipt"],
+                protocol_digest=bundle["freeze"]["protocol_digest"],
+                scorer_software_digest=bundle["freeze"][
+                    "scorer_software_digest"],
+                signing_key_id="native-query-test-key", public_key=public_key)
+
+        step = advance_binary_policy_history_acquisition_session(
+            session=step["session"], feedback=inner["feedback"],
+            feedback_evidence_verifier=verify_feedback)
+        sequence_index += 1
+    response = step["response"]
     runner_semantic = {"schema_version":
             "sentientos.binary_policy_history_runner_output:v1",
-        "action": "begin", "arm_condition": "no-history",
+        "action": "advance", "arm_condition": "no-history",
         "task_digest": task_digest,
         "protocol_digest": bundle["freeze"]["protocol_digest"],
         "scorer_software_digest": bundle["freeze"][
@@ -446,15 +500,12 @@ def test_oracle_score_route_signs_independent_heldout_score_counts():
         "signing_key_id": "native-query-test-key",
         "policy_selection_receipt_digest": selection[
             "selection_receipt_digest"],
-        "status": "candidate", "response": response,
-        "session": {}, "feedback_request": None,
-        "acquisition_receipt": receipt,
+        "status": response["status"], "response": response,
+        "session": step["session"], "feedback_request": None,
+        "acquisition_receipt": step["acquisition_receipt"],
         "target_output_value_accessed": False, "authority": False}
     runner = {**runner_semantic,
         "packet_digest": pilot_digest(runner_semantic)}
-    private_key = Ed25519PrivateKey.generate()
-    public_key = private_key.public_key().public_bytes(
-        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     request = {"schema_version":
             "sentientos.native_query_policy_pilot_score_request:v1",
         "action": "native_query_policy_pilot_score",
@@ -463,7 +514,7 @@ def test_oracle_score_route_signs_independent_heldout_score_counts():
         "selected_query_policy_id": policy_id,
         "policy_selection_receipt_digest": selection[
             "selection_receipt_digest"],
-        "runner_packet": runner}
+        "runner_packet": runner, "feedback_packets": feedback_packets}
     packet = _process_native_query_policy_pilot_score(request=request,
         bundle=bundle, key=private_key,
         signing_key_id="native-query-test-key", oracle_public_key=public_key)
@@ -475,20 +526,23 @@ def test_oracle_score_route_signs_independent_heldout_score_counts():
         "heldout_accuracy_denominator"] == 1
     assert packet["heldout_answers_accessed"] is True
     assert packet["answer_values_revealed"] is False
+    tampered_feedback = copy.deepcopy(feedback_packets)
+    tampered_feedback[0]["feedback_packet"]["feedback"][
+        "target_output_matches_prediction"] = not tampered_feedback[0][
+            "feedback_packet"]["feedback"]["target_output_matches_prediction"]
+    outer_semantic = {key: value for key, value in tampered_feedback[0].items()
+        if key != "packet_digest"}
+    tampered_feedback[0]["packet_digest"] = pilot_digest(outer_semantic)
+    from tools.score_boolean_procedure_cycle_packets import (
+        CycleOraclePacketError,
+    )
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_query_policy_pilot_runner_replay_invalid"):
+        _process_native_query_policy_pilot_score(
+            request={**request, "feedback_packets": tampered_feedback},
+            bundle=bundle, key=private_key,
+            signing_key_id="native-query-test-key", oracle_public_key=public_key)
 
-    invalid_response = {**response, "candidate_program": [
-        {"op": "text_contains_literal", "value": "b"}]}
-    invalid_runner_semantic = {**runner_semantic,
-        "response": invalid_response}
-    invalid_runner = {**invalid_runner_semantic,
-        "packet_digest": pilot_digest(invalid_runner_semantic)}
-    invalid_request = {**request, "runner_packet": invalid_runner}
-    rejected_packet = _process_native_query_policy_pilot_score(
-        request=invalid_request, bundle=bundle, key=private_key,
-        signing_key_id="native-query-test-key", oracle_public_key=public_key)
-    assert rejected_packet["candidate_qualified"] is False
-    assert rejected_packet["heldout_score_packet"] is None
-    assert rejected_packet["heldout_answers_accessed"] is False
 
 
 def test_oracle_packet_route_replays_query_against_sealed_dynamic_bundle():

@@ -466,6 +466,7 @@ def run_binary_policy_history_task(*, runtime: Any, request_prefix: str,
         "selected_query_policy_id": selected_query_policy_id,
         "policy_selection_receipt_digest": policy_selection_receipt_digest,
         "feedback_label_count": sequence_index,
+        "feedback_packets": [dict(row) for row in prior_feedback_packets],
         "process_costs": costs}
 
 

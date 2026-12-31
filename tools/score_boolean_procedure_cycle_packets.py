@@ -5208,11 +5208,17 @@ def _process_native_query_policy_pilot_score(*, request: Mapping[str, Any],
     )
     from work.binary_policy_history_baseline_scorer import (
         build_binary_policy_history_empty_history_selection,
+        verify_binary_policy_history_feedback_receipt,
+    )
+    from work.binary_policy_history_acquisition import (
+        advance_binary_policy_history_acquisition_session,
+        begin_binary_policy_history_acquisition_session,
     )
 
     fields = {"schema_version", "action", "freeze_digest", "task_digest",
         "task_family_id", "selected_query_policy_id",
-        "policy_selection_receipt_digest", "runner_packet"}
+        "policy_selection_receipt_digest", "runner_packet",
+        "feedback_packets"}
     if (not isinstance(request, Mapping) or set(request) != fields
             or request.get("schema_version") !=
                 "sentientos.native_query_policy_pilot_score_request:v1"
@@ -5223,6 +5229,7 @@ def _process_native_query_policy_pilot_score(*, request: Mapping[str, Any],
             or request.get("selected_query_policy_id") not in QUERY_POLICY_IDS
             or not _valid_digest(request.get("policy_selection_receipt_digest"))
             or not isinstance(request.get("runner_packet"), Mapping)
+            or not isinstance(request.get("feedback_packets"), list)
             or not isinstance(bundle, Mapping)
             or bundle.get("schema_version") != PILOT_BUNDLE_SCHEMA
             or not isinstance(oracle_public_key, bytes)
@@ -5313,6 +5320,8 @@ def _process_native_query_policy_pilot_score(*, request: Mapping[str, Any],
     if (not isinstance(receipt.get("feedback_records"), list)
             or len(receipt["feedback_records"])
                 != receipt["feedback_label_count"]
+            or len(request["feedback_packets"])
+                != receipt["feedback_label_count"]
             or receipt.get("acquisition_digest") != _digest({
                 key: value for key, value in receipt.items()
                 if key != "acquisition_digest"})
@@ -5321,6 +5330,82 @@ def _process_native_query_policy_pilot_score(*, request: Mapping[str, Any],
                 != request["task_digest"]):
         raise CycleOraclePacketError(
             "cycle_oracle_query_policy_pilot_score_receipt_invalid")
+    try:
+        replay = advance_binary_policy_history_acquisition_session(
+            session=begin_binary_policy_history_acquisition_session(
+                task_digest=request["task_digest"],
+                task_family_id=request["task_family_id"],
+                candidates=arm["candidates"],
+                acquisition_probe_pool=arm["acquisition_probe_pool"],
+                selected_query_policy_id=policy_id,
+                policy_selection_receipt_digest=request[
+                    "policy_selection_receipt_digest"],
+                max_feedback_labels=inventory["max_feedback_labels"]))
+        for index, outer_packet in enumerate(request["feedback_packets"]):
+            outer_fields = {"schema_version", "action", "freeze_digest",
+                "task_digest", "task_family_id", "selected_query_policy_id",
+                "policy_selection_receipt_digest", "sequence_index",
+                "history_condition", "source_close_digest",
+                "prior_generation_close_digests", "feedback_packet",
+                "target_output_value_accessed", "authority", "packet_digest"}
+            if (not isinstance(outer_packet, Mapping)
+                    or set(outer_packet) != outer_fields
+                    or outer_packet.get("schema_version") !=
+                        "sentientos.binary_policy_history_baseline_feedback_result:v1"
+                    or outer_packet.get("action") != "binary_history_feedback"
+                    or outer_packet.get("freeze_digest")
+                        != request["freeze_digest"]
+                    or outer_packet.get("task_digest")
+                        != request["task_digest"]
+                    or outer_packet.get("task_family_id")
+                        != request["task_family_id"]
+                    or outer_packet.get("selected_query_policy_id") != policy_id
+                    or outer_packet.get("policy_selection_receipt_digest")
+                        != request["policy_selection_receipt_digest"]
+                    or outer_packet.get("sequence_index") != index
+                    or outer_packet.get("history_condition") != "no-history"
+                    or outer_packet.get("source_close_digest") is not None
+                    or outer_packet.get("prior_generation_close_digests") != []
+                    or outer_packet.get("target_output_value_accessed") is not False
+                    or outer_packet.get("authority") is not False
+                    or outer_packet.get("packet_digest") != _digest({
+                        key: value for key, value in outer_packet.items()
+                        if key != "packet_digest"})):
+                raise ValueError("query_policy_pilot_feedback_packet_invalid")
+            signed_feedback = outer_packet["feedback_packet"]
+            if (not isinstance(signed_feedback, Mapping)
+                    or set(signed_feedback) != {"schema_version", "feedback",
+                        "receipt", "raw_target_output_released", "authority"}
+                    or signed_feedback.get("schema_version") !=
+                        "sentientos.binary_policy_history_oracle_feedback:v1"
+                    or signed_feedback.get("raw_target_output_released") is not False
+                    or signed_feedback.get("authority") is not False
+                    or not isinstance(signed_feedback.get("feedback"), Mapping)
+                    or not isinstance(signed_feedback.get("receipt"), Mapping)):
+                raise ValueError("query_policy_pilot_feedback_packet_invalid")
+
+            def verify_feedback(*, evidence_ref: Mapping[str, Any],
+                    expected_bindings: Mapping[str, Any]) -> Mapping[str, Any]:
+                return verify_binary_policy_history_feedback_receipt(
+                    evidence_ref=evidence_ref,
+                    expected_bindings=expected_bindings,
+                    receipt=signed_feedback["receipt"],
+                    protocol_digest=freeze["protocol_digest"],
+                    scorer_software_digest=freeze["scorer_software_digest"],
+                    signing_key_id=signing_key_id, public_key=oracle_public_key)
+
+            replay = advance_binary_policy_history_acquisition_session(
+                session=replay["session"],
+                feedback=signed_feedback["feedback"],
+                feedback_evidence_verifier=verify_feedback)
+        if (replay.get("feedback_request") is not None
+                or replay.get("response") != runner.get("response")
+                or replay.get("session") != runner.get("session")
+                or replay.get("acquisition_receipt") != receipt):
+            raise ValueError("query_policy_pilot_runner_replay_mismatch")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise CycleOraclePacketError(
+            "cycle_oracle_query_policy_pilot_runner_replay_invalid") from exc
     try:
         qualification = score_boolean_procedure_cycle_qualification(task=task,
             response=runner["response"])
