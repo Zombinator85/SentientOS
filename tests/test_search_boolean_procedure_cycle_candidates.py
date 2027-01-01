@@ -169,6 +169,36 @@ def test_shared_prefix_execution_reuses_only_exact_prefix_states():
     assert counters["prefix_cache_entries"] == 4
 
 
+def test_shared_prefix_execution_reuses_precomputed_exact_digests():
+    first = {"op": "text_replace_after_token", "preceding_token": "a",
+        "target_token": "b", "replacement": ""}
+    second = {"op": "text_replace_after_token", "preceding_token": "b",
+        "target_token": "a", "replacement": "x"}
+    predicate = {"op": "text_length_parity", "parity": 0}
+    programs = ([first, predicate], [first, second, predicate])
+    cache = search.SharedPrefixExecutionCache(capacity=8)
+    input_value = "a b"
+    input_digest = search._digest(input_value)
+
+    observed = [cache.apply_with_digests(input_value, program,
+        input_digest=input_digest,
+        operation_digests=tuple(search._digest(operation)
+            for operation in program)) for program in programs]
+    expected = []
+    for program in programs:
+        value = input_value
+        for operation in program:
+            value = search._apply(value, operation)
+        expected.append(value)
+
+    assert observed == expected
+    assert cache.counters()["prefix_cache_hits"] == 1
+    with pytest.raises(ValueError,
+            match="cycle_candidate_prefix_cache_digest_invalid"):
+        cache.apply_with_digests(input_value, programs[0],
+            input_digest=input_digest, operation_digests=("invalid",))
+
+
 def test_shared_prefix_execution_falls_back_when_cache_is_full():
     first = {"op": "text_replace_after_token", "preceding_token": "a",
         "target_token": "b", "replacement": ""}
