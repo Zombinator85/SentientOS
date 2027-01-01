@@ -77,6 +77,19 @@ grammar limitation. If target candidates did not receive feedback, survival
 and post-feedback ambiguity are unobserved. Only custodian-side aggregate
 counts may leave the frozen cohort.
 
+## Retrospective custody status
+
+An answer-free local custody search on 2027-01-01 inspected protocol metadata
+only. None of 374 available `protocol.json` records declared an 84-target
+roster. The available active-query archives bind to different source cohorts
+and use an archive-retention protocol rather than the frozen inventory schema
+described above. No cohort-bound inventory and replay chain was identified
+that the current custodian diagnosis can verify. The 84-target retrospective
+therefore remains unscored: grammar representability, bounded-pool inclusion,
+per-feedback survival, and post-feedback ambiguity are all unknown. No target
+programs or answer values were disclosed, and no fresh query cohort should be
+created from this incomplete retrospective.
+
 Cost accounting must include the selector's distinct-program by query-probe
 evaluations, signed one-bit feedback replay, and any prediction-cache work.
 There are two existing execution paths, and their cache behavior differs.
