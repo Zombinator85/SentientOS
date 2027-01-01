@@ -14,6 +14,8 @@ from tools.boolean_procedure_cycle_library import (
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_BINDING_SCHEMA_V3,
+    TREATMENT_BINDING_SCHEMA_V4,
+    TREATMENT_BINDING_SCHEMA_V5,
     TREATMENT_BINDING_SCHEMA_V2,
     build_cycle_treatment_binding,
     create_cycle_treatment_attestation,
@@ -468,6 +470,82 @@ def test_v3_failure_conflict_arm_is_bound_and_reports_search_control_work():
     pending = record_treatment_proposal(state=state, proposal=proposal)
     assert pending["pending_candidate"]["failure_conflict_work"] == proposal[
         "failure_conflict_work"]
+
+
+def test_v4_fail_fast_arm_is_signed_and_costs_executed_support_rows():
+    release = _text_release()
+    primitive_binding, primitive_attestation, primitive_public = _signed_binding(
+        "primitive", release=release,
+        schema_version=TREATMENT_BINDING_SCHEMA_V3)
+    fast_binding, fast_attestation, fast_public = _signed_binding(
+        "fail_fast", release=release,
+        schema_version=TREATMENT_BINDING_SCHEMA_V4)
+
+    primitive = propose_treatment_candidate(
+        treatment_binding=primitive_binding,
+        treatment_attestation=primitive_attestation,
+        public_key=primitive_public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release,
+        max_candidate_evaluations=100)
+    fast = propose_treatment_candidate(
+        treatment_binding=fast_binding, treatment_attestation=fast_attestation,
+        public_key=fast_public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release,
+        max_candidate_evaluations=100)
+
+    assert fast["treatment_id"] == "fail_fast"
+    assert fast["arm_condition"] == primitive["arm_condition"]
+    assert fast["program_response"] == primitive["program_response"]
+    assert fast["candidate_evaluations"] == primitive["candidate_evaluations"]
+    assert fast["candidate_example_evaluations"] < primitive[
+        "candidate_example_evaluations"]
+    assert fast["proposal_digest"] != primitive["proposal_digest"]
+    state = new_cycle_treatment_state(
+        treatment_binding=fast_binding, treatment_attestation=fast_attestation,
+        public_key=fast_public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release)
+    pending = record_treatment_proposal(state=state, proposal=fast)
+    assert pending["pending_candidate"]["candidate_example_evaluations"] == fast[
+        "candidate_example_evaluations"]
+
+
+def test_v5_shared_prefix_arm_is_signed_and_persists_execution_costs():
+    release = _text_release()
+    fast_binding, fast_attestation, fast_public = _signed_binding(
+        "fail_fast", release=release,
+        schema_version=TREATMENT_BINDING_SCHEMA_V5)
+    shared_binding, shared_attestation, shared_public = _signed_binding(
+        "shared_prefix", release=release,
+        schema_version=TREATMENT_BINDING_SCHEMA_V5)
+
+    fast = propose_treatment_candidate(
+        treatment_binding=fast_binding, treatment_attestation=fast_attestation,
+        public_key=fast_public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release,
+        max_candidate_evaluations=100)
+    shared = propose_treatment_candidate(
+        treatment_binding=shared_binding,
+        treatment_attestation=shared_attestation, public_key=shared_public,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        acquisition_release=release, max_candidate_evaluations=100)
+
+    assert shared["treatment_id"] == "shared_prefix"
+    assert shared["program_response"] == fast["program_response"]
+    assert shared["candidate_evaluations"] == fast["candidate_evaluations"]
+    assert shared["candidate_example_evaluations"] == fast[
+        "candidate_example_evaluations"]
+    assert shared["shared_prefix_work"]["enabled"] is True
+    assert shared["shared_prefix_work"]["cache_capacity"] == 8192
+    assert (shared["shared_prefix_work"]["operator_applications"]
+        + shared["shared_prefix_work"]["operator_applications_avoided"] > 0)
+    state = new_cycle_treatment_state(
+        treatment_binding=shared_binding,
+        treatment_attestation=shared_attestation, public_key=shared_public,
+        scorer_software_digest=SCORER_DIGEST, signing_key_id=KEY_ID,
+        acquisition_release=release)
+    pending = record_treatment_proposal(state=state, proposal=shared)
+    assert pending["pending_candidate"]["shared_prefix_work"] == shared[
+        "shared_prefix_work"]
 
 
 def test_text_treatment_uses_text_to_boolean_retained_procedure():

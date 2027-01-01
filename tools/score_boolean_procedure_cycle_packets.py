@@ -23,11 +23,15 @@ from typing import Any
 
 from tools.cognition_cycle_os_boundary_contract import (
     FAILURE_CONFLICT_V3_ARMS,
+    FAIL_FAST_V4_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
+    SHARED_PREFIX_V5_ARMS,
 )
 from tools.cognition_cycle_paths import cycle_root
 from tools.prepare_cognition_cycle_frozen_cohorts import (
     FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA,
+    FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA,
+    SHARED_PREFIX_SUPPORT_PILOT_FREEZE_SCHEMA,
     NO_LIBRARY_SOURCE_ARCHIVE,
 )
 from tools import score_boolean_procedure_cycle_independent as cycle_scorer
@@ -58,7 +62,11 @@ from tools.boolean_procedure_cycle_strategy_policy import (
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V2,
     TREATMENT_ARM_CONDITION_V3,
+    TREATMENT_ARM_CONDITION_V4,
+    TREATMENT_ARM_CONDITION_V5,
     TREATMENT_BINDING_SCHEMA_V3,
+    TREATMENT_BINDING_SCHEMA_V4,
+    TREATMENT_BINDING_SCHEMA_V5,
     TREATMENT_BINDING_SCHEMA_V2,
     create_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
@@ -115,6 +123,10 @@ TREATMENT_GENERATION_CLOSE_SCHEMA_V2 = (
     "sentientos.boolean_procedure_cycle_treatment_generation_close:v2")
 TREATMENT_GENERATION_CLOSE_SCHEMA_V3 = (
     "sentientos.boolean_procedure_cycle_treatment_generation_close:v3")
+TREATMENT_GENERATION_CLOSE_SCHEMA_V4 = (
+    "sentientos.boolean_procedure_cycle_treatment_generation_close:v4")
+TREATMENT_GENERATION_CLOSE_SCHEMA_V5 = (
+    "sentientos.boolean_procedure_cycle_treatment_generation_close:v5")
 FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v4"
 SEQUENCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v5"
 EXTERNAL_SEQUENCE_FREEZE_SCHEMA = (
@@ -144,6 +156,8 @@ _TREATMENT_SLUGS = {
     "stitch_abstraction": "treat-stitch",
     **PROCEDURE_HISTORY_V2_ARMS,
     **FAILURE_CONFLICT_V3_ARMS,
+    **FAIL_FAST_V4_ARMS,
+    **SHARED_PREFIX_V5_ARMS,
 }
 _SCORER_FILES = (
     "tools/boolean_procedure_cycle_strategy_policy.py",
@@ -537,6 +551,10 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
             "cycle_oracle_treatment_binding_invalid") from exc
     treatment_id = binding["treatment_id"]
     arm_condition_map = (
+        TREATMENT_ARM_CONDITION_V5
+        if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V5 else
+        TREATMENT_ARM_CONDITION_V4
+        if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V4 else
         TREATMENT_ARM_CONDITION_V3
         if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V3 else
         TREATMENT_ARM_CONDITION_V2
@@ -561,6 +579,8 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
         "candidate_evaluations", "candidate_example_evaluations", "authority"}
     if treatment_id == "failure_conflict":
         runner_fields.add("failure_conflict_work")
+    if treatment_id == "shared_prefix":
+        runner_fields.add("shared_prefix_work")
     if (not isinstance(runner_packet, Mapping)
             or set(runner_packet) != runner_fields
             or runner_packet.get("schema_version")
@@ -617,6 +637,29 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
                 or type(failure_work.get("budget_exhausted")) is not bool):
             raise CycleOraclePacketError(
                 "cycle_oracle_treatment_failure_work_invalid")
+    if treatment_id == "shared_prefix":
+        prefix_work = runner_packet.get("shared_prefix_work")
+        prefix_fields = {"enabled", "cache_capacity", "cache_entries",
+            "cache_hits", "cache_misses", "capacity_bypasses",
+            "operator_applications", "operator_applications_avoided",
+            "operator_applications_without_cache"}
+        if (not isinstance(prefix_work, Mapping)
+                or set(prefix_work) != prefix_fields
+                or prefix_work.get("enabled") is not True
+                or any(type(prefix_work.get(field)) is not int
+                    or prefix_work[field] < 0
+                    for field in prefix_fields - {"enabled"})
+                or prefix_work["cache_capacity"] < 1
+                or prefix_work["cache_entries"] > prefix_work["cache_capacity"]
+                or prefix_work["cache_hits"] + prefix_work["cache_misses"]
+                    != runner_packet["candidate_example_evaluations"]
+                or prefix_work["capacity_bypasses"]
+                    > prefix_work["operator_applications"]
+                or prefix_work["operator_applications"]
+                    + prefix_work["operator_applications_avoided"]
+                    != prefix_work["operator_applications_without_cache"]):
+            raise CycleOraclePacketError(
+                "cycle_oracle_treatment_shared_prefix_work_invalid")
     response = runner_packet.get("program_response")
     if (not isinstance(response, Mapping)
             or set(response) != {"schema_version", "task_digest", "status",
@@ -699,6 +742,14 @@ def close_treatment_generation_packet(*, cohort: Mapping[str, Any],
         treatment_ids = ("primitive", "failure_conflict")
         arm_condition_map = TREATMENT_ARM_CONDITION_V3
         close_schema = TREATMENT_GENERATION_CLOSE_SCHEMA_V3
+    elif treatment_version == "v4":
+        treatment_ids = ("primitive", "fail_fast")
+        arm_condition_map = TREATMENT_ARM_CONDITION_V4
+        close_schema = TREATMENT_GENERATION_CLOSE_SCHEMA_V4
+    elif treatment_version == "v5":
+        treatment_ids = ("primitive", "fail_fast", "shared_prefix")
+        arm_condition_map = TREATMENT_ARM_CONDITION_V5
+        close_schema = TREATMENT_GENERATION_CLOSE_SCHEMA_V5
     else:
         raise CycleOraclePacketError(
             "cycle_oracle_treatment_generation_version_invalid")
@@ -1071,7 +1122,11 @@ def verify_treatment_generation_close_attestation(*,
             ["primitive", "retained_static", "retained_cumulative"]
             if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V2 else
             ["primitive", "failure_conflict"]
-            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V3 else None)
+            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V3 else
+            ["primitive", "fail_fast"]
+            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V4 else
+            ["primitive", "fail_fast", "shared_prefix"]
+            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V5 else None)
         if (not isinstance(close_receipt, Mapping)
                 or set(close_receipt) != receipt_fields
                 or expected_treatments is None
@@ -1079,7 +1134,9 @@ def verify_treatment_generation_close_attestation(*,
                 or close_receipt.get("schema_version") not in {
                     TREATMENT_GENERATION_CLOSE_SCHEMA_V1,
                     TREATMENT_GENERATION_CLOSE_SCHEMA_V2,
-                    TREATMENT_GENERATION_CLOSE_SCHEMA_V3}
+                    TREATMENT_GENERATION_CLOSE_SCHEMA_V3,
+                    TREATMENT_GENERATION_CLOSE_SCHEMA_V4,
+                    TREATMENT_GENERATION_CLOSE_SCHEMA_V5}
                 or close_receipt.get("cohort_digest") != cohort_digest
                 or not _valid_digest(cohort_digest)
                 or not _valid_digest(protocol_digest)
@@ -4188,17 +4245,25 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
     external_sequence = schema_version == EXTERNAL_SEQUENCE_FREEZE_SCHEMA
     failure_conflict_no_library = (
         schema_version == FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA)
+    fail_fast_support_no_library = (
+        schema_version == FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA)
+    shared_prefix_support_no_library = (
+        schema_version == SHARED_PREFIX_SUPPORT_PILOT_FREEZE_SCHEMA)
     fields = (common_fields | {"sequence_depth_audit", "source_mode",
         "external_source_evidence_digest"} if external_sequence else
         common_fields | {"sequence_depth_audit"}
             if schema_version == SEQUENCE_FREEZE_SCHEMA else
-        common_fields | {"source_mode"} if failure_conflict_no_library else
+        common_fields | {"source_mode"}
+            if (failure_conflict_no_library or fail_fast_support_no_library
+                or shared_prefix_support_no_library) else
         common_fields)
     files = freeze.get("implementation_file_digests")
     if (set(freeze) != fields
             or schema_version not in {FREEZE_SCHEMA, SEQUENCE_FREEZE_SCHEMA,
                 EXTERNAL_SEQUENCE_FREEZE_SCHEMA,
-                FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA}
+                FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA,
+                FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA,
+                SHARED_PREFIX_SUPPORT_PILOT_FREEZE_SCHEMA}
             or freeze.get("cohort_digest") != _digest(cohort)
             or freeze.get("seed_cohort_digest") != _digest(seed_cohort)
             or not _valid_digest(freeze.get("source_archive_digest"))
@@ -4208,7 +4273,21 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
                     or freeze.get("source_close_digest") is not None
                     or freeze.get("source_mode")
                         != "empty_procedure_archive"))
+            or (fail_fast_support_no_library
+                and (freeze.get("source_archive_digest")
+                        != _digest(NO_LIBRARY_SOURCE_ARCHIVE)
+                    or freeze.get("source_close_digest") is not None
+                    or freeze.get("source_mode")
+                        != "empty_procedure_archive"))
+            or (shared_prefix_support_no_library
+                and (freeze.get("source_archive_digest")
+                        != _digest(NO_LIBRARY_SOURCE_ARCHIVE)
+                    or freeze.get("source_close_digest") is not None
+                    or freeze.get("source_mode")
+                        != "empty_procedure_archive"))
             or (not external_sequence and not failure_conflict_no_library
+                and not fail_fast_support_no_library
+                and not shared_prefix_support_no_library
                 and not _valid_digest(freeze.get("source_close_digest")))
             or (external_sequence
                 and (freeze.get("source_close_digest") is not None
@@ -4403,12 +4482,20 @@ def _process_request(*, request: Mapping[str, Any],
     if request.get("action") in {
             "treatment_generation_close",
             "procedure_history_generation_close_v2",
-            "failure_conflict_generation_close_v3"}:
+            "failure_conflict_generation_close_v3",
+            "fail_fast_generation_close_v4",
+            "shared_prefix_generation_close_v5"}:
         treatment_version = ("v2" if request.get("action")
             == "procedure_history_generation_close_v2" else
             "v3" if request.get("action")
-            == "failure_conflict_generation_close_v3" else "v1")
+            == "failure_conflict_generation_close_v3" else
+            "v4" if request.get("action")
+            == "fail_fast_generation_close_v4" else
+            "v5" if request.get("action")
+            == "shared_prefix_generation_close_v5" else "v1")
         treatment_arm_map = (
+            TREATMENT_ARM_CONDITION_V5 if treatment_version == "v5" else
+            TREATMENT_ARM_CONDITION_V4 if treatment_version == "v4" else
             TREATMENT_ARM_CONDITION_V3 if treatment_version == "v3" else
             TREATMENT_ARM_CONDITION_V2 if treatment_version == "v2" else
             TREATMENT_ARM_CONDITION)

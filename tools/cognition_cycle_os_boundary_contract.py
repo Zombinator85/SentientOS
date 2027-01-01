@@ -39,6 +39,18 @@ FAILURE_CONFLICT_V3_ARMS = {
     "failure_conflict": "fail-conflict-v3",
 }
 
+# The fail-fast baseline gets a separate least-privilege identity, request
+# inbox, response channel, and learner state from the full-row primitive arm.
+FAIL_FAST_V4_ARMS = {
+    "fail_fast": "fail-fast-v4",
+}
+
+# The shared-prefix treatment gets its own request/response channel, process
+# identity, and learner state for the matched v5 search-control comparison.
+SHARED_PREFIX_V5_ARMS = {
+    "shared_prefix": "shared-prefix-v5",
+}
+
 # Main-cycle library arms receive one answer-free inventory each. The
 # per-arm subdirectory is owned by the custodian and grouped to that arm's
 # existing sc-in identity; library arms do not gain cross-arm file access.

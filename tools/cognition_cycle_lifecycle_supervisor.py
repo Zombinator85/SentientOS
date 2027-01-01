@@ -28,6 +28,8 @@ from tools.boolean_procedure_cycle_strategy_policy import (
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V2,
     TREATMENT_ARM_CONDITION_V3,
+    TREATMENT_ARM_CONDITION_V4,
+    TREATMENT_ARM_CONDITION_V5,
     build_cycle_treatment_binding,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
@@ -38,7 +40,9 @@ from tools.boolean_procedure_cycle_treatment_runner import (
 )
 from tools.cognition_cycle_os_boundary_contract import (
     FAILURE_CONFLICT_V3_ARMS,
+    FAIL_FAST_V4_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
+    SHARED_PREFIX_V5_ARMS,
 )
 from tools.prepare_cognition_cycle_cohort import (
     COHORT_FAMILIES,
@@ -110,6 +114,22 @@ PROCEDURE_HISTORY_LIFECYCLE_STAGES = tuple(
 FAILURE_CONFLICT_LIFECYCLE_STAGES = (
     "failure_conflict_preflight_passed",
     "failure_conflict_cohort_frozen",
+    "generation_0_closed",
+    "generation_1_closed",
+    "generation_2_closed",
+    "lifecycle_reduced",
+)
+FAIL_FAST_SUPPORT_LIFECYCLE_STAGES = (
+    "fail_fast_support_preflight_passed",
+    "fail_fast_support_cohort_frozen",
+    "generation_0_closed",
+    "generation_1_closed",
+    "generation_2_closed",
+    "lifecycle_reduced",
+)
+SHARED_PREFIX_SUPPORT_LIFECYCLE_STAGES = (
+    "shared_prefix_support_preflight_passed",
+    "shared_prefix_support_cohort_frozen",
     "generation_0_closed",
     "generation_1_closed",
     "generation_2_closed",
@@ -309,6 +329,8 @@ _TREATMENT_SLUGS = {
     "stitch_abstraction": "treat-stitch",
     **PROCEDURE_HISTORY_V2_ARMS,
     **FAILURE_CONFLICT_V3_ARMS,
+    **FAIL_FAST_V4_ARMS,
+    **SHARED_PREFIX_V5_ARMS,
 }
 _TREATMENT_ARM_CONDITION = {
     "primitive": "no-library-no-history",
@@ -317,7 +339,8 @@ _TREATMENT_ARM_CONDITION = {
 }
 _TREATMENT_ARM_CONDITION_ALL = {
     **_TREATMENT_ARM_CONDITION, **TREATMENT_ARM_CONDITION_V2,
-    **TREATMENT_ARM_CONDITION_V3}
+    **TREATMENT_ARM_CONDITION_V3, **TREATMENT_ARM_CONDITION_V4,
+    **TREATMENT_ARM_CONDITION_V5}
 
 
 class CognitionCycleLifecycleError(ValueError):
@@ -380,7 +403,9 @@ def _validate_checkpoint_value(*, checkpoint: Any) -> dict[str, Any]:
                 tuple(EXTERNAL_SOURCE_LIFECYCLE_STAGES),
                 tuple(TREATMENT_LIFECYCLE_STAGES),
                 tuple(PROCEDURE_HISTORY_LIFECYCLE_STAGES),
-                tuple(FAILURE_CONFLICT_LIFECYCLE_STAGES)}
+                tuple(FAILURE_CONFLICT_LIFECYCLE_STAGES),
+                tuple(FAIL_FAST_SUPPORT_LIFECYCLE_STAGES),
+                tuple(SHARED_PREFIX_SUPPORT_LIFECYCLE_STAGES)}
             or len(completed) > len(stage_plan)
             or completed != stage_plan[:len(completed)]
             or not isinstance(evidence, Mapping)
@@ -437,7 +462,9 @@ def new_lifecycle_checkpoint(*, protocol_digest: str,
                 tuple(EXTERNAL_SOURCE_LIFECYCLE_STAGES),
                 tuple(TREATMENT_LIFECYCLE_STAGES),
                 tuple(PROCEDURE_HISTORY_LIFECYCLE_STAGES),
-                tuple(FAILURE_CONFLICT_LIFECYCLE_STAGES)}):
+                    tuple(FAILURE_CONFLICT_LIFECYCLE_STAGES),
+                    tuple(FAIL_FAST_SUPPORT_LIFECYCLE_STAGES),
+                    tuple(SHARED_PREFIX_SUPPORT_LIFECYCLE_STAGES)}):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_stage_plan_invalid")
     return _seal_checkpoint({
@@ -996,7 +1023,9 @@ class CycleLifecycleRuntime:
             external_source_evidence_digest: str | None = None,
             include_stitch_treatment_comparison: bool = False,
             include_procedure_history_treatment: bool = False,
-            failure_conflict_pilot: bool = False
+            failure_conflict_pilot: bool = False,
+            fail_fast_support_pilot: bool = False,
+            shared_prefix_support_pilot: bool = False
             ) -> dict[str, Any]:
         """Run the disposable sentinel preflight before any cohort stage."""
         import contextlib
@@ -1006,19 +1035,33 @@ class CycleLifecycleRuntime:
         from tools.preflight_cognition_cycle_os_boundary import (
             RUNNER_ARMS, preflight)
 
-        if type(failure_conflict_pilot) is not bool:
+        if (type(failure_conflict_pilot) is not bool
+                or type(fail_fast_support_pilot) is not bool
+                or type(shared_prefix_support_pilot) is not bool
+                or sum((failure_conflict_pilot, fail_fast_support_pilot,
+                    shared_prefix_support_pilot)) > 1):
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_failure_conflict_preflight_mode_invalid")
-        if failure_conflict_pilot:
+        if (failure_conflict_pilot or fail_fast_support_pilot
+                or shared_prefix_support_pilot):
             if (external_source_evidence_digest is not None
                     or include_stitch_treatment_comparison
                     or include_procedure_history_treatment):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_failure_conflict_preflight_mode_invalid")
             from tools.prepare_cognition_cycle_frozen_cohorts import (
-                failure_conflict_pilot_protocol_plan)
-            protocol_digest = failure_conflict_pilot_protocol_plan(
-                repository_root=self.repository_root)["protocol_digest"]
+                fail_fast_support_pilot_protocol_plan,
+                failure_conflict_pilot_protocol_plan,
+                shared_prefix_support_pilot_protocol_plan,
+            )
+            plan = (shared_prefix_support_pilot_protocol_plan(
+                repository_root=self.repository_root)
+                if shared_prefix_support_pilot else
+                fail_fast_support_pilot_protocol_plan(
+                repository_root=self.repository_root) if fail_fast_support_pilot
+                else failure_conflict_pilot_protocol_plan(
+                    repository_root=self.repository_root))
+            protocol_digest = plan["protocol_digest"]
         else:
             protocol_digest = build_lifecycle_protocol_plan(
                 repository_root=self.repository_root,
@@ -1951,7 +1994,8 @@ class CycleLifecycleRuntime:
         treatment_id = binding["treatment_id"]
         task_digest = acquisition_release.get("task_digest")
         material_ok = (
-            (treatment_id in {"primitive", "failure_conflict"}
+            (treatment_id in {"primitive", "failure_conflict", "fail_fast",
+                    "shared_prefix"}
                 and library_inventory is None and stitch_template is None)
             or (treatment_id in {"retained_procedure", "retained_static",
                     "retained_cumulative"}
@@ -2006,6 +2050,12 @@ class CycleLifecycleRuntime:
                 "noop_cache_misses": 0, "noop_cache_capacity_bypasses": 0,
                 "noop_cache_capacity": 0,
                 "budget_exhausted": False}}
+        cumulative_search_work["shared_prefix_work"] = {
+            "cache_capacity": 0, "cache_entries": 0, "cache_hits": 0,
+            "cache_misses": 0, "capacity_bypasses": 0,
+            "operator_applications": 0,
+            "operator_applications_avoided": 0,
+            "operator_applications_without_cache": 0}
         for attempt in range(max_attempts):
             propose_name = f"{request_prefix}-p{attempt}.json"
             proposal_request = {"schema_version":
@@ -2097,6 +2147,45 @@ class CycleLifecycleRuntime:
                 total_failure_work["budget_exhausted"] = (
                     total_failure_work["budget_exhausted"]
                     or failure_work["budget_exhausted"])
+            if treatment_id == "shared_prefix":
+                prefix_work = proposal.get("shared_prefix_work")
+                expected_prefix_fields = {
+                    "enabled", "cache_capacity", "cache_entries", "cache_hits",
+                    "cache_misses", "capacity_bypasses",
+                    "operator_applications", "operator_applications_avoided",
+                    "operator_applications_without_cache"}
+                if (not isinstance(prefix_work, Mapping)
+                        or set(prefix_work) != expected_prefix_fields
+                        or prefix_work.get("enabled") is not True
+                        or any(type(prefix_work.get(field)) is not int
+                            or prefix_work[field] < 0 for field in
+                                expected_prefix_fields - {"enabled"})
+                        or prefix_work["cache_capacity"] < 1
+                        or prefix_work["cache_entries"]
+                            > prefix_work["cache_capacity"]
+                        or prefix_work["cache_hits"]
+                            + prefix_work["cache_misses"]
+                            != proposal["candidate_example_evaluations"]
+                        or prefix_work["capacity_bypasses"]
+                            > prefix_work["operator_applications"]
+                        or prefix_work["operator_applications"]
+                            + prefix_work["operator_applications_avoided"]
+                            != prefix_work[
+                                "operator_applications_without_cache"]):
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_shared_prefix_work_invalid")
+                total_prefix_work = cumulative_search_work["shared_prefix_work"]
+                total_prefix_work["cache_entries"] = max(
+                    total_prefix_work["cache_entries"],
+                    prefix_work["cache_entries"])
+                for field in ("cache_hits", "cache_misses",
+                        "capacity_bypasses", "operator_applications",
+                        "operator_applications_avoided",
+                        "operator_applications_without_cache"):
+                    total_prefix_work[field] += prefix_work[field]
+                total_prefix_work["cache_capacity"] = max(
+                    total_prefix_work["cache_capacity"],
+                    prefix_work["cache_capacity"])
             response_name = propose_name[:-5] + ".response.json"
             score_name = f"cycle-score-{request_prefix}-q{attempt}.json"
             score_packet, measurement = self.score_treatment_proposal(
@@ -2146,7 +2235,9 @@ class CycleLifecycleRuntime:
                     "cumulative_search_work": {
                         **cumulative_search_work,
                         "failure_conflict_work": dict(
-                            cumulative_search_work["failure_conflict_work"])},
+                            cumulative_search_work["failure_conflict_work"]),
+                        "shared_prefix_work": dict(
+                            cumulative_search_work["shared_prefix_work"])},
                     "qualification_packet": dict(score_packet),
                     "feedback_packet": dict(feedback)}, costs
             last_proposal = proposal
@@ -2162,7 +2253,9 @@ class CycleLifecycleRuntime:
                     "cumulative_search_work": {
                         **cumulative_search_work,
                         "failure_conflict_work": dict(
-                            cumulative_search_work["failure_conflict_work"])},
+                            cumulative_search_work["failure_conflict_work"]),
+                        "shared_prefix_work": dict(
+                            cumulative_search_work["shared_prefix_work"])},
                     "qualification_packet": dict(score_packet),
                     "feedback_packet": dict(feedback)}, costs
         if (last_proposal is None or last_response_name is None
@@ -2176,7 +2269,9 @@ class CycleLifecycleRuntime:
             "cumulative_search_work": {
                 **cumulative_search_work,
                 "failure_conflict_work": dict(
-                    cumulative_search_work["failure_conflict_work"])},
+                    cumulative_search_work["failure_conflict_work"]),
+                "shared_prefix_work": dict(
+                    cumulative_search_work["shared_prefix_work"])},
             "qualification_packet": dict(last_score_packet),
             "feedback_packet": dict(last_feedback)}, costs
 
@@ -2458,6 +2553,13 @@ class CycleLifecycleRuntime:
         elif treatment_version == "v3":
             treatment_ids_ordered = ["primitive", "failure_conflict"]
             close_action = "failure_conflict_generation_close_v3"
+        elif treatment_version == "v4":
+            treatment_ids_ordered = ["primitive", "fail_fast"]
+            close_action = "fail_fast_generation_close_v4"
+        elif treatment_version == "v5":
+            treatment_ids_ordered = ["primitive", "fail_fast",
+                "shared_prefix"]
+            close_action = "shared_prefix_generation_close_v5"
         else:
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_treatment_close_version_invalid")
@@ -3452,7 +3554,11 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
     """Acquire and independently close all three matched source treatments."""
     from tools.boolean_procedure_cycle_treatment_binding import (
         TREATMENT_ARM_CONDITION_V2,
+        TREATMENT_ARM_CONDITION_V4,
+        TREATMENT_ARM_CONDITION_V5,
         TREATMENT_BINDING_SCHEMA_V3,
+        TREATMENT_BINDING_SCHEMA_V4,
+        TREATMENT_BINDING_SCHEMA_V5,
         TREATMENT_BINDING_SCHEMA,
         TREATMENT_BINDING_SCHEMA_V2,
     )
@@ -3484,7 +3590,7 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
             or len(oracle_public_key) != 32):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_binding_invalid")
-    if treatment_version not in {"v1", "v2", "v3"}:
+    if treatment_version not in {"v1", "v2", "v3", "v4", "v5"}:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_version_invalid")
     if treatment_version == "v1" and treatment_inventories is not None:
@@ -3497,7 +3603,7 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                 "retained_cumulative"}):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_material_invalid")
-    if treatment_version == "v3" and (library_inventory is not None
+    if treatment_version in {"v3", "v4", "v5"} and (library_inventory is not None
             or stitch_template is not None or treatment_inventories is not None):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_material_invalid")
@@ -3555,6 +3661,8 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
     treatment_conditions = (
         TREATMENT_ARM_CONDITION if treatment_version == "v1" else
         TREATMENT_ARM_CONDITION_V2 if treatment_version == "v2" else
+        TREATMENT_ARM_CONDITION_V5 if treatment_version == "v5" else
+        TREATMENT_ARM_CONDITION_V4 if treatment_version == "v4" else
         TREATMENT_ARM_CONDITION_V3)
     candidate_evaluations_per_attempt = (
         PROCEDURE_HISTORY_CANDIDATE_EVALUATIONS_PER_ATTEMPT
@@ -3570,7 +3678,8 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                 if treatment_version == "v2" else
                 library if treatment_id == "retained_procedure" else None)
             material_digest = (None if treatment_id in {
-                "primitive", "failure_conflict"} else
+                "primitive", "failure_conflict", "fail_fast",
+                "shared_prefix"} else
                 selected_inventory["inventory_digest"]
                 if treatment_id in {"retained_static", "retained_cumulative"}
                     or treatment_id == "retained_procedure" else
@@ -3586,6 +3695,10 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                     authorized_material_digest=material_digest,
                     schema_version=(TREATMENT_BINDING_SCHEMA_V3
                         if treatment_version == "v3" else
+                        TREATMENT_BINDING_SCHEMA_V5
+                        if treatment_version == "v5" else
+                        TREATMENT_BINDING_SCHEMA_V4
+                        if treatment_version == "v4" else
                         TREATMENT_BINDING_SCHEMA_V2
                         if treatment_version == "v2" else
                         TREATMENT_BINDING_SCHEMA))
@@ -3670,7 +3783,16 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                             "noop_cache_misses": 0,
                             "noop_cache_capacity_bypasses": 0,
                             "noop_cache_capacity": 0,
-                            "budget_exhausted": False})}
+                            "budget_exhausted": False}),
+                    "shared_prefix_work": runner_packet.get(
+                        "shared_prefix_work", {
+                            "enabled": False, "cache_capacity": 0,
+                            "cache_entries": 0, "cache_hits": 0,
+                            "cache_misses": 0,
+                            "capacity_bypasses": 0,
+                            "operator_applications": 0,
+                            "operator_applications_avoided": 0,
+                            "operator_applications_without_cache": 0})}
             if (not isinstance(cumulative_search_work, Mapping)
                     or type(cumulative_search_work.get(
                         "proposal_attempt_count")) is not int
@@ -3680,7 +3802,9 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                             "candidate_evaluations",
                             "candidate_example_evaluations"))
                     or not isinstance(cumulative_search_work.get(
-                        "failure_conflict_work"), Mapping)):
+                        "failure_conflict_work"), Mapping)
+                    or not isinstance(cumulative_search_work.get(
+                        "shared_prefix_work"), Mapping)):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_treatment_search_work_invalid")
             task_results[treatment_id].append({
@@ -3700,6 +3824,9 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                 **({"failure_conflict_work": dict(cumulative_search_work[
                     "failure_conflict_work"])}
                     if treatment_id == "failure_conflict" else {}),
+                **({"shared_prefix_work": {"enabled": True,
+                    **dict(cumulative_search_work["shared_prefix_work"])}}
+                    if treatment_id == "shared_prefix" else {}),
                 "process_cost": summarize_process_costs(task_costs)})
 
     close_packet, measurement = runtime.close_treatment_generation(
@@ -3744,6 +3871,10 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
         treatment_conditions = TREATMENT_ARM_CONDITION_V2
     elif treatment_version == "v3":
         treatment_conditions = TREATMENT_ARM_CONDITION_V3
+    elif treatment_version == "v4":
+        treatment_conditions = TREATMENT_ARM_CONDITION_V4
+    elif treatment_version == "v5":
+        treatment_conditions = TREATMENT_ARM_CONDITION_V5
     else:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_summary_version_invalid")
@@ -3765,6 +3896,12 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
             "noop_cache_misses": 0, "noop_cache_capacity_bypasses": 0,
             "noop_cache_capacity": 0,
             "budget_exhausted_task_count": 0}
+        shared_prefix_work_totals = {
+            "cache_capacity": 0, "cache_entries": 0, "cache_hits": 0,
+            "cache_misses": 0, "capacity_bypasses": 0,
+            "operator_applications": 0,
+            "operator_applications_avoided": 0,
+            "operator_applications_without_cache": 0}
         task_costs = []
         depth_rows: dict[int, dict[str, Any]] = {}
         for row in rows:
@@ -3824,6 +3961,35 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
                         "cycle_supervisor_treatment_failure_work_invalid")
                 if work["budget_exhausted"]:
                     failure_work_totals["budget_exhausted_task_count"] += 1
+            if treatment_id == "shared_prefix":
+                work = row.get("shared_prefix_work")
+                if (not isinstance(work, Mapping)
+                        or work.get("enabled") is not True):
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_shared_prefix_work_invalid")
+                for field in ("cache_entries", "cache_hits", "cache_misses",
+                        "capacity_bypasses", "operator_applications",
+                        "operator_applications_avoided",
+                        "operator_applications_without_cache"):
+                    if type(work.get(field)) is not int or work[field] < 0:
+                        raise CognitionCycleLifecycleError(
+                            "cycle_supervisor_treatment_shared_prefix_work_invalid")
+                    shared_prefix_work_totals[field] += work[field]
+                if (type(work.get("cache_capacity")) is not int
+                        or work["cache_capacity"] < 1
+                        or work["cache_entries"] > work["cache_capacity"]
+                        or work["cache_hits"] + work["cache_misses"]
+                            != row["candidate_example_evaluations"]
+                        or work["capacity_bypasses"]
+                            > work["operator_applications"]
+                        or work["operator_applications"]
+                            + work["operator_applications_avoided"]
+                            != work["operator_applications_without_cache"]):
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_shared_prefix_work_invalid")
+                shared_prefix_work_totals["cache_capacity"] = max(
+                    shared_prefix_work_totals["cache_capacity"],
+                    work["cache_capacity"])
             process_cost = row.get("process_cost")
             if not isinstance(process_cost, Mapping):
                 raise CognitionCycleLifecycleError(
@@ -3893,6 +4059,8 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
             "depth_summary": depth_summary_by_depth,
             **({"failure_conflict_work": failure_work_totals}
                 if treatment_id == "failure_conflict" else {}),
+            **({"shared_prefix_work": shared_prefix_work_totals}
+                if treatment_id == "shared_prefix" else {}),
             "process_cost": summarize_process_costs(task_costs)}
     return {"generation_index": receipt.get("generation_index"),
         "close_digest": receipt.get("close_digest"),
@@ -4890,9 +5058,10 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         "completed_stages": list(checkpoint["completed_stages"])}
 
 
-def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None = None,
+def _run_no_library_search_control_pilot(*, pilot_mode: str,
+        repository_root: str | Path | None = None,
         runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
-    """Run or resume the frozen three-generation native failure pilot.
+    """Run or resume a frozen matched primitive-search control pilot.
 
     This path uses the existing custodian freeze, isolated treatment runners,
     signed qualification feedback, independent generation close, and process
@@ -4901,40 +5070,85 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
     cohort cannot collide with the older general lifecycle.
     """
     from tools.prepare_cognition_cycle_frozen_cohorts import (
+        FAIL_FAST_SUPPORT_PILOT_DEPTHS_BY_GENERATION,
+        FAIL_FAST_SUPPORT_PILOT_TASKS_PER_GENERATION,
         FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION,
         FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION,
+        fail_fast_support_pilot_protocol_plan,
         failure_conflict_pilot_protocol_plan,
+        shared_prefix_support_pilot_protocol_plan,
     )
     from tools.prepare_cognition_cycle_cohort import (
         audit_boolean_procedure_cycle_roster, audit_cycle_seed_cohort)
 
+    if pilot_mode not in {"failure_conflict", "fail_fast_support",
+            "shared_prefix_support"}:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_native_search_pilot_mode_invalid")
+    fail_fast = pilot_mode == "fail_fast_support"
+    shared_prefix = pilot_mode == "shared_prefix_support"
+    support_pilot = fail_fast or shared_prefix
+    task_count = (FAIL_FAST_SUPPORT_PILOT_TASKS_PER_GENERATION if support_pilot
+        else FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION)
+    depth_schedule = (FAIL_FAST_SUPPORT_PILOT_DEPTHS_BY_GENERATION if support_pilot
+        else FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION)
+    plan_function = (shared_prefix_support_pilot_protocol_plan
+        if shared_prefix else fail_fast_support_pilot_protocol_plan
+        if fail_fast else failure_conflict_pilot_protocol_plan)
+    close_version = "v5" if shared_prefix else "v4" if fail_fast else "v3"
+    pilot_stem = ("shared_prefix_support" if shared_prefix else
+        "fail_fast_support" if fail_fast else "failure_conflict")
+    pilot_slug = ("shared-prefix-support" if shared_prefix else
+        "fail-fast-support" if fail_fast else "failure-conflict")
+    freeze_action = ("prepare_shared_prefix_support_pilot" if shared_prefix else
+        "prepare_fail_fast_support_pilot" if fail_fast else
+        "prepare_failure_conflict_pilot")
+    freeze_schema = (
+        "sentientos.boolean_procedure_cycle_shared_prefix_support_freeze:v1"
+        if shared_prefix else
+        "sentientos.boolean_procedure_cycle_fail_fast_support_freeze:v1"
+        if fail_fast else
+        "sentientos.boolean_procedure_cycle_failure_conflict_freeze:v1")
+    freeze_summary_schema = (
+        "sentientos.native_shared_prefix_support_pilot_freeze_summary:v1"
+        if shared_prefix else
+        "sentientos.native_fail_fast_support_pilot_freeze_summary:v1"
+        if fail_fast else
+        "sentientos.native_failure_conflict_pilot_freeze_summary:v1")
     if runtime is None:
         runtime = CycleLifecycleRuntime(repository_root=repository_root)
     if cycle_run_id() is None:
         raise CognitionCycleLifecycleError(
-            "cycle_supervisor_failure_conflict_run_id_required")
+            "cycle_supervisor_native_search_pilot_run_id_required")
     runtime.ensure_run_namespace()
     root = runtime.repository_root
-    plan = failure_conflict_pilot_protocol_plan(repository_root=root)
+    plan = plan_function(repository_root=root)
+    lifecycle_stages = (
+        f"{pilot_stem}_preflight_passed",
+        f"{pilot_stem}_cohort_frozen",
+        "generation_0_closed", "generation_1_closed", "generation_2_closed",
+        "lifecycle_reduced")
     checkpoint = load_lifecycle_checkpoint()
     if checkpoint is None:
         checkpoint = new_lifecycle_checkpoint(
             protocol_digest=plan["protocol_digest"],
-            stage_plan=FAILURE_CONFLICT_LIFECYCLE_STAGES)
+            stage_plan=lifecycle_stages)
         save_lifecycle_checkpoint(checkpoint=checkpoint)
     elif (checkpoint.get("protocol_digest") != plan["protocol_digest"]
             or checkpoint.get("stage_plan")
-                != list(FAILURE_CONFLICT_LIFECYCLE_STAGES)):
+                != list(lifecycle_stages)):
         raise CognitionCycleLifecycleError(
-            "cycle_supervisor_failure_conflict_checkpoint_protocol_mismatch")
+            "cycle_supervisor_native_search_pilot_checkpoint_protocol_mismatch")
 
-    preflight = runtime.run_os_boundary_preflight(
-        failure_conflict_pilot=True)
+    preflight = runtime.run_os_boundary_preflight(**(
+        {"shared_prefix_support_pilot": True} if shared_prefix else
+        {"fail_fast_support_pilot": True} if support_pilot else
+        {"failure_conflict_pilot": True}))
     if preflight.get("protocol_digest") != plan["protocol_digest"]:
         raise CognitionCycleLifecycleError(
-            "cycle_supervisor_failure_conflict_preflight_binding_invalid")
+            "cycle_supervisor_native_search_pilot_preflight_binding_invalid")
     checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
-        stage="failure_conflict_preflight_passed", evidence=preflight,
+        stage=f"{pilot_stem}_preflight_passed", evidence=preflight,
         process_measurements=[])
 
     key_identity, key_measurement = runtime.oracle_public_identity()
@@ -4945,18 +5159,18 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
             or re.fullmatch(r"[0-9a-f]{64}",
                 key_identity["oracle_public_key_hex"]) is None):
         raise CognitionCycleLifecycleError(
-            "cycle_supervisor_failure_conflict_oracle_identity_invalid")
+            "cycle_supervisor_native_search_pilot_oracle_identity_invalid")
     signing_key_id = key_identity["signing_key_id"]
     public_key = bytes.fromhex(key_identity["oracle_public_key_hex"])
     freeze_envelope, freeze_measurement = runtime.custodian_action(
-        request_name="failure-conflict-pilot-freeze.json",
-        payload={"action": "prepare_failure_conflict_pilot",
+        request_name=f"{pilot_slug}-pilot-freeze.json",
+        payload={"action": freeze_action,
             "cycle_design_digest": plan["cycle_design_digest"],
             "seed_design_digest": plan["seed_design_digest"],
             "protocol_digest": plan["protocol_digest"],
             "signing_key_id": signing_key_id})
     freeze_summary = _custodian_summary(response=freeze_envelope,
-        action="prepare_failure_conflict_pilot")
+        action=freeze_action)
     cohort = runtime.load_private_roster(roster_kind="target")
     seed_cohort = runtime.load_private_roster(roster_kind="seed")
     freeze = runtime.load_private_freeze()
@@ -4967,12 +5181,10 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
         seed_audit = audit_cycle_seed_cohort(cohort=seed_cohort)
     except (TypeError, ValueError) as exc:
         raise CognitionCycleLifecycleError(
-            "cycle_supervisor_failure_conflict_roster_invalid") from exc
+            "cycle_supervisor_native_search_pilot_roster_invalid") from exc
     expected_archive_digest = plan["source_archive_digest"]
-    if (freeze.get("schema_version") !=
-            "sentientos.boolean_procedure_cycle_failure_conflict_freeze:v1"
-            or freeze_summary.get("schema_version") !=
-            "sentientos.native_failure_conflict_pilot_freeze_summary:v1"
+    if (freeze.get("schema_version") != freeze_schema
+            or freeze_summary.get("schema_version") != freeze_summary_schema
             or freeze_summary.get("protocol_digest") != plan["protocol_digest"]
             or freeze_summary.get("cohort_digest") != cohort_digest
             or freeze_summary.get("seed_cohort_digest") != seed_digest
@@ -4980,11 +5192,11 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
                 != expected_archive_digest
             or freeze_summary.get("generation_count") != 3
             or freeze_summary.get("task_count")
-                != 3 * FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION
+                != 3 * task_count
             or freeze_summary.get("tasks_per_generation")
-                != FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION
+                != task_count
             or freeze_summary.get("target_depths_by_generation")
-                != FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION
+                != depth_schedule
             or freeze_summary.get("cross_stage_task_overlap_count") != 0
             or freeze_summary.get("cross_stage_context_overlap_count") != 0
             or freeze_summary.get("cross_stage_input_overlap_count") != 0
@@ -5008,14 +5220,14 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
             or cohort.get("cycle_design_digest")
                 != plan["cycle_design_digest"]
             or cohort.get("target_tasks_per_generation")
-                != FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION
+                != task_count
             or cohort.get("target_depths_by_generation")
-                != FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION
+                != depth_schedule
             or seed_cohort.get("seed_design_digest")
                 != plan["seed_design_digest"]
             or roster_audit.get("generation_count") != 3
             or roster_audit.get("unique_task_count")
-                != 3 * FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION
+                != 3 * task_count
             or roster_audit.get("matched_task_rosters_verified") is not True
             or roster_audit.get("cross_task_input_overlap_count") != 0
             or roster_audit.get("cross_generation_program_reuse_count") != 0
@@ -5025,7 +5237,7 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
             or seed_audit.get("cross_task_input_overlap_count") != 0
             or seed_audit.get("authority") is not False):
         raise CognitionCycleLifecycleError(
-            "cycle_supervisor_failure_conflict_freeze_binding_invalid")
+            "cycle_supervisor_native_search_pilot_freeze_binding_invalid")
     setup_costs = []
     for measurement in (key_measurement, freeze_measurement):
         if measurement is not None:
@@ -5039,7 +5251,7 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
         "seed_task_count", "cross_stage_task_overlap_count",
         "cross_stage_context_overlap_count", "cross_stage_input_overlap_count")}
     checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
-        stage="failure_conflict_cohort_frozen", evidence=freeze_evidence,
+        stage=f"{pilot_stem}_cohort_frozen", evidence=freeze_evidence,
         process_measurements=setup_costs)
 
     generation_summaries: list[dict[str, Any]] = []
@@ -5052,17 +5264,19 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
                 protocol_digest=plan["protocol_digest"],
                 scorer_software_digest=plan["scorer_software_digest"],
                 signing_key_id=signing_key_id, oracle_public_key=public_key,
-                request_prefix="failure-conflict-v3", treatment_version="v3"))
+                request_prefix=f"{pilot_slug}-{close_version}",
+                treatment_version=close_version))
         public_summary = _treatment_generation_public_summary(
             packet=close_packet, task_results=task_results,
-            shared_close_process_cost=close_cost, treatment_version="v3")
+            shared_close_process_cost=close_cost,
+            treatment_version=close_version)
         generation_summaries.append(public_summary)
         checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
             stage=f"generation_{generation_index}_closed",
             evidence=public_summary, process_measurements=generation_costs)
 
     reduced = {"schema_version":
-            "sentientos.native_failure_conflict_pilot_lifecycle_result:v1",
+            f"sentientos.native_{pilot_stem}_pilot_lifecycle_result:v1",
         "protocol_digest": plan["protocol_digest"],
         "cohort_digest": freeze_summary["cohort_digest"],
         "source_archive_digest": expected_archive_digest,
@@ -5079,6 +5293,31 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
         process_measurements=[])
     return {**reduced, "checkpoint_digest": checkpoint["state_digest"],
         "completed_stages": list(checkpoint["completed_stages"])}
+
+
+def run_failure_conflict_pilot_lifecycle(*,
+        repository_root: str | Path | None = None,
+        runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
+    """Run or resume the frozen three-generation failure-conflict pilot."""
+    return _run_no_library_search_control_pilot(pilot_mode="failure_conflict",
+        repository_root=repository_root, runtime=runtime)
+
+
+def run_fail_fast_support_pilot_lifecycle(*,
+        repository_root: str | Path | None = None,
+        runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
+    """Run or resume the frozen matched fail-fast support-search pilot."""
+    return _run_no_library_search_control_pilot(pilot_mode="fail_fast_support",
+        repository_root=repository_root, runtime=runtime)
+
+
+def run_shared_prefix_support_pilot_lifecycle(*,
+        repository_root: str | Path | None = None,
+        runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
+    """Run or resume the frozen three-arm native prefix-sharing pilot."""
+    return _run_no_library_search_control_pilot(
+        pilot_mode="shared_prefix_support", repository_root=repository_root,
+        runtime=runtime)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -5111,9 +5350,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="add primitive, static-seed, and cumulative-procedure arms")
     parser.add_argument("--failure-conflict-pilot", action="store_true",
         help="run the fixed, fresh 3-generation native failure-conflict pilot")
+    parser.add_argument("--fail-fast-support-pilot", action="store_true",
+        help="run the fixed, fresh 3-generation native fail-fast support pilot")
+    parser.add_argument("--shared-prefix-support-pilot", action="store_true",
+        help=("run the fixed, fresh 3-generation primitive/fail-fast/shared-"
+            "prefix CPU pilot"))
     args = parser.parse_args(argv)
     try:
-        if args.failure_conflict_pilot:
+        if (args.failure_conflict_pilot or args.fail_fast_support_pilot
+                or args.shared_prefix_support_pilot):
+            if sum((args.failure_conflict_pilot,
+                    args.fail_fast_support_pilot,
+                    args.shared_prefix_support_pilot)) > 1:
+                parser.error("choose only one native search pilot")
             if (args.target_tasks_per_generation is not None
                     or args.target_family is not None
                     or args.target_depths_by_generation is not None
@@ -5122,9 +5371,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     or args.external_source_directory is not None
                     or args.include_stitch_treatment_comparison
                     or args.include_procedure_history_treatment):
-                parser.error("--failure-conflict-pilot uses its frozen protocol options")
-            result = run_failure_conflict_pilot_lifecycle(
-                repository_root=args.repository_root)
+                parser.error("native search pilots use their frozen protocol options")
+            run_pilot = (run_shared_prefix_support_pilot_lifecycle
+                if args.shared_prefix_support_pilot else
+                run_fail_fast_support_pilot_lifecycle
+                if args.fail_fast_support_pilot else
+                run_failure_conflict_pilot_lifecycle)
+            result = run_pilot(repository_root=args.repository_root)
             print(json.dumps(result, sort_keys=True, separators=(",", ":")))
             return 0
         if args.target_depths_by_generation is None:

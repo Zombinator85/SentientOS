@@ -27,8 +27,10 @@ from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_BINDING_SCHEMA,
     TREATMENT_ARM_CONDITION_V2,
     TREATMENT_ARM_CONDITION_V3,
+    TREATMENT_ARM_CONDITION_V4,
     TREATMENT_BINDING_SCHEMA_V2,
     TREATMENT_BINDING_SCHEMA_V3,
+    TREATMENT_BINDING_SCHEMA_V4,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
 )
@@ -54,6 +56,7 @@ _PACKET_SCHEMA = "sentientos.boolean_procedure_cycle_oracle_packet:v1"
 _CLOSE_SCHEMA = "sentientos.boolean_procedure_cycle_treatment_generation_close:v1"
 _CLOSE_SCHEMA_V2 = "sentientos.boolean_procedure_cycle_treatment_generation_close:v2"
 _CLOSE_SCHEMA_V3 = "sentientos.boolean_procedure_cycle_treatment_generation_close:v3"
+_CLOSE_SCHEMA_V4 = "sentientos.boolean_procedure_cycle_treatment_generation_close:v4"
 
 
 class CycleTreatmentArchiveError(ValueError):
@@ -102,6 +105,10 @@ def build_cycle_treatment_procedure_archive(*, cohort: Mapping[str, Any],
         arm_condition_map = TREATMENT_ARM_CONDITION_V3
         expected_treatment_ids = ["primitive", "failure_conflict"]
         close_schema = _CLOSE_SCHEMA_V3
+    elif treatment_version == "v4":
+        arm_condition_map = TREATMENT_ARM_CONDITION_V4
+        expected_treatment_ids = ["primitive", "fail_fast"]
+        close_schema = _CLOSE_SCHEMA_V4
     else:
         raise CycleTreatmentArchiveError("cycle_treatment_archive_input_invalid")
     if (not isinstance(cohort, Mapping)
@@ -210,6 +217,7 @@ def build_cycle_treatment_procedure_archive(*, cohort: Mapping[str, Any],
             raise CycleTreatmentArchiveError(
                 "cycle_treatment_archive_binding_invalid") from exc
         expected_binding_schema = (
+            TREATMENT_BINDING_SCHEMA_V4 if treatment_version == "v4" else
             TREATMENT_BINDING_SCHEMA_V3 if treatment_version == "v3" else
             TREATMENT_BINDING_SCHEMA_V2 if treatment_version == "v2" else
             TREATMENT_BINDING_SCHEMA)

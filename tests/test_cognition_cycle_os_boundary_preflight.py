@@ -1,6 +1,7 @@
 from tools.cognition_cycle_os_boundary_contract import (
     BASELINE_ARMS,
     FAILURE_CONFLICT_V3_ARMS,
+    FAIL_FAST_V4_ARMS,
     LIBRARY_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
     SOURCE_RESPONSE_GROUP,
@@ -61,6 +62,14 @@ def test_v3_failure_conflict_uses_a_separate_runner_identity():
     assert not set(FAILURE_CONFLICT_V3_ARMS.values()).intersection({
         *TREATMENT_ARMS.values(), *PROCEDURE_HISTORY_V2_ARMS.values(),
         *BASELINE_ARMS.values(), *LIBRARY_ARMS.values()})
+
+
+def test_v4_fail_fast_uses_a_separate_least_privilege_runner_identity():
+    assert FAIL_FAST_V4_ARMS == {"fail_fast": "fail-fast-v4"}
+    assert not set(FAIL_FAST_V4_ARMS.values()).intersection({
+        *TREATMENT_ARMS.values(), *PROCEDURE_HISTORY_V2_ARMS.values(),
+        *FAILURE_CONFLICT_V3_ARMS.values(), *BASELINE_ARMS.values(),
+        *LIBRARY_ARMS.values()})
 
 
 def test_main_library_arms_have_distinct_inventory_directories():

@@ -37,7 +37,9 @@ from tools.boolean_procedure_cycle_treatment_runner import (
 )
 from tools.cognition_cycle_os_boundary_contract import (
     FAILURE_CONFLICT_V3_ARMS,
+    FAIL_FAST_V4_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
+    SHARED_PREFIX_V5_ARMS,
 )
 from tools.cognition_cycle_paths import cycle_root
 
@@ -48,6 +50,8 @@ _SLUGS = {
     "stitch_abstraction": "treat-stitch",
     **PROCEDURE_HISTORY_V2_ARMS,
     **FAILURE_CONFLICT_V3_ARMS,
+    **FAIL_FAST_V4_ARMS,
+    **SHARED_PREFIX_V5_ARMS,
 }
 _LIBRARY_TREATMENT_IDS = {
     "retained_procedure", "retained_static", "retained_cumulative"}
@@ -296,6 +300,9 @@ def run_treatment_request(*, request_name: str) -> dict[str, Any]:
             if treatment_id == "failure_conflict":
                 proposal["failure_conflict_work"] = pending[
                     "failure_conflict_work"]
+            if treatment_id == "shared_prefix":
+                proposal["shared_prefix_work"] = pending[
+                    "shared_prefix_work"]
             updated = state
         else:
             raise CycleTreatmentProcessError(
@@ -313,6 +320,8 @@ def run_treatment_request(*, request_name: str) -> dict[str, Any]:
         if treatment_id == "failure_conflict":
             output["failure_conflict_work"] = proposal[
                 "failure_conflict_work"]
+        if treatment_id == "shared_prefix":
+            output["shared_prefix_work"] = proposal["shared_prefix_work"]
     else:
         state = load_cycle_treatment_state(path=state_path,
             expected_treatment_id=treatment_id,

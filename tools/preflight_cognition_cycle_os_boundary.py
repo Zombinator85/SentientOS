@@ -22,6 +22,8 @@ try:
     from .cognition_cycle_os_boundary_contract import (
         BASELINE_ARMS,
         FAILURE_CONFLICT_V3_ARMS,
+        FAIL_FAST_V4_ARMS,
+        SHARED_PREFIX_V5_ARMS,
         LIBRARY_ARMS,
         PROCEDURE_HISTORY_V2_ARMS,
         TREATMENT_ARMS,
@@ -31,6 +33,8 @@ except ImportError:  # direct `python tools/preflight_...py` invocation
     from cognition_cycle_os_boundary_contract import (
         BASELINE_ARMS,
         FAILURE_CONFLICT_V3_ARMS,
+        FAIL_FAST_V4_ARMS,
+        SHARED_PREFIX_V5_ARMS,
         LIBRARY_ARMS,
         PROCEDURE_HISTORY_V2_ARMS,
         TREATMENT_ARMS,
@@ -60,7 +64,9 @@ ARMS = {
     "ordinary-exposure": "exposure",
 }
 RUNNER_ARMS = {**ARMS, **BASELINE_ARMS, **TREATMENT_ARMS,
-    **PROCEDURE_HISTORY_V2_ARMS, **FAILURE_CONFLICT_V3_ARMS}
+    **PROCEDURE_HISTORY_V2_ARMS, **FAILURE_CONFLICT_V3_ARMS,
+    **FAIL_FAST_V4_ARMS}
+RUNNER_ARMS.update(SHARED_PREFIX_V5_ARMS)
 
 
 def _run_as(user: str, code: str, *, check: bool = True

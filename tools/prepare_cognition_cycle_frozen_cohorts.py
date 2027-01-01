@@ -48,12 +48,20 @@ EXTERNAL_SEQUENCE_FREEZE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_external_sequence_freeze:v1")
 FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_failure_conflict_freeze:v1")
+FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA = (
+    "sentientos.boolean_procedure_cycle_fail_fast_support_freeze:v1")
+SHARED_PREFIX_SUPPORT_PILOT_FREEZE_SCHEMA = (
+    "sentientos.boolean_procedure_cycle_shared_prefix_support_freeze:v1")
 NO_LIBRARY_SOURCE_ARCHIVE = {
     "schema_version": "sentientos.no_library_source_archive:v1",
     "procedures": [],
 }
 FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION = 4
 FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION = [
+    [1, 2, 3, 3], [1, 2, 3, 3], [1, 2, 3, 3],
+]
+FAIL_FAST_SUPPORT_PILOT_TASKS_PER_GENERATION = 4
+FAIL_FAST_SUPPORT_PILOT_DEPTHS_BY_GENERATION = [
     [1, 2, 3, 3], [1, 2, 3, 3], [1, 2, 3, 3],
 ]
 
@@ -482,6 +490,166 @@ def failure_conflict_pilot_protocol_plan(*, repository_root: str | Path
     }
 
 
+def fail_fast_support_pilot_protocol_plan(*, repository_root: str | Path
+        ) -> dict[str, Any]:
+    """Bind a fresh matched full-row versus fail-fast CPU cohort."""
+    from tools.cognition_cycle_lifecycle_supervisor import (
+        TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT,
+        TREATMENT_MAX_ATTEMPTS_PER_TASK,
+    )
+    from tools.score_boolean_procedure_cycle_packets import (
+        current_implementation_file_digests,
+        current_scorer_software_digest,
+    )
+    from tools.boolean_procedure_cycle_treatment_binding import (
+        TREATMENT_BINDING_SCHEMA_V4,
+    )
+    from tools.boolean_procedure_cycle_treatment_runner import (
+        current_treatment_search_implementation_digest,
+    )
+
+    root = Path(repository_root).resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("fail_fast_support_pilot_repository_root_invalid")
+    source_archive_digest = _digest(NO_LIBRARY_SOURCE_ARCHIVE)
+    design = {
+        "schema_version":
+            "sentientos.native_fail_fast_support_pilot_protocol:v1",
+        "cohort_family": "text-procedure-v1",
+        "target_tasks_per_generation":
+            FAIL_FAST_SUPPORT_PILOT_TASKS_PER_GENERATION,
+        "target_depths_by_generation": [list(row) for row in
+            FAIL_FAST_SUPPORT_PILOT_DEPTHS_BY_GENERATION],
+        "treatment_binding_schema": TREATMENT_BINDING_SCHEMA_V4,
+        "treatment_ids": ["primitive", "fail_fast"],
+        "matched_condition": "no-library-no-history",
+        "source_material_mode": "empty-procedure-archive",
+        "source_archive_digest": source_archive_digest,
+        "support_evaluation_modes": {"primitive": "full",
+            "fail_fast": "stop-after-first-mismatch"},
+        "search_implementation_digest":
+            current_treatment_search_implementation_digest(),
+        "candidate_evaluations_per_attempt":
+            TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT,
+        "maximum_attempts_per_task": TREATMENT_MAX_ATTEMPTS_PER_TASK,
+        "maximum_candidate_evaluations_per_task": (
+            TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT
+            * TREATMENT_MAX_ATTEMPTS_PER_TASK),
+        "qualification_feedback": "signed_per_candidate",
+        "heldout_scoring":
+            "matched_generation_close_after_all_acquisitions_resolve",
+        "history_transfer_between_tasks_or_generations": False,
+        "model_inference": False,
+        "gpu": False,
+        "authority": False,
+    }
+    implementation_files = current_implementation_file_digests()
+    scorer_digest = current_scorer_software_digest()
+    manifest_digest = _digest(design)
+    protocol_digest = _digest({
+        "schema_version":
+            "sentientos.native_fail_fast_support_protocol_binding:v1",
+        "manifest_digest": manifest_digest,
+        "implementation_file_digests": implementation_files,
+        "scorer_software_digest": scorer_digest,
+    })
+    return {
+        "manifest": design,
+        "manifest_digest": manifest_digest,
+        "protocol_digest": protocol_digest,
+        "cycle_design_digest": _digest({"protocol": protocol_digest,
+            "stage": "matched-fail-fast-support-search-cohort"}),
+        "seed_design_digest": _digest({"protocol": protocol_digest,
+            "stage": "sealed-fail-fast-support-close-roster"}),
+        "source_archive_digest": source_archive_digest,
+        "implementation_file_digests": implementation_files,
+        "scorer_software_digest": scorer_digest,
+        "authority": False,
+    }
+
+
+def shared_prefix_support_pilot_protocol_plan(*, repository_root: str | Path
+        ) -> dict[str, Any]:
+    """Bind a fresh matched primitive/fail-fast/shared-prefix CPU cohort."""
+    from tools.cognition_cycle_lifecycle_supervisor import (
+        TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT,
+        TREATMENT_MAX_ATTEMPTS_PER_TASK,
+    )
+    from tools.score_boolean_procedure_cycle_packets import (
+        current_implementation_file_digests,
+        current_scorer_software_digest,
+    )
+    from tools.boolean_procedure_cycle_treatment_binding import (
+        TREATMENT_BINDING_SCHEMA_V5,
+    )
+    from tools.boolean_procedure_cycle_treatment_runner import (
+        current_treatment_search_implementation_digest,
+    )
+
+    root = Path(repository_root).resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("shared_prefix_support_pilot_repository_root_invalid")
+    source_archive_digest = _digest(NO_LIBRARY_SOURCE_ARCHIVE)
+    design = {
+        "schema_version":
+            "sentientos.native_shared_prefix_support_pilot_protocol:v1",
+        "cohort_family": "text-procedure-v1",
+        "target_tasks_per_generation":
+            FAIL_FAST_SUPPORT_PILOT_TASKS_PER_GENERATION,
+        "target_depths_by_generation": [list(row) for row in
+            FAIL_FAST_SUPPORT_PILOT_DEPTHS_BY_GENERATION],
+        "treatment_binding_schema": TREATMENT_BINDING_SCHEMA_V5,
+        "treatment_ids": ["primitive", "fail_fast", "shared_prefix"],
+        "matched_condition": "no-library-no-history",
+        "source_material_mode": "empty-procedure-archive",
+        "source_archive_digest": source_archive_digest,
+        "support_evaluation_modes": {"primitive": "full",
+            "fail_fast": "stop-after-first-mismatch",
+            "shared_prefix": "stop-after-first-mismatch"},
+        "prefix_execution_modes": {"primitive": "none",
+            "fail_fast": "none", "shared_prefix": "shared-exact-prefix"},
+        "shared_prefix_cache_capacity": 8192,
+        "search_implementation_digest":
+            current_treatment_search_implementation_digest(),
+        "candidate_evaluations_per_attempt":
+            TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT,
+        "maximum_attempts_per_task": TREATMENT_MAX_ATTEMPTS_PER_TASK,
+        "maximum_candidate_evaluations_per_task": (
+            TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT
+            * TREATMENT_MAX_ATTEMPTS_PER_TASK),
+        "qualification_feedback": "signed_per_candidate",
+        "heldout_scoring":
+            "matched_generation_close_after_all_acquisitions_resolve",
+        "history_transfer_between_tasks_or_generations": False,
+        "model_inference": False,
+        "gpu": False,
+        "authority": False,
+    }
+    implementation_files = current_implementation_file_digests()
+    scorer_digest = current_scorer_software_digest()
+    manifest_digest = _digest(design)
+    protocol_digest = _digest({
+        "schema_version":
+            "sentientos.native_shared_prefix_support_protocol_binding:v1",
+        "manifest_digest": manifest_digest,
+        "implementation_file_digests": implementation_files,
+        "scorer_software_digest": scorer_digest,
+    })
+    return {
+        "manifest": design,
+        "manifest_digest": manifest_digest,
+        "protocol_digest": protocol_digest,
+        "cycle_design_digest": _digest({"protocol": protocol_digest,
+            "stage": "matched-shared-prefix-support-search-cohort"}),
+        "seed_design_digest": _digest({"protocol": protocol_digest,
+            "stage": "sealed-shared-prefix-support-close-roster"}),
+        "source_archive_digest": source_archive_digest,
+        "implementation_file_digests": implementation_files,
+        "scorer_software_digest": scorer_digest,
+        "authority": False,
+    }
+
+
 def build_failure_conflict_pilot_freeze_record(*, cohort: Mapping[str, Any],
         seed_cohort: Mapping[str, Any], protocol_digest: str,
         signing_key_id: str) -> dict[str, Any]:
@@ -562,6 +730,194 @@ def prepare_and_freeze_failure_conflict_pilot(*,
             FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION,
         "target_depths_by_generation": [list(row) for row in
             FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION],
+        "seed_task_count": seed_audit["task_count"],
+        "cross_stage_task_overlap_count": separation[
+            "cross_stage_task_overlap_count"],
+        "cross_stage_context_overlap_count": separation[
+            "cross_stage_context_overlap_count"],
+        "cross_stage_input_overlap_count": separation[
+            "cross_stage_input_overlap_count"],
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "model_inference": False,
+        "gpu": False,
+        "authority": False,
+    }
+
+
+def build_fail_fast_support_pilot_freeze_record(*, cohort: Mapping[str, Any],
+        seed_cohort: Mapping[str, Any], protocol_digest: str,
+        signing_key_id: str) -> dict[str, Any]:
+    """Bind a fresh matched full-row versus fail-fast cohort."""
+    from tools.score_boolean_procedure_cycle_packets import (
+        current_implementation_file_digests,
+        current_scorer_software_digest,
+    )
+
+    if (not isinstance(protocol_digest, str)
+            or not _DIGEST.fullmatch(protocol_digest)
+            or not isinstance(signing_key_id, str)
+            or not _KEY_ID.fullmatch(signing_key_id)):
+        raise ValueError("fail_fast_support_pilot_freeze_input_invalid")
+    roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
+    seed_audit = audit_cycle_seed_cohort(cohort=seed_cohort)
+    if (roster_audit["generation_count"] != 3
+            or roster_audit["unique_task_count"]
+                != 3 * FAIL_FAST_SUPPORT_PILOT_TASKS_PER_GENERATION
+            or not roster_audit["matched_task_rosters_verified"]
+            or roster_audit["cross_task_input_overlap_count"] != 0
+            or seed_audit["task_count"] < 1):
+        raise ValueError("fail_fast_support_pilot_roster_invalid")
+    return {
+        "schema_version": FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA,
+        "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
+        "source_archive_digest": _digest(NO_LIBRARY_SOURCE_ARCHIVE),
+        "source_close_digest": None,
+        "source_mode": "empty_procedure_archive",
+        "protocol_digest": protocol_digest,
+        "scorer_software_digest": current_scorer_software_digest(),
+        "signing_key_id": signing_key_id,
+        "implementation_file_digests": current_implementation_file_digests(),
+        "authority": False,
+    }
+
+
+def prepare_and_freeze_fail_fast_support_pilot(*,
+        cycle_design_digest: str, seed_design_digest: str,
+        protocol_digest: str, signing_key_id: str,
+        repository_root: str | Path | None = None) -> dict[str, Any]:
+    """Custodian-freeze a new, three-generation matched CPU cohort."""
+    root = (Path(repository_root) if repository_root is not None else
+        Path(__file__).resolve().parents[1])
+    plan = fail_fast_support_pilot_protocol_plan(repository_root=root)
+    if (cycle_design_digest != plan["cycle_design_digest"]
+            or seed_design_digest != plan["seed_design_digest"]
+            or protocol_digest != plan["protocol_digest"]):
+        raise ValueError("fail_fast_support_pilot_protocol_binding_invalid")
+    owner, group = _verify_private_directory()
+    cohort, roster_audit = prepare_cognition_cycle_cohort(
+        cycle_design_digest=cycle_design_digest,
+        target_tasks_per_generation=FAIL_FAST_SUPPORT_PILOT_TASKS_PER_GENERATION,
+        target_depths_by_generation=FAIL_FAST_SUPPORT_PILOT_DEPTHS_BY_GENERATION)
+    seed_cohort, seed_audit = prepare_cycle_seed_cohort(
+        seed_design_digest=seed_design_digest)
+    separation = _audit_confirmatory_nonoverlap(source_seed_cohort=None,
+        seed_cohort=seed_cohort, cohort=cohort)
+    freeze = build_fail_fast_support_pilot_freeze_record(cohort=cohort,
+        seed_cohort=seed_cohort, protocol_digest=protocol_digest,
+        signing_key_id=signing_key_id)
+    _publish_bundle(payloads={
+        "cohort.json": (_canonical(cohort), 0o640),
+        "seed-cohort.json": (_canonical(seed_cohort), 0o640),
+        "cycle-freeze.json": (_canonical(freeze), 0o440),
+    }, owner=owner, group=group)
+    return {
+        "schema_version":
+            "sentientos.native_fail_fast_support_pilot_freeze_summary:v1",
+        "cohort_digest": freeze["cohort_digest"],
+        "seed_cohort_digest": freeze["seed_cohort_digest"],
+        "protocol_digest": protocol_digest,
+        "source_archive_digest": freeze["source_archive_digest"],
+        "generation_count": roster_audit["generation_count"],
+        "task_count": roster_audit["unique_task_count"],
+        "tasks_per_generation": FAIL_FAST_SUPPORT_PILOT_TASKS_PER_GENERATION,
+        "target_depths_by_generation": [list(row) for row in
+            FAIL_FAST_SUPPORT_PILOT_DEPTHS_BY_GENERATION],
+        "seed_task_count": seed_audit["task_count"],
+        "cross_stage_task_overlap_count": separation[
+            "cross_stage_task_overlap_count"],
+        "cross_stage_context_overlap_count": separation[
+            "cross_stage_context_overlap_count"],
+        "cross_stage_input_overlap_count": separation[
+            "cross_stage_input_overlap_count"],
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "model_inference": False,
+        "gpu": False,
+        "authority": False,
+    }
+
+
+def build_shared_prefix_support_pilot_freeze_record(*,
+        cohort: Mapping[str, Any], seed_cohort: Mapping[str, Any],
+        protocol_digest: str, signing_key_id: str) -> dict[str, Any]:
+    """Bind a fresh matched three-arm search-control roster."""
+    from tools.score_boolean_procedure_cycle_packets import (
+        current_implementation_file_digests,
+        current_scorer_software_digest,
+    )
+
+    if (not isinstance(protocol_digest, str)
+            or not _DIGEST.fullmatch(protocol_digest)
+            or not isinstance(signing_key_id, str)
+            or not _KEY_ID.fullmatch(signing_key_id)):
+        raise ValueError("shared_prefix_support_pilot_freeze_input_invalid")
+    roster_audit = audit_boolean_procedure_cycle_roster(cohort=cohort)
+    seed_audit = audit_cycle_seed_cohort(cohort=seed_cohort)
+    if (roster_audit["generation_count"] != 3
+            or roster_audit["unique_task_count"]
+                != 3 * FAIL_FAST_SUPPORT_PILOT_TASKS_PER_GENERATION
+            or not roster_audit["matched_task_rosters_verified"]
+            or roster_audit["cross_task_input_overlap_count"] != 0
+            or seed_audit["task_count"] < 1):
+        raise ValueError("shared_prefix_support_pilot_roster_invalid")
+    return {
+        "schema_version": SHARED_PREFIX_SUPPORT_PILOT_FREEZE_SCHEMA,
+        "cohort_digest": _digest(cohort),
+        "seed_cohort_digest": _digest(seed_cohort),
+        "source_archive_digest": _digest(NO_LIBRARY_SOURCE_ARCHIVE),
+        "source_close_digest": None,
+        "source_mode": "empty_procedure_archive",
+        "protocol_digest": protocol_digest,
+        "scorer_software_digest": current_scorer_software_digest(),
+        "signing_key_id": signing_key_id,
+        "implementation_file_digests": current_implementation_file_digests(),
+        "authority": False,
+    }
+
+
+def prepare_and_freeze_shared_prefix_support_pilot(*,
+        cycle_design_digest: str, seed_design_digest: str,
+        protocol_digest: str, signing_key_id: str,
+        repository_root: str | Path | None = None) -> dict[str, Any]:
+    """Custodian-freeze a new matched three-generation CPU cohort."""
+    root = (Path(repository_root) if repository_root is not None else
+        Path(__file__).resolve().parents[1])
+    plan = shared_prefix_support_pilot_protocol_plan(repository_root=root)
+    if (cycle_design_digest != plan["cycle_design_digest"]
+            or seed_design_digest != plan["seed_design_digest"]
+            or protocol_digest != plan["protocol_digest"]):
+        raise ValueError("shared_prefix_support_pilot_protocol_binding_invalid")
+    owner, group = _verify_private_directory()
+    cohort, roster_audit = prepare_cognition_cycle_cohort(
+        cycle_design_digest=cycle_design_digest,
+        target_tasks_per_generation=FAIL_FAST_SUPPORT_PILOT_TASKS_PER_GENERATION,
+        target_depths_by_generation=FAIL_FAST_SUPPORT_PILOT_DEPTHS_BY_GENERATION)
+    seed_cohort, seed_audit = prepare_cycle_seed_cohort(
+        seed_design_digest=seed_design_digest)
+    separation = _audit_confirmatory_nonoverlap(source_seed_cohort=None,
+        seed_cohort=seed_cohort, cohort=cohort)
+    freeze = build_shared_prefix_support_pilot_freeze_record(cohort=cohort,
+        seed_cohort=seed_cohort, protocol_digest=protocol_digest,
+        signing_key_id=signing_key_id)
+    _publish_bundle(payloads={
+        "cohort.json": (_canonical(cohort), 0o640),
+        "seed-cohort.json": (_canonical(seed_cohort), 0o640),
+        "cycle-freeze.json": (_canonical(freeze), 0o440),
+    }, owner=owner, group=group)
+    return {
+        "schema_version":
+            "sentientos.native_shared_prefix_support_pilot_freeze_summary:v1",
+        "cohort_digest": freeze["cohort_digest"],
+        "seed_cohort_digest": freeze["seed_cohort_digest"],
+        "protocol_digest": protocol_digest,
+        "source_archive_digest": freeze["source_archive_digest"],
+        "generation_count": roster_audit["generation_count"],
+        "task_count": roster_audit["unique_task_count"],
+        "tasks_per_generation": FAIL_FAST_SUPPORT_PILOT_TASKS_PER_GENERATION,
+        "target_depths_by_generation": [list(row) for row in
+            FAIL_FAST_SUPPORT_PILOT_DEPTHS_BY_GENERATION],
         "seed_task_count": seed_audit["task_count"],
         "cross_stage_task_overlap_count": separation[
             "cross_stage_task_overlap_count"],

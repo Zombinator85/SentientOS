@@ -19,6 +19,8 @@ from typing import Any
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V2,
     TREATMENT_ARM_CONDITION_V3,
+    TREATMENT_ARM_CONDITION_V4,
+    TREATMENT_ARM_CONDITION_V5,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
 )
@@ -37,7 +39,8 @@ TREATMENT_STATE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_treatment_state:v1")
 _TREATMENT_ARM_CONDITION_ALL = {
     **TREATMENT_ARM_CONDITION, **TREATMENT_ARM_CONDITION_V2,
-    **TREATMENT_ARM_CONDITION_V3}
+    **TREATMENT_ARM_CONDITION_V3, **TREATMENT_ARM_CONDITION_V4,
+    **TREATMENT_ARM_CONDITION_V5}
 QUALIFICATION_SCHEMA = (
     "sentientos.boolean_procedure_cycle_qualification_score:v1")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -318,6 +321,31 @@ def record_treatment_proposal(*, state: Mapping[str, Any],
     elif failure_work is not None:
         raise CycleTreatmentLifecycleError(
             "cycle_treatment_proposal_failure_work_invalid")
+    prefix_work = proposal.get("shared_prefix_work")
+    if checked["treatment_id"] == "shared_prefix":
+        fields = {"enabled", "cache_capacity", "cache_entries", "cache_hits",
+            "cache_misses", "capacity_bypasses", "operator_applications",
+            "operator_applications_avoided",
+            "operator_applications_without_cache"}
+        if (not isinstance(prefix_work, Mapping)
+                or set(prefix_work) != fields
+                or prefix_work.get("enabled") is not True
+                or any(type(prefix_work.get(field)) is not int
+                    or prefix_work[field] < 0 for field in fields - {"enabled"})
+                or prefix_work["cache_capacity"] < 1
+                or prefix_work["cache_entries"] > prefix_work["cache_capacity"]
+                or prefix_work["cache_hits"] + prefix_work["cache_misses"]
+                    != proposal.get("candidate_example_evaluations")
+                or prefix_work["capacity_bypasses"]
+                    > prefix_work["operator_applications"]
+                or prefix_work["operator_applications"]
+                    + prefix_work["operator_applications_avoided"]
+                    != prefix_work["operator_applications_without_cache"]):
+            raise CycleTreatmentLifecycleError(
+                "cycle_treatment_proposal_shared_prefix_work_invalid")
+    elif prefix_work is not None:
+        raise CycleTreatmentLifecycleError(
+            "cycle_treatment_proposal_shared_prefix_work_invalid")
     pending = {
         "program_response": dict(response),
         "search_status": proposal["status"],
@@ -331,6 +359,8 @@ def record_treatment_proposal(*, state: Mapping[str, Any],
     }
     if checked["treatment_id"] == "failure_conflict":
         pending["failure_conflict_work"] = dict(failure_work)
+    if checked["treatment_id"] == "shared_prefix":
+        pending["shared_prefix_work"] = dict(prefix_work)
     if (not _valid_digest(pending["proposal_digest"])
             or type(pending["candidate_evaluations"]) is not int
             or pending["candidate_evaluations"] < 0

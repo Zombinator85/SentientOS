@@ -19,7 +19,11 @@ from tools.boolean_procedure_cycle_library import (
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V2,
     TREATMENT_ARM_CONDITION_V3,
+    TREATMENT_ARM_CONDITION_V4,
+    TREATMENT_ARM_CONDITION_V5,
     TREATMENT_BINDING_SCHEMA_V3,
+    TREATMENT_BINDING_SCHEMA_V4,
+    TREATMENT_BINDING_SCHEMA_V5,
     TREATMENT_BINDING_SCHEMA_V2,
     CycleTreatmentBindingError,
     verify_cycle_treatment_attestation,
@@ -50,7 +54,8 @@ TREATMENT_ARM_CONDITION = {
 }
 TREATMENT_ARM_CONDITION_ALL = {
     **TREATMENT_ARM_CONDITION, **TREATMENT_ARM_CONDITION_V2,
-    **TREATMENT_ARM_CONDITION_V3}
+    **TREATMENT_ARM_CONDITION_V3, **TREATMENT_ARM_CONDITION_V4}
+TREATMENT_ARM_CONDITION_ALL.update(TREATMENT_ARM_CONDITION_V5)
 STITCH_SEARCH_MAX_CANDIDATE_EVALUATIONS = 100_000
 _TREATMENT_SEARCH_FILES = (
     "tools/boolean_procedure_cycle_treatment_runner.py",
@@ -135,6 +140,10 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
             "cycle_treatment_runner_input_type_invalid")
     treatment_id = binding["treatment_id"]
     arm_conditions = (
+        TREATMENT_ARM_CONDITION_V5
+        if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V5 else
+        TREATMENT_ARM_CONDITION_V4
+        if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V4 else
         TREATMENT_ARM_CONDITION_V3
         if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V3 else
         TREATMENT_ARM_CONDITION_V2
@@ -142,7 +151,8 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
         TREATMENT_ARM_CONDITION)
     library_treatments = {"retained_procedure", "retained_static",
         "retained_cumulative"}
-    primitive_treatments = {"primitive", "failure_conflict"}
+    primitive_treatments = {"primitive", "failure_conflict", "fail_fast",
+        "shared_prefix"}
     if (treatment_id not in arm_conditions
             or (treatment_id in primitive_treatments
                 and (library_inventory is not None or stitch_template is not None))
@@ -163,6 +173,11 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
             max_candidate_evaluations=max_candidate_evaluations,
             enable_failure_conflict_pruning=(
                 treatment_id == "failure_conflict"),
+            enable_fail_fast_support_evaluation=(
+                binding.get("support_evaluation_mode") == "fail_fast"),
+            enable_shared_prefix_execution=(
+                binding.get("prefix_execution_mode")
+                    == "shared_exact_prefix"),
             event_observer=event_observer)
     elif treatment_id in library_treatments:
         if library_inventory is None:
@@ -301,4 +316,19 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
                 "failure_conflict_noop_cache_capacity", 0),
             "budget_exhausted": proposal.get(
                 "failure_conflict_budget_exhausted", False)}
+    if treatment_id == "shared_prefix":
+        result["shared_prefix_work"] = {
+            "enabled": True,
+            "cache_capacity": proposal.get("prefix_cache_capacity", 0),
+            "cache_entries": proposal.get("prefix_cache_entries", 0),
+            "cache_hits": proposal.get("prefix_cache_hits", 0),
+            "cache_misses": proposal.get("prefix_cache_misses", 0),
+            "capacity_bypasses": proposal.get(
+                "prefix_cache_capacity_bypasses", 0),
+            "operator_applications": proposal.get(
+                "prefix_operator_applications", 0),
+            "operator_applications_avoided": proposal.get(
+                "prefix_operator_applications_avoided", 0),
+            "operator_applications_without_cache": proposal.get(
+                "prefix_operator_applications_without_cache", 0)}
     return result

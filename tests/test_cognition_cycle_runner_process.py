@@ -278,6 +278,21 @@ def test_custodian_response_accepts_failure_conflict_freeze_summary():
             "prepare_failure_conflict_pilot")
 
 
+def test_custodian_response_accepts_shared_prefix_freeze_summary():
+    from tools.cognition_cycle_custodian_action import _canonical, _digest
+
+    semantic = {"action": "prepare_shared_prefix_support_pilot",
+        "result_summary": {"task_count": 12, "generation_count": 3,
+            "source_archive_digest": "sha256:" + "a" * 64,
+            "answer_values_recorded": False, "authority": False},
+        "authority": False}
+    packet = {**semantic, "result_digest": _digest(semantic)}
+
+    assert _parse_response(role="custodian",
+        output=_canonical(packet))["action"] == (
+            "prepare_shared_prefix_support_pilot")
+
+
 def test_custodian_response_accepts_procedure_history_generation_material():
     from tools.cognition_cycle_custodian_action import _canonical, _digest
 
