@@ -41,16 +41,43 @@ The lower candidate count did not produce a lower complete arm cost. Across
 the 48 measured processes per arm, primitive used 11.02 CPU seconds and
 21.480 wall seconds; failure-conflict used 12.26 CPU seconds and 22.660 wall
 seconds. Thus failure-conflict used 1.24 more CPU seconds and 1.180 more wall
-seconds while showing lower held-out accuracy among scored tasks. Shared
-generation-close work added 1.48 CPU seconds and 3.909 wall seconds. Shared
-lifecycle setup used 102.45 CPU seconds and 103.308 wall seconds. The full run
-accounted for 127.21 CPU seconds, 151.356 wall seconds, and 101 processes.
-Shared costs are listed separately rather than assigned to either arm.
+seconds. Shared generation-close work added 1.48 CPU seconds and 3.909 wall
+seconds. Shared lifecycle setup used 102.45 CPU seconds and 103.308 wall
+seconds. The full run accounted for 127.21 CPU seconds, 151.356 wall seconds,
+and 101 processes. Shared costs are listed separately rather than assigned to
+either arm.
 
-This is a bounded negative result for the proposed computational-utility
-claim: recorded candidate pruning and fewer candidate evaluations did not
-yield net arm-level savings, and held-out performance was lower on the
-failure-conflict arm. The pilot does not establish that the explanations
-transfer across tasks, that a reusable explanation library helps acquisition,
-or that SentientOS has improved its learning process. No model inference,
-CUDA, or GPU use occurred.
+## Coverage-weighted correct-answer yield
+
+The arms had different numbers of qualified tasks, so their total correct
+held-out outputs per arm CPU second provide a separate coverage-aware utility
+measure. This is not conditional accuracy and does not include the shared
+setup or close costs above.
+
+| Arm | Qualified tasks | Correct held-out outputs | Arm CPU seconds | Correct outputs per arm CPU second |
+| --- | ---: | ---: | ---: | ---: |
+| Primitive | 6/12 | 36 | 11.02 | 3.27 |
+| Failure-conflict | 12/12 | 60 | 12.26 | 4.89 |
+
+On this fixed cohort, failure-conflict produced 24 more correct held-out
+outputs while using 1.24 more arm CPU seconds. Its derived correct-output
+yield per arm CPU second was 49.8% higher. This reflects the two additional
+tasks qualified in each generation; it does not mean conditional accuracy
+improved. Among the outputs that were scored, primitive accuracy was 75.0%
+and failure-conflict accuracy was 62.5%. The result is a positive bounded
+coverage/yield signal alongside a negative arm-cost-savings result, not a
+full-lifecycle efficiency or transferable-learning claim.
+
+The separate [failure-conflict no-op follow-up](../research/native-failure-conflict-noop-followup-result-20270101.md)
+reports the same coverage pattern: equal 36/48 held-out correctness on the
+common depth-1 and depth-2 tasks, plus 24/48 on the additional depth-3 tasks
+qualified by failure-conflict. A later custodian-side audit, recorded in
+[PR #4229](https://github.com/Zombinator85/SentientOS/pull/4229), verified the
+signed closes and compared only SHA-256 digests of the probe input strings:
+each roster had 156 unique inputs and exact cross-run overlap was zero. This
+establishes disjoint probe inputs for the two runs. It remains a bounded
+replication within the same task family, not evidence of broad transfer.
+
+This pilot does not establish that the explanations transfer across tasks,
+that a reusable explanation library helps acquisition, or that SentientOS has
+improved its learning process. No model inference, CUDA, or GPU use occurred.
