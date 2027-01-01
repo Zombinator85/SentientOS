@@ -15,6 +15,7 @@ from tools.boolean_procedure_cycle_strategy_policy import (
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_BINDING_SCHEMA_V3,
+    TREATMENT_BINDING_SCHEMA_V4,
     TREATMENT_BINDING_SCHEMA_V2,
     build_cycle_treatment_binding,
     create_cycle_treatment_attestation,
@@ -2129,3 +2130,129 @@ def test_v3_failure_conflict_close_scores_matched_primitive_and_pruned_arms(
         public_key=public_key, key_id=key_id)
     assert oracle_close["close_receipt"]["treatment_ids"] == [
         "primitive", "failure_conflict"]
+
+
+def test_v4_fail_fast_treatment_reaches_independent_qualification_scorer():
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "a" * 64)
+    task = cohort["generations"][0]["tasks_by_condition"][
+        "no-library-no-history"][0]
+    task_digest = boolean_procedure_task_digest(task=task)
+    release = release_boolean_procedure_acquisition_examples(task=task)
+    search = propose_next_cycle_candidate(acquisition_release=release,
+        enable_fail_fast_support_evaluation=True, max_candidate_evaluations=500)
+    response = as_program_response(search_result=search)
+    protocol_digest = "sha256:" + "b" * 64
+    scorer_digest = "sha256:" + "c" * 64
+    key_id = "cycle-oracle-fail-fast-v4-test"
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    binding = build_cycle_treatment_binding(
+        treatment_id="fail_fast", task_digest=task_digest,
+        protocol_digest=protocol_digest,
+        source_archive_digest="sha256:" + "d" * 64,
+        search_implementation_digest=(
+            current_treatment_search_implementation_digest()),
+        max_candidate_evaluations=500,
+        schema_version=TREATMENT_BINDING_SCHEMA_V4)
+    binding_attestation = create_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=scorer_digest,
+        signing_key_id=key_id, signer=private_key.sign)
+    packet = {
+        "schema_version":
+            "sentientos.boolean_procedure_cycle_treatment_output:v1",
+        "action": "propose", "treatment_id": "fail_fast",
+        "task_digest": task_digest,
+        "state_digest": "sha256:" + "e" * 64,
+        "status": "qualification_pending",
+        "search_status": search["status"],
+        "program_response": response,
+        "proposal_digest": search["search_digest"],
+        "candidate_program_digest": search["candidate_program_digest"],
+        "candidate_evaluations": search["candidate_evaluations"],
+        "candidate_example_evaluations": search[
+            "candidate_example_evaluations"],
+        "authority": False}
+
+    feedback = cycle_packets.score_treatment_qualification_packet(
+        cohort=cohort, generation_index=0,
+        arm_condition="no-library-no-history", task_digest=task_digest,
+        treatment_binding=binding,
+        treatment_binding_attestation=binding_attestation,
+        runner_packet=packet, protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        public_key=public_key, signer=private_key.sign)
+
+    assert feedback["treatment_id"] == "fail_fast"
+    assert feedback["score"]["heldout_evaluated"] is False
+    assert feedback["score"]["candidate_qualified"] in {True, False}
+
+
+def test_v4_generation_close_scores_matched_full_and_fail_fast_arms():
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "f" * 64)
+    protocol_digest = "sha256:" + "1" * 64
+    scorer_digest = "sha256:" + "2" * 64
+    key_id = "cycle-oracle-fail-fast-v4-close-test"
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    treatment_ids = ("primitive", "fail_fast")
+    runner_packets = {treatment_id: {} for treatment_id in treatment_ids}
+    bindings = {treatment_id: {} for treatment_id in treatment_ids}
+    attestations = {treatment_id: {} for treatment_id in treatment_ids}
+    tasks = cohort["generations"][0]["tasks_by_condition"][
+        "no-library-no-history"]
+    for treatment_id in treatment_ids:
+        for task in tasks:
+            task_digest = boolean_procedure_task_digest(task=task)
+            release = release_boolean_procedure_acquisition_examples(task=task)
+            search = propose_next_cycle_candidate(
+                acquisition_release=release, max_candidate_evaluations=500,
+                enable_fail_fast_support_evaluation=(
+                    treatment_id == "fail_fast"))
+            response = as_program_response(search_result=search)
+            binding = build_cycle_treatment_binding(
+                treatment_id=treatment_id, task_digest=task_digest,
+                protocol_digest=protocol_digest,
+                source_archive_digest="sha256:" + "3" * 64,
+                search_implementation_digest=(
+                    current_treatment_search_implementation_digest()),
+                max_candidate_evaluations=500,
+                schema_version=TREATMENT_BINDING_SCHEMA_V4)
+            attestation = create_cycle_treatment_attestation(
+                binding=binding, scorer_software_digest=scorer_digest,
+                signing_key_id=key_id, signer=private_key.sign)
+            runner_packets[treatment_id][task_digest] = {
+                "schema_version":
+                    "sentientos.boolean_procedure_cycle_treatment_output:v1",
+                "action": "propose", "treatment_id": treatment_id,
+                "task_digest": task_digest,
+                "state_digest": "sha256:" + "4" * 64,
+                "status": "qualification_pending",
+                "search_status": search["status"],
+                "program_response": response,
+                "proposal_digest": search["search_digest"],
+                "candidate_program_digest": search[
+                    "candidate_program_digest"],
+                "candidate_evaluations": search["candidate_evaluations"],
+                "candidate_example_evaluations": search[
+                    "candidate_example_evaluations"],
+                "authority": False}
+            bindings[treatment_id][task_digest] = binding
+            attestations[treatment_id][task_digest] = attestation
+
+    close = cycle_packets.close_treatment_generation_packet(
+        cohort=cohort, generation_index=0, runner_packets=runner_packets,
+        treatment_bindings=bindings,
+        treatment_binding_attestations=attestations,
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        public_key=public_key, signer=private_key.sign,
+        treatment_version="v4")
+
+    assert close["close_receipt"]["schema_version"] == (
+        cycle_packets.TREATMENT_GENERATION_CLOSE_SCHEMA_V4)
+    assert close["close_receipt"]["treatment_ids"] == list(treatment_ids)
+    assert set(close["final_score_packets"]) == set(treatment_ids)

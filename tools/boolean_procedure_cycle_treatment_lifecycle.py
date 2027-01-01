@@ -19,6 +19,7 @@ from typing import Any
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V2,
     TREATMENT_ARM_CONDITION_V3,
+    TREATMENT_ARM_CONDITION_V4,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
 )
@@ -37,7 +38,7 @@ TREATMENT_STATE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_treatment_state:v1")
 _TREATMENT_ARM_CONDITION_ALL = {
     **TREATMENT_ARM_CONDITION, **TREATMENT_ARM_CONDITION_V2,
-    **TREATMENT_ARM_CONDITION_V3}
+    **TREATMENT_ARM_CONDITION_V3, **TREATMENT_ARM_CONDITION_V4}
 QUALIFICATION_SCHEMA = (
     "sentientos.boolean_procedure_cycle_qualification_score:v1")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")

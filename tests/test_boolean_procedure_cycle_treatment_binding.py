@@ -6,6 +6,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_BINDING_SCHEMA_V3,
+    TREATMENT_BINDING_SCHEMA_V4,
     TREATMENT_BINDING_SCHEMA_V2,
     CycleTreatmentBindingError,
     build_cycle_treatment_binding,
@@ -179,3 +180,29 @@ def test_v3_binding_rejects_library_material():
             max_candidate_evaluations=100,
             authorized_material_digest=DIGEST_C,
             schema_version=TREATMENT_BINDING_SCHEMA_V3)
+
+
+def test_v4_fail_fast_mode_is_signed_and_cannot_be_relabelled():
+    binding = build_cycle_treatment_binding(
+        treatment_id="fail_fast", task_digest=DIGEST_A,
+        protocol_digest=DIGEST_B, source_archive_digest=DIGEST_C,
+        search_implementation_digest=DIGEST_A,
+        max_candidate_evaluations=100,
+        schema_version=TREATMENT_BINDING_SCHEMA_V4)
+    assert binding["support_evaluation_mode"] == "fail_fast"
+    assert verify_cycle_treatment_binding(binding=binding) == binding
+    relabelled = {**binding, "support_evaluation_mode": "full"}
+    with pytest.raises(CycleTreatmentBindingError,
+            match="cycle_treatment_binding_invalid"):
+        verify_cycle_treatment_binding(binding=relabelled)
+
+    key = Ed25519PrivateKey.generate()
+    public_key = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    attestation = create_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=DIGEST_B,
+        signing_key_id="fail-fast-custodian", signer=key.sign)
+    assert verify_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=DIGEST_B,
+        signing_key_id="fail-fast-custodian", public_key=public_key,
+        attestation=attestation)

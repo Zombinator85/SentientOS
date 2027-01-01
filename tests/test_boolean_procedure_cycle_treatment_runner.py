@@ -14,6 +14,7 @@ from tools.boolean_procedure_cycle_library import (
 )
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_BINDING_SCHEMA_V3,
+    TREATMENT_BINDING_SCHEMA_V4,
     TREATMENT_BINDING_SCHEMA_V2,
     build_cycle_treatment_binding,
     create_cycle_treatment_attestation,
@@ -468,6 +469,43 @@ def test_v3_failure_conflict_arm_is_bound_and_reports_search_control_work():
     pending = record_treatment_proposal(state=state, proposal=proposal)
     assert pending["pending_candidate"]["failure_conflict_work"] == proposal[
         "failure_conflict_work"]
+
+
+def test_v4_fail_fast_arm_is_signed_and_costs_executed_support_rows():
+    release = _text_release()
+    primitive_binding, primitive_attestation, primitive_public = _signed_binding(
+        "primitive", release=release,
+        schema_version=TREATMENT_BINDING_SCHEMA_V3)
+    fast_binding, fast_attestation, fast_public = _signed_binding(
+        "fail_fast", release=release,
+        schema_version=TREATMENT_BINDING_SCHEMA_V4)
+
+    primitive = propose_treatment_candidate(
+        treatment_binding=primitive_binding,
+        treatment_attestation=primitive_attestation,
+        public_key=primitive_public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release,
+        max_candidate_evaluations=100)
+    fast = propose_treatment_candidate(
+        treatment_binding=fast_binding, treatment_attestation=fast_attestation,
+        public_key=fast_public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release,
+        max_candidate_evaluations=100)
+
+    assert fast["treatment_id"] == "fail_fast"
+    assert fast["arm_condition"] == primitive["arm_condition"]
+    assert fast["program_response"] == primitive["program_response"]
+    assert fast["candidate_evaluations"] == primitive["candidate_evaluations"]
+    assert fast["candidate_example_evaluations"] < primitive[
+        "candidate_example_evaluations"]
+    assert fast["proposal_digest"] != primitive["proposal_digest"]
+    state = new_cycle_treatment_state(
+        treatment_binding=fast_binding, treatment_attestation=fast_attestation,
+        public_key=fast_public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release)
+    pending = record_treatment_proposal(state=state, proposal=fast)
+    assert pending["pending_candidate"]["candidate_example_evaluations"] == fast[
+        "candidate_example_evaluations"]
 
 
 def test_text_treatment_uses_text_to_boolean_retained_procedure():

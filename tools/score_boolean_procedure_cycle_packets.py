@@ -58,7 +58,9 @@ from tools.boolean_procedure_cycle_strategy_policy import (
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V2,
     TREATMENT_ARM_CONDITION_V3,
+    TREATMENT_ARM_CONDITION_V4,
     TREATMENT_BINDING_SCHEMA_V3,
+    TREATMENT_BINDING_SCHEMA_V4,
     TREATMENT_BINDING_SCHEMA_V2,
     create_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
@@ -115,6 +117,8 @@ TREATMENT_GENERATION_CLOSE_SCHEMA_V2 = (
     "sentientos.boolean_procedure_cycle_treatment_generation_close:v2")
 TREATMENT_GENERATION_CLOSE_SCHEMA_V3 = (
     "sentientos.boolean_procedure_cycle_treatment_generation_close:v3")
+TREATMENT_GENERATION_CLOSE_SCHEMA_V4 = (
+    "sentientos.boolean_procedure_cycle_treatment_generation_close:v4")
 FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v4"
 SEQUENCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v5"
 EXTERNAL_SEQUENCE_FREEZE_SCHEMA = (
@@ -537,6 +541,8 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
             "cycle_oracle_treatment_binding_invalid") from exc
     treatment_id = binding["treatment_id"]
     arm_condition_map = (
+        TREATMENT_ARM_CONDITION_V4
+        if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V4 else
         TREATMENT_ARM_CONDITION_V3
         if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V3 else
         TREATMENT_ARM_CONDITION_V2
@@ -699,6 +705,10 @@ def close_treatment_generation_packet(*, cohort: Mapping[str, Any],
         treatment_ids = ("primitive", "failure_conflict")
         arm_condition_map = TREATMENT_ARM_CONDITION_V3
         close_schema = TREATMENT_GENERATION_CLOSE_SCHEMA_V3
+    elif treatment_version == "v4":
+        treatment_ids = ("primitive", "fail_fast")
+        arm_condition_map = TREATMENT_ARM_CONDITION_V4
+        close_schema = TREATMENT_GENERATION_CLOSE_SCHEMA_V4
     else:
         raise CycleOraclePacketError(
             "cycle_oracle_treatment_generation_version_invalid")
@@ -1071,7 +1081,9 @@ def verify_treatment_generation_close_attestation(*,
             ["primitive", "retained_static", "retained_cumulative"]
             if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V2 else
             ["primitive", "failure_conflict"]
-            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V3 else None)
+            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V3 else
+            ["primitive", "fail_fast"]
+            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V4 else None)
         if (not isinstance(close_receipt, Mapping)
                 or set(close_receipt) != receipt_fields
                 or expected_treatments is None
@@ -1079,7 +1091,8 @@ def verify_treatment_generation_close_attestation(*,
                 or close_receipt.get("schema_version") not in {
                     TREATMENT_GENERATION_CLOSE_SCHEMA_V1,
                     TREATMENT_GENERATION_CLOSE_SCHEMA_V2,
-                    TREATMENT_GENERATION_CLOSE_SCHEMA_V3}
+                    TREATMENT_GENERATION_CLOSE_SCHEMA_V3,
+                    TREATMENT_GENERATION_CLOSE_SCHEMA_V4}
                 or close_receipt.get("cohort_digest") != cohort_digest
                 or not _valid_digest(cohort_digest)
                 or not _valid_digest(protocol_digest)
@@ -4403,12 +4416,16 @@ def _process_request(*, request: Mapping[str, Any],
     if request.get("action") in {
             "treatment_generation_close",
             "procedure_history_generation_close_v2",
-            "failure_conflict_generation_close_v3"}:
+            "failure_conflict_generation_close_v3",
+            "fail_fast_generation_close_v4"}:
         treatment_version = ("v2" if request.get("action")
             == "procedure_history_generation_close_v2" else
             "v3" if request.get("action")
-            == "failure_conflict_generation_close_v3" else "v1")
+            == "failure_conflict_generation_close_v3" else
+            "v4" if request.get("action")
+            == "fail_fast_generation_close_v4" else "v1")
         treatment_arm_map = (
+            TREATMENT_ARM_CONDITION_V4 if treatment_version == "v4" else
             TREATMENT_ARM_CONDITION_V3 if treatment_version == "v3" else
             TREATMENT_ARM_CONDITION_V2 if treatment_version == "v2" else
             TREATMENT_ARM_CONDITION)

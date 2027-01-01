@@ -41,6 +41,15 @@ TREATMENT_ARM_CONDITION_V3 = {
     "primitive": "no-library-no-history",
     "failure_conflict": "no-library-no-history",
 }
+TREATMENT_BINDING_SCHEMA_V4 = (
+    "sentientos.boolean_procedure_cycle_treatment_binding:v4")
+TREATMENT_ATTESTATION_SCHEMA_V4 = (
+    "sentientos.boolean_procedure_cycle_treatment_attestation:v4")
+TREATMENTS_V4 = {"primitive", "fail_fast"}
+TREATMENT_ARM_CONDITION_V4 = {
+    "primitive": "no-library-no-history",
+    "fail_fast": "no-library-no-history",
+}
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 
@@ -88,6 +97,9 @@ def build_cycle_treatment_binding(*, treatment_id: str, task_digest: str,
     elif schema_version == TREATMENT_BINDING_SCHEMA_V3:
         accepted_treatments = TREATMENTS_V3
         expected_material = False
+    elif schema_version == TREATMENT_BINDING_SCHEMA_V4:
+        accepted_treatments = TREATMENTS_V4
+        expected_material = False
     else:
         raise CycleTreatmentBindingError(
             "cycle_treatment_binding_input_invalid")
@@ -115,6 +127,9 @@ def build_cycle_treatment_binding(*, treatment_id: str, task_digest: str,
         "heldout_answers_accessed": False,
         "authority": False,
     }
+    if schema_version == TREATMENT_BINDING_SCHEMA_V4:
+        semantic["support_evaluation_mode"] = (
+            "fail_fast" if treatment_id == "fail_fast" else "full")
     return {**semantic, "binding_digest": _digest(semantic)}
 
 
@@ -126,7 +141,9 @@ def verify_cycle_treatment_binding(*, binding: Mapping[str, Any]
         "search_implementation_digest", "max_candidate_evaluations",
         "authorized_material_digest", "answer_values_recorded",
         "heldout_answers_accessed", "authority", "binding_digest"}
-    if not isinstance(binding, Mapping) or set(binding) != fields:
+    if (not isinstance(binding, Mapping)
+            or frozenset(binding) not in {frozenset(fields),
+                frozenset(fields | {"support_evaluation_mode"})}):
         raise CycleTreatmentBindingError("cycle_treatment_binding_invalid")
     semantic = {key: value for key, value in binding.items()
         if key != "binding_digest"}
@@ -144,6 +161,9 @@ def verify_cycle_treatment_binding(*, binding: Mapping[str, Any]
     elif schema_version == TREATMENT_BINDING_SCHEMA_V3:
         accepted_treatments = TREATMENTS_V3
         expected_material = False
+    elif schema_version == TREATMENT_BINDING_SCHEMA_V4:
+        accepted_treatments = TREATMENTS_V4
+        expected_material = False
     else:
         accepted_treatments = set()
         expected_material = False
@@ -155,6 +175,11 @@ def verify_cycle_treatment_binding(*, binding: Mapping[str, Any]
             or not 1 <= binding["max_candidate_evaluations"] <= 5_000_000
             or (expected_material and not _valid_digest(material_digest))
             or (not expected_material and material_digest is not None)
+            or (schema_version == TREATMENT_BINDING_SCHEMA_V4
+                and binding.get("support_evaluation_mode") != (
+                    "fail_fast" if treatment == "fail_fast" else "full"))
+            or (schema_version != TREATMENT_BINDING_SCHEMA_V4
+                and "support_evaluation_mode" in binding)
             or binding.get("answer_values_recorded") is not False
             or binding.get("heldout_answers_accessed") is not False
             or binding.get("authority") is not False
@@ -178,7 +203,9 @@ def create_cycle_treatment_attestation(*, binding: Mapping[str, Any],
         if checked["schema_version"] == TREATMENT_BINDING_SCHEMA else
         TREATMENT_ATTESTATION_SCHEMA_V2
         if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V2 else
-        TREATMENT_ATTESTATION_SCHEMA_V3)
+        TREATMENT_ATTESTATION_SCHEMA_V3
+        if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V3 else
+        TREATMENT_ATTESTATION_SCHEMA_V4)
     payload = {
         "schema_version": attestation_schema,
         "protocol_digest": checked["protocol_digest"],
@@ -218,7 +245,9 @@ def verify_cycle_treatment_attestation(*, binding: Mapping[str, Any],
             if checked["schema_version"] == TREATMENT_BINDING_SCHEMA else
             TREATMENT_ATTESTATION_SCHEMA_V2
             if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V2 else
-            TREATMENT_ATTESTATION_SCHEMA_V3)
+            TREATMENT_ATTESTATION_SCHEMA_V3
+            if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V3 else
+            TREATMENT_ATTESTATION_SCHEMA_V4)
         if (not _valid_digest(scorer_software_digest)
                 or not isinstance(signing_key_id, str)
                 or _ID.fullmatch(signing_key_id) is None
