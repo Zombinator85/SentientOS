@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_BINDING_SCHEMA_V3,
     TREATMENT_BINDING_SCHEMA_V4,
+    TREATMENT_BINDING_SCHEMA_V5,
     TREATMENT_BINDING_SCHEMA_V2,
     CycleTreatmentBindingError,
     build_cycle_treatment_binding,
@@ -205,4 +206,39 @@ def test_v4_fail_fast_mode_is_signed_and_cannot_be_relabelled():
     assert verify_cycle_treatment_attestation(
         binding=binding, scorer_software_digest=DIGEST_B,
         signing_key_id="fail-fast-custodian", public_key=public_key,
+        attestation=attestation)
+
+
+@pytest.mark.parametrize("treatment,expected_support,expected_prefix", [
+    ("primitive", "full", "none"),
+    ("fail_fast", "fail_fast", "none"),
+    ("shared_prefix", "fail_fast", "shared_exact_prefix"),
+])
+def test_v5_binding_signs_exact_support_and_prefix_modes(
+        treatment, expected_support, expected_prefix):
+    binding = build_cycle_treatment_binding(
+        treatment_id=treatment, task_digest=DIGEST_A,
+        protocol_digest=DIGEST_B, source_archive_digest=DIGEST_C,
+        search_implementation_digest=DIGEST_A,
+        max_candidate_evaluations=100,
+        schema_version=TREATMENT_BINDING_SCHEMA_V5)
+    assert binding["support_evaluation_mode"] == expected_support
+    assert binding["prefix_execution_mode"] == expected_prefix
+    assert verify_cycle_treatment_binding(binding=binding) == binding
+    changed = {**binding, "prefix_execution_mode": (
+        "none" if expected_prefix == "shared_exact_prefix" else
+        "shared_exact_prefix")}
+    with pytest.raises(CycleTreatmentBindingError,
+            match="cycle_treatment_binding_invalid"):
+        verify_cycle_treatment_binding(binding=changed)
+
+    key = Ed25519PrivateKey.generate()
+    public_key = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    attestation = create_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=DIGEST_B,
+        signing_key_id="shared-prefix-custodian", signer=key.sign)
+    assert verify_cycle_treatment_attestation(
+        binding=binding, scorer_software_digest=DIGEST_B,
+        signing_key_id="shared-prefix-custodian", public_key=public_key,
         attestation=attestation)

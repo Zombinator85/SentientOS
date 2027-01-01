@@ -72,7 +72,11 @@ candidate evaluations, 5,258 support rows, 6,754 actual operator applications,
 
 The cache resets for each proposal call. It does not share states across
 qualification retries or worker restarts. The mode is currently available at
-the search API boundary only; the signed treatment runner and frozen-cohort
-protocol do not yet bind or score it. The full candidate-search test file and
-the focused cache tests passed, and the changed Python files compile. The
-fresh matched lifecycle comparison remains the next gate.
+the search API and v5 signed treatment-binding, runner, pending-state, and
+single-candidate qualification-scoring boundaries. Binding relabeling is
+rejected, and the scorer still withholds held-out scoring during qualification.
+The three-arm generation-close schema, frozen-cohort protocol, and lifecycle
+supervisor are not yet versioned for this arm. The full candidate-search test
+file, focused cache tests, v5 binding/runner tests, and single-candidate
+scorer test passed; changed Python files compile. The fresh matched lifecycle
+comparison remains the next gate.

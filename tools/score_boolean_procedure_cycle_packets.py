@@ -61,8 +61,10 @@ from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V2,
     TREATMENT_ARM_CONDITION_V3,
     TREATMENT_ARM_CONDITION_V4,
+    TREATMENT_ARM_CONDITION_V5,
     TREATMENT_BINDING_SCHEMA_V3,
     TREATMENT_BINDING_SCHEMA_V4,
+    TREATMENT_BINDING_SCHEMA_V5,
     TREATMENT_BINDING_SCHEMA_V2,
     create_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
@@ -121,6 +123,8 @@ TREATMENT_GENERATION_CLOSE_SCHEMA_V3 = (
     "sentientos.boolean_procedure_cycle_treatment_generation_close:v3")
 TREATMENT_GENERATION_CLOSE_SCHEMA_V4 = (
     "sentientos.boolean_procedure_cycle_treatment_generation_close:v4")
+TREATMENT_GENERATION_CLOSE_SCHEMA_V5 = (
+    "sentientos.boolean_procedure_cycle_treatment_generation_close:v5")
 FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v4"
 SEQUENCE_FREEZE_SCHEMA = "sentientos.boolean_procedure_cycle_freeze:v5"
 EXTERNAL_SEQUENCE_FREEZE_SCHEMA = (
@@ -544,6 +548,8 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
             "cycle_oracle_treatment_binding_invalid") from exc
     treatment_id = binding["treatment_id"]
     arm_condition_map = (
+        TREATMENT_ARM_CONDITION_V5
+        if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V5 else
         TREATMENT_ARM_CONDITION_V4
         if binding["schema_version"] == TREATMENT_BINDING_SCHEMA_V4 else
         TREATMENT_ARM_CONDITION_V3
@@ -570,6 +576,8 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
         "candidate_evaluations", "candidate_example_evaluations", "authority"}
     if treatment_id == "failure_conflict":
         runner_fields.add("failure_conflict_work")
+    if treatment_id == "shared_prefix":
+        runner_fields.add("shared_prefix_work")
     if (not isinstance(runner_packet, Mapping)
             or set(runner_packet) != runner_fields
             or runner_packet.get("schema_version")
@@ -626,6 +634,25 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
                 or type(failure_work.get("budget_exhausted")) is not bool):
             raise CycleOraclePacketError(
                 "cycle_oracle_treatment_failure_work_invalid")
+    if treatment_id == "shared_prefix":
+        prefix_work = runner_packet.get("shared_prefix_work")
+        prefix_fields = {"enabled", "cache_capacity", "cache_entries",
+            "cache_hits", "cache_misses", "capacity_bypasses",
+            "operator_applications", "operator_applications_avoided"}
+        if (not isinstance(prefix_work, Mapping)
+                or set(prefix_work) != prefix_fields
+                or prefix_work.get("enabled") is not True
+                or any(type(prefix_work.get(field)) is not int
+                    or prefix_work[field] < 0
+                    for field in prefix_fields - {"enabled"})
+                or prefix_work["cache_capacity"] < 1
+                or prefix_work["cache_entries"] > prefix_work["cache_capacity"]
+                or prefix_work["cache_hits"] + prefix_work["cache_misses"]
+                    != runner_packet["candidate_example_evaluations"]
+                or prefix_work["capacity_bypasses"]
+                    > prefix_work["operator_applications"]):
+            raise CycleOraclePacketError(
+                "cycle_oracle_treatment_shared_prefix_work_invalid")
     response = runner_packet.get("program_response")
     if (not isinstance(response, Mapping)
             or set(response) != {"schema_version", "task_digest", "status",
@@ -644,6 +671,13 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
     if runner_packet.get("candidate_program_digest") != candidate_digest:
         raise CycleOraclePacketError(
             "cycle_oracle_treatment_candidate_digest_invalid")
+    if (treatment_id == "shared_prefix" and candidate_digest is not None
+            and prefix_work["operator_applications"]
+                + prefix_work["operator_applications_avoided"]
+                != runner_packet["candidate_example_evaluations"]
+                    * len(response["candidate_program"])):
+        raise CycleOraclePacketError(
+            "cycle_oracle_treatment_shared_prefix_work_invalid")
     if ((runner_packet["search_status"] == "candidate_found"
             and response["status"] != "candidate")
             or (runner_packet["search_status"] in {
@@ -712,6 +746,10 @@ def close_treatment_generation_packet(*, cohort: Mapping[str, Any],
         treatment_ids = ("primitive", "fail_fast")
         arm_condition_map = TREATMENT_ARM_CONDITION_V4
         close_schema = TREATMENT_GENERATION_CLOSE_SCHEMA_V4
+    elif treatment_version == "v5":
+        treatment_ids = ("primitive", "fail_fast", "shared_prefix")
+        arm_condition_map = TREATMENT_ARM_CONDITION_V5
+        close_schema = TREATMENT_GENERATION_CLOSE_SCHEMA_V5
     else:
         raise CycleOraclePacketError(
             "cycle_oracle_treatment_generation_version_invalid")
@@ -1086,7 +1124,9 @@ def verify_treatment_generation_close_attestation(*,
             ["primitive", "failure_conflict"]
             if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V3 else
             ["primitive", "fail_fast"]
-            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V4 else None)
+            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V4 else
+            ["primitive", "fail_fast", "shared_prefix"]
+            if close_schema == TREATMENT_GENERATION_CLOSE_SCHEMA_V5 else None)
         if (not isinstance(close_receipt, Mapping)
                 or set(close_receipt) != receipt_fields
                 or expected_treatments is None
@@ -1095,7 +1135,8 @@ def verify_treatment_generation_close_attestation(*,
                     TREATMENT_GENERATION_CLOSE_SCHEMA_V1,
                     TREATMENT_GENERATION_CLOSE_SCHEMA_V2,
                     TREATMENT_GENERATION_CLOSE_SCHEMA_V3,
-                    TREATMENT_GENERATION_CLOSE_SCHEMA_V4}
+                    TREATMENT_GENERATION_CLOSE_SCHEMA_V4,
+                    TREATMENT_GENERATION_CLOSE_SCHEMA_V5}
                 or close_receipt.get("cohort_digest") != cohort_digest
                 or not _valid_digest(cohort_digest)
                 or not _valid_digest(protocol_digest)
@@ -4431,14 +4472,18 @@ def _process_request(*, request: Mapping[str, Any],
             "treatment_generation_close",
             "procedure_history_generation_close_v2",
             "failure_conflict_generation_close_v3",
-            "fail_fast_generation_close_v4"}:
+            "fail_fast_generation_close_v4",
+            "shared_prefix_generation_close_v5"}:
         treatment_version = ("v2" if request.get("action")
             == "procedure_history_generation_close_v2" else
             "v3" if request.get("action")
             == "failure_conflict_generation_close_v3" else
             "v4" if request.get("action")
-            == "fail_fast_generation_close_v4" else "v1")
+            == "fail_fast_generation_close_v4" else
+            "v5" if request.get("action")
+            == "shared_prefix_generation_close_v5" else "v1")
         treatment_arm_map = (
+            TREATMENT_ARM_CONDITION_V5 if treatment_version == "v5" else
             TREATMENT_ARM_CONDITION_V4 if treatment_version == "v4" else
             TREATMENT_ARM_CONDITION_V3 if treatment_version == "v3" else
             TREATMENT_ARM_CONDITION_V2 if treatment_version == "v2" else

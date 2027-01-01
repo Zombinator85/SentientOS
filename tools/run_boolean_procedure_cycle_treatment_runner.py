@@ -298,6 +298,9 @@ def run_treatment_request(*, request_name: str) -> dict[str, Any]:
             if treatment_id == "failure_conflict":
                 proposal["failure_conflict_work"] = pending[
                     "failure_conflict_work"]
+            if treatment_id == "shared_prefix":
+                proposal["shared_prefix_work"] = pending[
+                    "shared_prefix_work"]
             updated = state
         else:
             raise CycleTreatmentProcessError(
@@ -315,6 +318,8 @@ def run_treatment_request(*, request_name: str) -> dict[str, Any]:
         if treatment_id == "failure_conflict":
             output["failure_conflict_work"] = proposal[
                 "failure_conflict_work"]
+        if treatment_id == "shared_prefix":
+            output["shared_prefix_work"] = proposal["shared_prefix_work"]
     else:
         state = load_cycle_treatment_state(path=state_path,
             expected_treatment_id=treatment_id,
