@@ -170,6 +170,13 @@ the retained archive only after independent scoring on disjoint examples and
 verification of the bound receipt. Context transfer and source qualification
 must be recorded separately from target qualification.
 
+The custodian's pre-freeze held-out probe selection may reuse exact execution
+states for candidates with the same input and operation prefix. This preserves
+the declared candidate grammar, candidate set, complete probe-input pool, and
+eight-probe selection rule; it changes only repeated computation. The measured
+custodian preparation process cost is bound to the `confirmatory_cohorts_prepared`
+stage and remains part of lifecycle accounting.
+
 ## Cost ledger
 
 Record measures by condition, generation, task, procedure, and evidence

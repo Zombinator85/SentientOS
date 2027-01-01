@@ -43,6 +43,7 @@ from sentientos.experimental_procedural_skill_archive import (
 )
 from tools.search_boolean_procedure_cycle_candidates import (
     DEFAULT_STRATEGY_ORDER,
+    SharedPrefixExecutionCache,
     SEQUENCE_SEARCH_GRAMMAR,
     _apply as _search_apply,
     _candidate_programs as _text_candidate_programs,
@@ -184,18 +185,30 @@ def _select_discriminative_text_heldout_inputs(*,
         raise BooleanProcedureScoreError(
             "boolean_cycle_text_holdout_pool_too_small")
 
-    predictions: list[tuple[bool, ...]] = []
-    for _, program in candidates:
-        outputs = []
-        for input_value in pool:
-            value: Any = input_value
-            for operation in program:
-                value = _search_apply(value, operation)
+    predictions_by_candidate: list[list[bool]] = [
+        [] for _ in candidates]
+    candidate_prefixes = [program[:-1] for _, program in candidates]
+    candidate_final_operations = [program[-1] for _, program in candidates]
+    candidate_prefix_digests = [
+        tuple(_digest(operation) for operation in prefix)
+        for prefix in candidate_prefixes]
+    cache_capacity = max(1, sum(len(prefix)
+        for prefix in candidate_prefixes))
+    for input_value in pool:
+        input_digest = _digest(input_value)
+        prefix_cache = SharedPrefixExecutionCache(capacity=cache_capacity)
+        for candidate_index, prefix in enumerate(candidate_prefixes):
+            value = (prefix_cache.apply_with_digests(input_value, prefix,
+                input_digest=input_digest,
+                operation_digests=candidate_prefix_digests[candidate_index])
+                if prefix else input_value)
+            value = _search_apply(value,
+                candidate_final_operations[candidate_index])
             if type(value) is not bool:
                 raise BooleanProcedureScoreError(
                     "boolean_cycle_text_holdout_candidate_output_invalid")
-            outputs.append(value)
-        predictions.append(tuple(outputs))
+            predictions_by_candidate[candidate_index].append(value)
+    predictions = [tuple(outputs) for outputs in predictions_by_candidate]
 
     target_digest = _digest(checked["program"])
     target_index = next((index for index, (digest, _) in enumerate(candidates)

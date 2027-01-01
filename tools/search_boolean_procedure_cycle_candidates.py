@@ -75,6 +75,20 @@ class SharedPrefixExecutionCache:
         """Apply a program, reusing its longest cached exact prefix."""
         input_digest = _digest(input_value)
         operation_digests = tuple(_digest(operation) for operation in program)
+        return self.apply_with_digests(input_value, program,
+            input_digest=input_digest, operation_digests=operation_digests)
+
+    def apply_with_digests(self, input_value: Any,
+            program: Sequence[Mapping[str, Any]], *, input_digest: str,
+            operation_digests: Sequence[str]) -> Any:
+        """Apply using caller-cached digests for repeated exact programs."""
+        if (not _valid_digest(input_digest)
+                or not isinstance(operation_digests, (tuple, list))
+                or len(operation_digests) != len(program)
+                or any(not _valid_digest(digest)
+                    for digest in operation_digests)):
+            raise ValueError("cycle_candidate_prefix_cache_digest_invalid")
+        operation_digests = tuple(operation_digests)
         prefix_length = 0
         value = input_value
         for length in range(len(operation_digests), 0, -1):
