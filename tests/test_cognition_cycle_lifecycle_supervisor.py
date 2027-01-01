@@ -3496,3 +3496,26 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
             for result in task_results[condition]] == expected_cpu_by_task
         assert [result["process_cost"]["wall_clock_ns"]
             for result in task_results[condition]] == expected_wall_by_task
+
+
+def test_public_lifecycle_error_message_preserves_bounded_child_failure_code():
+    digest = "sha256:" + "a" * 64
+    failure_code = "cycle_oracle_generation_close_binding_invalid"
+    message = ("cycle_supervisor_child_process_failed:" + failure_code
+        + ":" + digest + ":" + digest)
+
+    assert supervisor._public_lifecycle_error_message(message) == (
+        "cycle_supervisor_child_process_failed:" + failure_code)
+
+
+def test_public_lifecycle_error_message_redacts_unclassified_and_unsafe_text():
+    digest = "sha256:" + "b" * 64
+
+    assert supervisor._public_lifecycle_error_message(
+        "cycle_supervisor_child_process_failure_receipt_present:unclassified:"
+        + digest) == (
+            "cycle_supervisor_child_process_failure_receipt_present:"
+            "unclassified")
+    assert supervisor._public_lifecycle_error_message(
+        "cycle_supervisor_child_process_failed:/private/path/task.json") == (
+            "cycle_supervisor_lifecycle_failed")
