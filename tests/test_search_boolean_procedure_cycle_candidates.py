@@ -391,3 +391,25 @@ def test_failure_conflict_keeps_a_suffix_that_compensates_the_failure():
     assert search._apply(search._apply(intermediate, compensating_suffix),
         predicate) is True
     assert compensating_suffix not in conflicts
+
+
+def test_text_noop_fast_path_matches_the_native_interpreter():
+    values = ("", "a b", "a  b", "a\tb", "b a b", "a b a b")
+    operations = (
+        {"op": "text_suffix", "value": ""},
+        {"op": "text_suffix", "value": "x"},
+        {"op": "text_replace_after_token", "preceding_token": "a",
+            "target_token": "b", "replacement": "b"},
+        {"op": "text_replace_after_token", "preceding_token": "a",
+            "target_token": "b", "replacement": "x"},
+        {"op": "text_replace_after_token", "preceding_token": "b",
+            "target_token": "a", "replacement": ""},
+        {"op": "text_replace_after_token", "preceding_token": "missing",
+            "target_token": "b", "replacement": "x"},
+        {"op": "text_prefix", "value": "x"},
+    )
+
+    for value in values:
+        for operation in operations:
+            assert search._text_operation_is_noop(value, operation) is (
+                search._apply(value, operation) == value)

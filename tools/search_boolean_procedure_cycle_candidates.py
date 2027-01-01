@@ -492,6 +492,34 @@ def _fits_with_prefix_failure_witnesses(program: Sequence[Mapping[str, Any]],
     return fits, witnesses
 
 
+def _text_operation_is_noop(value: Any,
+        operation: Mapping[str, Any]) -> bool:
+    """Check common text rewrites for identity without building a result.
+
+    Failure-conflict pruning needs only to know whether a suffix preserves the
+    witnessed state. Keep the interpreter as the fallback for other operation
+    kinds or malformed inputs so this shortcut cannot broaden exclusions.
+    """
+    if isinstance(value, str):
+        name = operation.get("op")
+        if (name == "text_suffix"
+                and isinstance(operation.get("value"), str)):
+            return operation["value"] == ""
+        if (name == "text_replace_after_token"
+                and all(isinstance(operation.get(key), str) for key in (
+                    "preceding_token", "target_token", "replacement"))):
+            previous_token: str | None = None
+            for match in re.finditer(r"\S+", value):
+                token = match.group(0)
+                if (previous_token == operation["preceding_token"]
+                        and token == operation["target_token"]
+                        and operation["replacement"] != token):
+                    return False
+                previous_token = token
+            return True
+    return _apply(value, operation) == value
+
+
 def _derive_noop_suffix_conflicts(*, intermediate: Any,
         predicate: Mapping[str, Any], expected_output: bool,
         later_suffixes: Sequence[Mapping[str, Any]]
@@ -507,7 +535,7 @@ def _derive_noop_suffix_conflicts(*, intermediate: Any,
         return [], 0, 1
     conflicts = []
     for suffix in later_suffixes:
-        if _apply(intermediate, suffix) == intermediate:
+        if _text_operation_is_noop(intermediate, suffix):
             conflicts.append(suffix)
     return conflicts, len(later_suffixes), 1 + len(later_suffixes)
 
