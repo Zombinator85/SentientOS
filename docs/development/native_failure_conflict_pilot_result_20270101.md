@@ -71,9 +71,12 @@ full-lifecycle efficiency or transferable-learning claim.
 The separate [failure-conflict no-op follow-up](../research/native-failure-conflict-noop-followup-result-20270101.md)
 reports the same coverage pattern: equal 36/48 held-out correctness on the
 common depth-1 and depth-2 tasks, plus 24/48 on the additional depth-3 tasks
-qualified by failure-conflict. That follow-up could not verify cross-run
-input disjointness against the earlier private roster, so it is a related
-result rather than a formally established disjoint replication.
+qualified by failure-conflict. A later custodian-side audit, recorded in
+[PR #4229](https://github.com/Zombinator85/SentientOS/pull/4229), verified the
+signed closes and compared only SHA-256 digests of the probe input strings:
+each roster had 156 unique inputs and exact cross-run overlap was zero. This
+establishes disjoint probe inputs for the two runs. It remains a bounded
+replication within the same task family, not evidence of broad transfer.
 
 This pilot does not establish that the explanations transfer across tasks,
 that a reusable explanation library helps acquisition, or that SentientOS has
