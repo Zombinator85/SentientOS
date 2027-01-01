@@ -23,6 +23,7 @@ from typing import Any
 
 from tools.cognition_cycle_os_boundary_contract import (
     FAILURE_CONFLICT_V3_ARMS,
+    FAIL_FAST_V4_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
 )
 from tools.cognition_cycle_paths import cycle_root, cycle_run_environment
@@ -47,6 +48,7 @@ _TREATMENT_SLUGS = {
     "stitch_abstraction": "treat-stitch",
     **PROCEDURE_HISTORY_V2_ARMS,
     **FAILURE_CONFLICT_V3_ARMS,
+    **FAIL_FAST_V4_ARMS,
 }
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.json\Z")
 _ORACLE_REQUEST_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")

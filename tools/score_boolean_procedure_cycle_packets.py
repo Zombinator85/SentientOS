@@ -23,6 +23,7 @@ from typing import Any
 
 from tools.cognition_cycle_os_boundary_contract import (
     FAILURE_CONFLICT_V3_ARMS,
+    FAIL_FAST_V4_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
 )
 from tools.cognition_cycle_paths import cycle_root
@@ -148,6 +149,7 @@ _TREATMENT_SLUGS = {
     "stitch_abstraction": "treat-stitch",
     **PROCEDURE_HISTORY_V2_ARMS,
     **FAILURE_CONFLICT_V3_ARMS,
+    **FAIL_FAST_V4_ARMS,
 }
 _SCORER_FILES = (
     "tools/boolean_procedure_cycle_strategy_policy.py",

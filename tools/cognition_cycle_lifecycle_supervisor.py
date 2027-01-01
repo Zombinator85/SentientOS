@@ -28,6 +28,7 @@ from tools.boolean_procedure_cycle_strategy_policy import (
 from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V2,
     TREATMENT_ARM_CONDITION_V3,
+    TREATMENT_ARM_CONDITION_V4,
     build_cycle_treatment_binding,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
@@ -38,6 +39,7 @@ from tools.boolean_procedure_cycle_treatment_runner import (
 )
 from tools.cognition_cycle_os_boundary_contract import (
     FAILURE_CONFLICT_V3_ARMS,
+    FAIL_FAST_V4_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
 )
 from tools.prepare_cognition_cycle_cohort import (
@@ -309,6 +311,7 @@ _TREATMENT_SLUGS = {
     "stitch_abstraction": "treat-stitch",
     **PROCEDURE_HISTORY_V2_ARMS,
     **FAILURE_CONFLICT_V3_ARMS,
+    **FAIL_FAST_V4_ARMS,
 }
 _TREATMENT_ARM_CONDITION = {
     "primitive": "no-library-no-history",
@@ -317,7 +320,7 @@ _TREATMENT_ARM_CONDITION = {
 }
 _TREATMENT_ARM_CONDITION_ALL = {
     **_TREATMENT_ARM_CONDITION, **TREATMENT_ARM_CONDITION_V2,
-    **TREATMENT_ARM_CONDITION_V3}
+    **TREATMENT_ARM_CONDITION_V3, **TREATMENT_ARM_CONDITION_V4}
 
 
 class CognitionCycleLifecycleError(ValueError):
@@ -1951,7 +1954,7 @@ class CycleLifecycleRuntime:
         treatment_id = binding["treatment_id"]
         task_digest = acquisition_release.get("task_digest")
         material_ok = (
-            (treatment_id in {"primitive", "failure_conflict"}
+            (treatment_id in {"primitive", "failure_conflict", "fail_fast"}
                 and library_inventory is None and stitch_template is None)
             or (treatment_id in {"retained_procedure", "retained_static",
                     "retained_cumulative"}
@@ -2458,6 +2461,9 @@ class CycleLifecycleRuntime:
         elif treatment_version == "v3":
             treatment_ids_ordered = ["primitive", "failure_conflict"]
             close_action = "failure_conflict_generation_close_v3"
+        elif treatment_version == "v4":
+            treatment_ids_ordered = ["primitive", "fail_fast"]
+            close_action = "fail_fast_generation_close_v4"
         else:
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_treatment_close_version_invalid")
