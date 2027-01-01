@@ -85,6 +85,79 @@ def test_model_free_search_proposes_a_support_fit_candidate(generation: int):
     assert qualification["heldout_evaluated"] is False
 
 
+def test_opt_in_fail_fast_preserves_proposal_and_counts_executed_rows():
+    task = _task(0)
+    acquisition = release_boolean_procedure_acquisition_examples(task=task)
+    full = propose_next_cycle_candidate(acquisition_release=acquisition)
+    trace = CycleSearchEventCapture(
+        task_digest=acquisition["task_digest"],
+        acquisition_release_digest=acquisition["release_digest"],
+        strategy_policy_digest="sha256:" + "b" * 64,
+        support_example_count=len(acquisition["examples"]))
+    fail_fast = propose_next_cycle_candidate(
+        acquisition_release=acquisition,
+        enable_fail_fast_support_evaluation=True,
+        event_observer=trace)
+
+    assert fail_fast["status"] == full["status"] == "candidate_found"
+    assert fail_fast["candidate_program_digest"] == full[
+        "candidate_program_digest"]
+    assert fail_fast["candidate_evaluations"] == full["candidate_evaluations"]
+    assert fail_fast["candidate_example_evaluations"] < full[
+        "candidate_example_evaluations"]
+    assert fail_fast["candidate_example_evaluations"] >= fail_fast[
+        "candidate_evaluations"]
+    assert fail_fast["candidate_example_evaluations"] <= (
+        fail_fast["candidate_evaluations"] * len(acquisition["examples"]))
+    trace_payload = trace.evidence_payload()
+    assert trace_payload["schema_version"].endswith(":v2")
+    assert trace_payload["candidate_example_evaluations"] == fail_fast[
+        "candidate_example_evaluations"]
+    assert search.verify_cycle_search_event_payload(
+        payload=trace_payload, task_digest=acquisition["task_digest"],
+        acquisition_release_digest=acquisition["release_digest"],
+        strategy_policy_digest="sha256:" + "b" * 64,
+        support_example_count=len(acquisition["examples"])) == trace_payload
+
+
+def test_opt_in_fail_fast_preserves_complete_candidate_pool():
+    acquisition = release_boolean_procedure_acquisition_examples(task=_task(0))
+    full = propose_cycle_candidate_pool(acquisition_release=acquisition,
+        maximum_support_fit_candidates=2)
+    fail_fast = propose_cycle_candidate_pool(acquisition_release=acquisition,
+        maximum_support_fit_candidates=2,
+        enable_fail_fast_support_evaluation=True)
+
+    assert fail_fast["status"] == full["status"]
+    assert fail_fast["candidate_pool"] == full["candidate_pool"]
+    assert fail_fast["candidate_evaluations"] == full["candidate_evaluations"]
+    assert fail_fast["candidate_example_evaluations"] < full[
+        "candidate_example_evaluations"]
+
+
+def test_search_trace_verifier_preserves_v1_full_group_receipts():
+    semantic = {
+        "schema_version": "sentientos.boolean_procedure_cycle_search_trace:v1",
+        "task_digest": "sha256:" + "a" * 64,
+        "acquisition_release_digest": "sha256:" + "b" * 64,
+        "strategy_policy_digest": "sha256:" + "c" * 64,
+        "support_example_count": 3,
+        "candidate_evaluations": 2,
+        "candidate_example_evaluations": 6,
+        "last_candidate_digest": "sha256:" + "d" * 64,
+        "event_stream_digest": "sha256:" + "e" * 64,
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "authority": False}
+    payload = {**semantic, "payload_digest": search._digest(semantic)}
+
+    assert search.verify_cycle_search_event_payload(
+        payload=payload, task_digest=semantic["task_digest"],
+        acquisition_release_digest=semantic["acquisition_release_digest"],
+        strategy_policy_digest=semantic["strategy_policy_digest"],
+        support_example_count=3) == payload
+
+
 def test_candidate_search_refuses_modified_acquisition_release():
     acquisition = release_boolean_procedure_acquisition_examples(task=_task(0))
     acquisition["examples"][0]["expected_output"] = not acquisition[

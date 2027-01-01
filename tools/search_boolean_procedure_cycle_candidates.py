@@ -35,7 +35,8 @@ _MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS = 1_000_000
 _MAX_FAILURE_CONFLICT_NOOP_CACHE_ENTRIES = 65_536
 _MAX_EXAMPLES = 16
 _MAX_VOCABULARY = 32
-_SEARCH_TRACE_SCHEMA = "sentientos.boolean_procedure_cycle_search_trace:v1"
+_SEARCH_TRACE_SCHEMA_V1 = "sentientos.boolean_procedure_cycle_search_trace:v1"
+_SEARCH_TRACE_SCHEMA = "sentientos.boolean_procedure_cycle_search_trace:v2"
 
 
 def _canonical(value: Any) -> bytes:
@@ -69,6 +70,7 @@ class CycleSearchEventCapture:
         self._event_count = 0
         self._candidate_count = 0
         self._current_candidate_digest: str | None = None
+        self._next_feedback_index = 0
         self._last_candidate_digest: str | None = None
         header = {"schema_version": _SEARCH_TRACE_SCHEMA,
             "task_digest": task_digest,
@@ -85,16 +87,19 @@ class CycleSearchEventCapture:
                 or not _valid_digest(details.get("candidate_digest"))
                 or type(details.get("feedback_index")) is not int):
             raise ValueError("cycle_search_trace_event_invalid")
-        expected_index = self._event_count % self._support_example_count
-        if details["feedback_index"] != expected_index:
-            raise ValueError("cycle_search_trace_event_order_invalid")
         candidate_digest = details["candidate_digest"]
-        if expected_index == 0:
+        feedback_index = details["feedback_index"]
+        if feedback_index == 0:
             self._candidate_count += 1
             self._current_candidate_digest = candidate_digest
             self._last_candidate_digest = candidate_digest
-        elif candidate_digest != self._current_candidate_digest:
-            raise ValueError("cycle_search_trace_candidate_changed_mid_group")
+            self._next_feedback_index = 1
+        elif (candidate_digest != self._current_candidate_digest
+                or feedback_index != self._next_feedback_index
+                or feedback_index >= self._support_example_count):
+            raise ValueError("cycle_search_trace_event_order_invalid")
+        else:
+            self._next_feedback_index += 1
         event = {"event_index": self._event_count,
             "event_kind": event_kind, "details": dict(details)}
         encoded = _canonical(event)
@@ -130,7 +135,8 @@ def verify_cycle_search_event_payload(*, payload: Mapping[str, Any],
         "answer_values_recorded", "heldout_answers_accessed", "authority",
         "payload_digest"}
     if (not isinstance(payload, Mapping) or set(payload) != fields
-            or payload.get("schema_version") != _SEARCH_TRACE_SCHEMA
+            or payload.get("schema_version") not in {
+                _SEARCH_TRACE_SCHEMA_V1, _SEARCH_TRACE_SCHEMA}
             or payload.get("task_digest") != task_digest
             or payload.get("acquisition_release_digest")
                 != acquisition_release_digest
@@ -139,8 +145,13 @@ def verify_cycle_search_event_payload(*, payload: Mapping[str, Any],
             or type(payload.get("candidate_evaluations")) is not int
             or payload["candidate_evaluations"] < 0
             or type(payload.get("candidate_example_evaluations")) is not int
-            or payload["candidate_example_evaluations"] !=
-                payload["candidate_evaluations"] * support_example_count
+            or (payload.get("schema_version") == _SEARCH_TRACE_SCHEMA_V1
+                and payload["candidate_example_evaluations"] !=
+                    payload["candidate_evaluations"] * support_example_count)
+            or (payload.get("schema_version") == _SEARCH_TRACE_SCHEMA
+                and not payload["candidate_evaluations"] <=
+                    payload["candidate_example_evaluations"] <=
+                    payload["candidate_evaluations"] * support_example_count)
             or payload.get("answer_values_recorded") is not False
             or payload.get("heldout_answers_accessed") is not False
             or payload.get("authority") is not False
@@ -442,10 +453,14 @@ def _apply(value: Any, operation: Mapping[str, Any]) -> Any:
 
 def _fits(program: Sequence[Mapping[str, Any]],
         examples: Sequence[Mapping[str, Any]], *, candidate_digest: str,
-        event_observer: Callable[[str, Mapping[str, Any]], None] | None = None
+        event_observer: Callable[[str, Mapping[str, Any]], None] | None = None,
+        fail_fast: bool = False,
+        evaluation_counter: list[int] | None = None,
         ) -> bool:
     fits = True
     for feedback_index, example in enumerate(examples):
+        if evaluation_counter is not None:
+            evaluation_counter[0] += 1
         if event_observer is not None:
             event_observer("candidate_example_evaluation", {
                 "candidate_digest": candidate_digest,
@@ -455,12 +470,16 @@ def _fits(program: Sequence[Mapping[str, Any]],
             value = _apply(value, operation)
         if type(value) is not bool or value != example["expected_output"]:
             fits = False
+            if fail_fast:
+                return False
     return fits
 
 
 def _fits_with_prefix_failure_witnesses(program: Sequence[Mapping[str, Any]],
         examples: Sequence[Mapping[str, Any]], *, candidate_digest: str,
-        event_observer: Callable[[str, Mapping[str, Any]], None] | None = None
+        event_observer: Callable[[str, Mapping[str, Any]], None] | None = None,
+        fail_fast: bool = False,
+        evaluation_counter: list[int] | None = None,
         ) -> tuple[bool, list[tuple[Any, Any]]]:
     """Evaluate a candidate and retain safe prefix conflict witnesses.
 
@@ -472,6 +491,8 @@ def _fits_with_prefix_failure_witnesses(program: Sequence[Mapping[str, Any]],
     fits = True
     witnesses: list[tuple[Any, Any]] = []
     for feedback_index, example in enumerate(examples):
+        if evaluation_counter is not None:
+            evaluation_counter[0] += 1
         if event_observer is not None:
             event_observer("candidate_example_evaluation", {
                 "candidate_digest": candidate_digest,
@@ -490,6 +511,8 @@ def _fits_with_prefix_failure_witnesses(program: Sequence[Mapping[str, Any]],
                     and (program[2].get("op") == "text_length_parity"
                         or program[2].get("op") == "text_length_modulo")):
                 witnesses.append((after_prefix, example["expected_output"]))
+            if fail_fast:
+                return False, witnesses
     return fits, witnesses
 
 
@@ -571,6 +594,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         max_candidate_evaluations: int = _MAX_CANDIDATE_EVALUATIONS,
         library_candidates: Sequence[Mapping[str, Any]] = (),
         enable_failure_conflict_pruning: bool = False,
+        enable_fail_fast_support_evaluation: bool = False,
         max_failure_conflict_partial_operator_applications: int = (
             _MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS),
         event_observer: Callable[[str, Mapping[str, Any]], None] | None = None,
@@ -599,6 +623,8 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         raise ValueError("cycle_candidate_search_policy_invalid")
     if type(enable_failure_conflict_pruning) is not bool:
         raise ValueError("cycle_candidate_failure_control_invalid")
+    if type(enable_fail_fast_support_evaluation) is not bool:
+        raise ValueError("cycle_candidate_fail_fast_control_invalid")
     if (type(max_failure_conflict_partial_operator_applications) is not int
             or not 0 <= max_failure_conflict_partial_operator_applications
                 <= _MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS):
@@ -616,6 +642,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
 
     enumerated = 0
     evaluated = 0
+    example_evaluations = 0
     conflict_explanations = 0
     conflict_checks = 0
     conflict_pruned = 0
@@ -715,7 +742,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                 "strategy_id": None,
                 "candidate_programs_enumerated": enumerated,
                 "candidate_evaluations": evaluated,
-                "candidate_example_evaluations": evaluated * len(examples),
+                "candidate_example_evaluations": example_evaluations,
                 "support_label_count": len(examples),
                 "answer_values_recorded": False,
                 "qualification_answers_accessed": False,
@@ -728,16 +755,22 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         if candidate_digest in excluded:
             continue
         evaluated += 1
+        candidate_example_evaluation_count = [0]
         if (enable_failure_conflict_pruning
                 and strategy_id == "double_conditional_rewrite"
                 and len(program) == 3):
             fits, failure_witnesses = _fits_with_prefix_failure_witnesses(
                 program, examples, candidate_digest=candidate_digest,
-                event_observer=event_observer)
+                event_observer=event_observer,
+                fail_fast=enable_fail_fast_support_evaluation,
+                evaluation_counter=candidate_example_evaluation_count)
         else:
             fits = _fits(program, examples, candidate_digest=candidate_digest,
-                event_observer=event_observer)
+                event_observer=event_observer,
+                fail_fast=enable_fail_fast_support_evaluation,
+                evaluation_counter=candidate_example_evaluation_count)
             failure_witnesses = []
+        example_evaluations += candidate_example_evaluation_count[0]
         if fits:
             semantic = {
                 "schema_version": SEARCH_SCHEMA,
@@ -750,7 +783,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                 "strategy_id": strategy_id,
                 "candidate_programs_enumerated": enumerated,
                 "candidate_evaluations": evaluated,
-                "candidate_example_evaluations": evaluated * len(examples),
+                "candidate_example_evaluations": example_evaluations,
                 "support_label_count": len(examples),
                 "answer_values_recorded": False,
                 "qualification_answers_accessed": False,
@@ -806,7 +839,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         "strategy_id": None,
         "candidate_programs_enumerated": enumerated,
         "candidate_evaluations": evaluated,
-        "candidate_example_evaluations": evaluated * len(examples),
+        "candidate_example_evaluations": example_evaluations,
         "support_label_count": len(examples),
         "answer_values_recorded": False,
         "qualification_answers_accessed": False,
@@ -822,6 +855,7 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
         excluded_candidate_digests: Sequence[str] = (),
         strategy_order: Sequence[str] = DEFAULT_STRATEGY_ORDER,
         max_candidate_evaluations: int = _MAX_CANDIDATE_EVALUATIONS,
+        enable_fail_fast_support_evaluation: bool = False,
         library_candidates: Sequence[Mapping[str, Any]] = (),
         event_observer: Callable[[str, Mapping[str, Any]], None] | None = None,
         ) -> dict[str, Any]:
@@ -835,6 +869,8 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
     """
     task_digest, release_digest, examples, words, input_type = (
         _validate_acquisition_release(acquisition_release))
+    if type(enable_fail_fast_support_evaluation) is not bool:
+        raise ValueError("cycle_candidate_fail_fast_control_invalid")
     if (type(maximum_support_fit_candidates) is not int
             or not 1 <= maximum_support_fit_candidates <= 4096
             or not isinstance(strategy_order, Sequence)
@@ -897,6 +933,7 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
     pool: list[dict[str, Any]] = []
     seen_candidate_digests: set[str] = set()
     enumerated = evaluated = excluded_count = duplicate_count = 0
+    example_evaluations = 0
     for strategy_id, program in candidates:
         enumerated += 1
         candidate_digest = _digest(program)
@@ -920,7 +957,7 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
                 "candidate_pool_complete": False,
                 "candidate_programs_enumerated": enumerated,
                 "candidate_evaluations": evaluated,
-                "candidate_example_evaluations": evaluated * len(examples),
+                "candidate_example_evaluations": example_evaluations,
                 "excluded_candidate_count": excluded_count,
                 "duplicate_candidate_count": duplicate_count,
                 "support_label_count": len(examples),
@@ -931,9 +968,14 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
             }
             return {**semantic, "search_digest": _digest(semantic)}
         evaluated += 1
+        candidate_example_evaluation_count = [0]
         if not _fits(program, examples, candidate_digest=candidate_digest,
-                event_observer=event_observer):
+                event_observer=event_observer,
+                fail_fast=enable_fail_fast_support_evaluation,
+                evaluation_counter=candidate_example_evaluation_count):
+            example_evaluations += candidate_example_evaluation_count[0]
             continue
+        example_evaluations += candidate_example_evaluation_count[0]
         pool.append({"strategy_id": strategy_id,
             "candidate_program": program,
             "candidate_program_digest": candidate_digest})
@@ -950,7 +992,7 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
                 "candidate_pool_complete": False,
                 "candidate_programs_enumerated": enumerated,
                 "candidate_evaluations": evaluated,
-                "candidate_example_evaluations": evaluated * len(examples),
+                "candidate_example_evaluations": example_evaluations,
                 "excluded_candidate_count": excluded_count,
                 "duplicate_candidate_count": duplicate_count,
                 "support_label_count": len(examples),
@@ -972,7 +1014,7 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
         "candidate_pool_complete": True,
         "candidate_programs_enumerated": enumerated,
         "candidate_evaluations": evaluated,
-        "candidate_example_evaluations": evaluated * len(examples),
+        "candidate_example_evaluations": example_evaluations,
         "excluded_candidate_count": excluded_count,
         "duplicate_candidate_count": duplicate_count,
         "support_label_count": len(examples),
