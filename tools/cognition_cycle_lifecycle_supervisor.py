@@ -2002,6 +2002,9 @@ class CycleLifecycleRuntime:
                 "candidate_programs_pruned": 0,
                 "partial_operator_applications": 0,
                 "partial_operator_application_budget": 0,
+                "noop_cache_entries": 0, "noop_cache_hits": 0,
+                "noop_cache_misses": 0, "noop_cache_capacity_bypasses": 0,
+                "noop_cache_capacity": 0,
                 "budget_exhausted": False}}
         for attempt in range(max_attempts):
             propose_name = f"{request_prefix}-p{attempt}.json"
@@ -2052,7 +2055,10 @@ class CycleLifecycleRuntime:
                     "enabled", "explanations_derived", "applicability_checks",
                     "candidate_programs_pruned",
                     "partial_operator_applications",
-                    "partial_operator_application_budget", "budget_exhausted"}
+                    "partial_operator_application_budget", "noop_cache_entries",
+                    "noop_cache_hits", "noop_cache_misses",
+                    "noop_cache_capacity_bypasses", "noop_cache_capacity",
+                    "budget_exhausted"}
                 if (not isinstance(failure_work, Mapping)
                         or set(failure_work) != expected_failure_fields
                         or failure_work.get("enabled") is not True
@@ -2061,7 +2067,18 @@ class CycleLifecycleRuntime:
                                 "explanations_derived", "applicability_checks",
                                 "candidate_programs_pruned",
                                 "partial_operator_applications",
-                                "partial_operator_application_budget"))
+                                "partial_operator_application_budget",
+                                "noop_cache_entries", "noop_cache_hits",
+                                "noop_cache_misses", "noop_cache_capacity_bypasses",
+                                "noop_cache_capacity"))
+                        or failure_work["noop_cache_capacity"] < 1
+                        or failure_work["noop_cache_entries"]
+                            > failure_work["noop_cache_capacity"]
+                        or failure_work["noop_cache_hits"]
+                            + failure_work["noop_cache_misses"]
+                            != failure_work["applicability_checks"]
+                        or failure_work["noop_cache_capacity_bypasses"]
+                            > failure_work["noop_cache_misses"]
                         or type(failure_work.get("budget_exhausted")) is not bool):
                     raise CognitionCycleLifecycleError(
                         "cycle_supervisor_treatment_failure_work_invalid")
@@ -2070,8 +2087,13 @@ class CycleLifecycleRuntime:
                 for field in ("explanations_derived", "applicability_checks",
                         "candidate_programs_pruned",
                         "partial_operator_applications",
-                        "partial_operator_application_budget"):
+                        "partial_operator_application_budget", "noop_cache_entries",
+                        "noop_cache_hits", "noop_cache_misses",
+                        "noop_cache_capacity_bypasses"):
                     total_failure_work[field] += failure_work[field]
+                total_failure_work["noop_cache_capacity"] = max(
+                    total_failure_work["noop_cache_capacity"],
+                    failure_work["noop_cache_capacity"])
                 total_failure_work["budget_exhausted"] = (
                     total_failure_work["budget_exhausted"]
                     or failure_work["budget_exhausted"])
@@ -3644,6 +3666,10 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                             "candidate_programs_pruned": 0,
                             "partial_operator_applications": 0,
                             "partial_operator_application_budget": 0,
+                            "noop_cache_entries": 0, "noop_cache_hits": 0,
+                            "noop_cache_misses": 0,
+                            "noop_cache_capacity_bypasses": 0,
+                            "noop_cache_capacity": 0,
                             "budget_exhausted": False})}
             if (not isinstance(cumulative_search_work, Mapping)
                     or type(cumulative_search_work.get(
@@ -3735,6 +3761,9 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
             "candidate_programs_pruned": 0,
             "partial_operator_applications": 0,
             "partial_operator_application_budget": 0,
+            "noop_cache_entries": 0, "noop_cache_hits": 0,
+            "noop_cache_misses": 0, "noop_cache_capacity_bypasses": 0,
+            "noop_cache_capacity": 0,
             "budget_exhausted_task_count": 0}
         task_costs = []
         depth_rows: dict[int, dict[str, Any]] = {}
@@ -3771,11 +3800,25 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
                 for field in ("explanations_derived", "applicability_checks",
                         "candidate_programs_pruned",
                         "partial_operator_applications",
-                        "partial_operator_application_budget"):
+                        "partial_operator_application_budget", "noop_cache_entries",
+                        "noop_cache_hits", "noop_cache_misses",
+                        "noop_cache_capacity_bypasses"):
                     if type(work.get(field)) is not int or work[field] < 0:
                         raise CognitionCycleLifecycleError(
                             "cycle_supervisor_treatment_failure_work_invalid")
                     failure_work_totals[field] += work[field]
+                if (type(work.get("noop_cache_capacity")) is not int
+                        or work["noop_cache_capacity"] < 1
+                        or work["noop_cache_hits"]
+                            + work["noop_cache_misses"]
+                            != work["applicability_checks"]
+                        or work["noop_cache_capacity_bypasses"]
+                            > work["noop_cache_misses"]):
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_failure_work_invalid")
+                failure_work_totals["noop_cache_capacity"] = max(
+                    failure_work_totals["noop_cache_capacity"],
+                    work["noop_cache_capacity"])
                 if type(work.get("budget_exhausted")) is not bool:
                     raise CognitionCycleLifecycleError(
                         "cycle_supervisor_treatment_failure_work_invalid")

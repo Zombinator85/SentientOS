@@ -1857,6 +1857,9 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
         "applicability_checks": 3, "candidate_programs_pruned": 4,
         "partial_operator_applications": 5,
         "partial_operator_application_budget": 100,
+        "noop_cache_entries": 2, "noop_cache_hits": 1,
+        "noop_cache_misses": 2, "noop_cache_capacity_bypasses": 0,
+        "noop_cache_capacity": 65536,
         "budget_exhausted": False}
     if treatment_id == "failure_conflict":
         proposal["failure_conflict_work"] = failure_work
@@ -1927,6 +1930,11 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
             "candidate_programs_pruned": 4 * multiplier,
             "partial_operator_applications": 5 * multiplier,
             "partial_operator_application_budget": 100 * multiplier,
+            "noop_cache_entries": 2 * multiplier,
+            "noop_cache_hits": multiplier,
+            "noop_cache_misses": 2 * multiplier,
+            "noop_cache_capacity_bypasses": 0,
+            "noop_cache_capacity": 65536 if multiplier else 0,
             "budget_exhausted": False}}
     if result_status == "attempt_limit_reached":
         assert result["runner_packet"] == proposal
@@ -2189,6 +2197,9 @@ def test_v3_generation_orchestrator_binds_matched_failure_conflict_pair(
         "applicability_checks": 5, "candidate_programs_pruned": 3,
         "partial_operator_applications": 7,
         "partial_operator_application_budget": 128,
+        "noop_cache_entries": 4, "noop_cache_hits": 2,
+        "noop_cache_misses": 3, "noop_cache_capacity_bypasses": 0,
+        "noop_cache_capacity": 65536,
         "budget_exhausted": False}
 
     class FakeRuntime:
@@ -2786,6 +2797,9 @@ def test_v3_treatment_summary_accounts_failure_conflict_work_and_process_cost():
         "candidate_programs_pruned": 7,
         "partial_operator_applications": 18,
         "partial_operator_application_budget": 100,
+        "noop_cache_entries": 5, "noop_cache_hits": 8,
+        "noop_cache_misses": 3, "noop_cache_capacity_bypasses": 0,
+        "noop_cache_capacity": 65536,
         "budget_exhausted": False}
     rows = {arm: [] for arm in TREATMENT_ARM_CONDITION_V3}
     rows[treatment] = [{
