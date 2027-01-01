@@ -1685,6 +1685,17 @@ def test_persistent_lifecycle_checkpoint_requires_root_wsl():
         load_lifecycle_checkpoint()
 
 
+def test_checkpoint_size_bound_admits_full_cycle_accounting():
+    observed_checkpoint_size = 1_203_934
+    assert supervisor._checkpoint_file_size_allowed(observed_checkpoint_size)
+    assert supervisor._checkpoint_file_size_allowed(
+        supervisor.MAX_LIFECYCLE_CHECKPOINT_FILE_BYTES)
+    assert not supervisor._checkpoint_file_size_allowed(
+        supervisor.MAX_LIFECYCLE_CHECKPOINT_FILE_BYTES + 1)
+    assert not supervisor._checkpoint_file_size_allowed(-1)
+    assert not supervisor._checkpoint_file_size_allowed(True)
+
+
 def test_runtime_request_names_are_role_specific_and_path_safe():
     assert _valid_runtime_request_name(role="oracle",
         request_name="cycle-score-seed-close.json")
