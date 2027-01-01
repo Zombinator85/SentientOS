@@ -39,6 +39,7 @@ from tools.cognition_cycle_os_boundary_contract import (
     FAILURE_CONFLICT_V3_ARMS,
     FAIL_FAST_V4_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
+    SHARED_PREFIX_V5_ARMS,
 )
 from tools.cognition_cycle_paths import cycle_root
 
@@ -50,6 +51,7 @@ _SLUGS = {
     **PROCEDURE_HISTORY_V2_ARMS,
     **FAILURE_CONFLICT_V3_ARMS,
     **FAIL_FAST_V4_ARMS,
+    **SHARED_PREFIX_V5_ARMS,
 }
 _LIBRARY_TREATMENT_IDS = {
     "retained_procedure", "retained_static", "retained_cumulative"}

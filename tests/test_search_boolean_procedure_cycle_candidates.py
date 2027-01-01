@@ -162,6 +162,10 @@ def test_shared_prefix_execution_reuses_only_exact_prefix_states():
     assert counters["prefix_cache_misses"] == 1
     assert counters["prefix_operator_applications"] == 4
     assert counters["prefix_operator_applications_avoided"] == 1
+    assert counters["prefix_operator_applications_without_cache"] == 5
+    assert (counters["prefix_operator_applications"]
+        + counters["prefix_operator_applications_avoided"]
+        == counters["prefix_operator_applications_without_cache"])
     assert counters["prefix_cache_entries"] == 4
 
 
@@ -198,6 +202,9 @@ def test_shared_prefix_search_preserves_first_proposal_and_reports_work():
         "candidate_example_evaluations"]
     assert (shared_prefix["prefix_operator_applications"]
         + shared_prefix["prefix_operator_applications_avoided"] > 0)
+    assert (shared_prefix["prefix_operator_applications"]
+        + shared_prefix["prefix_operator_applications_avoided"]
+        == shared_prefix["prefix_operator_applications_without_cache"])
     assert as_program_response(search_result=shared_prefix)["status"] == (
         "candidate")
 

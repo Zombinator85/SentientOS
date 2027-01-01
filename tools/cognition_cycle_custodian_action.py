@@ -125,6 +125,9 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
         "prepare_fail_fast_support_pilot": {"action",
             "cycle_design_digest", "seed_design_digest", "protocol_digest",
             "signing_key_id"},
+        "prepare_shared_prefix_support_pilot": {"action",
+            "cycle_design_digest", "seed_design_digest", "protocol_digest",
+            "signing_key_id"},
         "publish_library_inventory": {"action"},
         "publish_stitch_templates": {"action"},
         "build_procedure_history_generation_material": {
@@ -170,6 +173,8 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
             "seed_design_digest", "protocol_digest"),
         "prepare_fail_fast_support_pilot": ("cycle_design_digest",
             "seed_design_digest", "protocol_digest"),
+        "prepare_shared_prefix_support_pilot": ("cycle_design_digest",
+            "seed_design_digest", "protocol_digest"),
     }.get(action, ())
     if any(not isinstance(request.get(key), str)
             or _DIGEST.fullmatch(request[key]) is None for key in digest_fields):
@@ -179,7 +184,8 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
             "prepare_binary_history_baseline",
             "prepare_native_query_policy_pilot",
             "prepare_failure_conflict_pilot",
-            "prepare_fail_fast_support_pilot"}:
+            "prepare_fail_fast_support_pilot",
+            "prepare_shared_prefix_support_pilot"}:
         if (not isinstance(request.get("signing_key_id"), str)
                 or _KEY_ID.fullmatch(request["signing_key_id"]) is None):
             raise CognitionCycleCustodianActionError(
@@ -210,6 +216,19 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
                     != plan["seed_design_digest"]):
             raise CognitionCycleCustodianActionError(
                 "cycle_custodian_fail_fast_support_protocol_digest_mismatch")
+    if action == "prepare_shared_prefix_support_pilot":
+        from tools.prepare_cognition_cycle_frozen_cohorts import (
+            shared_prefix_support_pilot_protocol_plan,
+        )
+        plan = shared_prefix_support_pilot_protocol_plan(
+            repository_root=Path(__file__).resolve().parents[1])
+        if (request["protocol_digest"] != plan["protocol_digest"]
+                or request["cycle_design_digest"]
+                    != plan["cycle_design_digest"]
+                or request["seed_design_digest"]
+                    != plan["seed_design_digest"]):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_shared_prefix_support_protocol_digest_mismatch")
     if (action == "prepare_source"
             and "operator_profile_ids_by_generation" in request):
         from tools.prepare_cognition_cycle_cohort import (
@@ -895,6 +914,16 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
             prepare_and_freeze_fail_fast_support_pilot,
         )
         return prepare_and_freeze_fail_fast_support_pilot(
+            cycle_design_digest=request["cycle_design_digest"],
+            seed_design_digest=request["seed_design_digest"],
+            protocol_digest=request["protocol_digest"],
+            signing_key_id=request["signing_key_id"],
+            repository_root=Path(__file__).resolve().parents[1])
+    if action == "prepare_shared_prefix_support_pilot":
+        from tools.prepare_cognition_cycle_frozen_cohorts import (
+            prepare_and_freeze_shared_prefix_support_pilot,
+        )
+        return prepare_and_freeze_shared_prefix_support_pilot(
             cycle_design_digest=request["cycle_design_digest"],
             seed_design_digest=request["seed_design_digest"],
             protocol_digest=request["protocol_digest"],

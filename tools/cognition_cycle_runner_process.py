@@ -25,6 +25,7 @@ from tools.cognition_cycle_os_boundary_contract import (
     FAILURE_CONFLICT_V3_ARMS,
     FAIL_FAST_V4_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
+    SHARED_PREFIX_V5_ARMS,
 )
 from tools.cognition_cycle_paths import cycle_root, cycle_run_environment
 
@@ -49,6 +50,7 @@ _TREATMENT_SLUGS = {
     **PROCEDURE_HISTORY_V2_ARMS,
     **FAILURE_CONFLICT_V3_ARMS,
     **FAIL_FAST_V4_ARMS,
+    **SHARED_PREFIX_V5_ARMS,
 }
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.json\Z")
 _ORACLE_REQUEST_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
@@ -276,6 +278,7 @@ def _parse_response(*, role: str, output: bytes) -> dict[str, Any]:
                     "prepare_native_query_policy_pilot",
                     "prepare_failure_conflict_pilot",
                     "prepare_fail_fast_support_pilot",
+                    "prepare_shared_prefix_support_pilot",
                     "build_procedure_history_generation_material",
                     "publish_library_inventory", "publish_stitch_templates",
                     "verify_external_source",

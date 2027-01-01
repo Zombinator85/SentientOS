@@ -2244,7 +2244,9 @@ def test_v5_shared_prefix_treatment_reaches_independent_qualification_scorer():
             "operator_applications": prefix[
                 "prefix_operator_applications"],
             "operator_applications_avoided": prefix[
-                "prefix_operator_applications_avoided"]},
+                "prefix_operator_applications_avoided"],
+            "operator_applications_without_cache": prefix[
+                "prefix_operator_applications_without_cache"]},
         "authority": False}
 
     feedback = cycle_packets.score_treatment_qualification_packet(
@@ -2326,5 +2328,91 @@ def test_v4_generation_close_scores_matched_full_and_fail_fast_arms():
 
     assert close["close_receipt"]["schema_version"] == (
         cycle_packets.TREATMENT_GENERATION_CLOSE_SCHEMA_V4)
+    assert close["close_receipt"]["treatment_ids"] == list(treatment_ids)
+    assert set(close["final_score_packets"]) == set(treatment_ids)
+
+
+def test_v5_generation_close_scores_all_three_search_arms():
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest="sha256:" + "5" * 64)
+    protocol_digest = "sha256:" + "6" * 64
+    scorer_digest = "sha256:" + "7" * 64
+    key_id = "cycle-oracle-shared-prefix-v5-close-test"
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    treatment_ids = ("primitive", "fail_fast", "shared_prefix")
+    runner_packets = {treatment_id: {} for treatment_id in treatment_ids}
+    bindings = {treatment_id: {} for treatment_id in treatment_ids}
+    attestations = {treatment_id: {} for treatment_id in treatment_ids}
+    tasks = cohort["generations"][0]["tasks_by_condition"][
+        "no-library-no-history"]
+    for treatment_id in treatment_ids:
+        for task in tasks:
+            task_digest = boolean_procedure_task_digest(task=task)
+            release = release_boolean_procedure_acquisition_examples(task=task)
+            use_prefix = treatment_id == "shared_prefix"
+            search = propose_next_cycle_candidate(
+                acquisition_release=release, max_candidate_evaluations=500,
+                enable_fail_fast_support_evaluation=(treatment_id != "primitive"),
+                enable_shared_prefix_execution=use_prefix)
+            response = as_program_response(search_result=search)
+            binding = build_cycle_treatment_binding(
+                treatment_id=treatment_id, task_digest=task_digest,
+                protocol_digest=protocol_digest,
+                source_archive_digest="sha256:" + "8" * 64,
+                search_implementation_digest=(
+                    current_treatment_search_implementation_digest()),
+                max_candidate_evaluations=500,
+                schema_version=TREATMENT_BINDING_SCHEMA_V5)
+            attestation = create_cycle_treatment_attestation(
+                binding=binding, scorer_software_digest=scorer_digest,
+                signing_key_id=key_id, signer=private_key.sign)
+            runner_packet = {
+                "schema_version":
+                    "sentientos.boolean_procedure_cycle_treatment_output:v1",
+                "action": "propose", "treatment_id": treatment_id,
+                "task_digest": task_digest,
+                "state_digest": "sha256:" + "9" * 64,
+                "status": "qualification_pending",
+                "search_status": search["status"],
+                "program_response": response,
+                "proposal_digest": search["search_digest"],
+                "candidate_program_digest": search[
+                    "candidate_program_digest"],
+                "candidate_evaluations": search["candidate_evaluations"],
+                "candidate_example_evaluations": search[
+                    "candidate_example_evaluations"],
+                "authority": False}
+            if use_prefix:
+                runner_packet["shared_prefix_work"] = {
+                    "enabled": True,
+                    "cache_capacity": search["prefix_cache_capacity"],
+                    "cache_entries": search["prefix_cache_entries"],
+                    "cache_hits": search["prefix_cache_hits"],
+                    "cache_misses": search["prefix_cache_misses"],
+                    "capacity_bypasses": search[
+                        "prefix_cache_capacity_bypasses"],
+                    "operator_applications": search[
+                        "prefix_operator_applications"],
+                    "operator_applications_avoided": search[
+                        "prefix_operator_applications_avoided"],
+                    "operator_applications_without_cache": search[
+                        "prefix_operator_applications_without_cache"]}
+            runner_packets[treatment_id][task_digest] = runner_packet
+            bindings[treatment_id][task_digest] = binding
+            attestations[treatment_id][task_digest] = attestation
+
+    close = cycle_packets.close_treatment_generation_packet(
+        cohort=cohort, generation_index=0, runner_packets=runner_packets,
+        treatment_bindings=bindings,
+        treatment_binding_attestations=attestations,
+        protocol_digest=protocol_digest,
+        scorer_software_digest=scorer_digest, signing_key_id=key_id,
+        public_key=public_key, signer=private_key.sign,
+        treatment_version="v5")
+
+    assert close["close_receipt"]["schema_version"] == (
+        cycle_packets.TREATMENT_GENERATION_CLOSE_SCHEMA_V5)
     assert close["close_receipt"]["treatment_ids"] == list(treatment_ids)
     assert set(close["final_score_packets"]) == set(treatment_ids)

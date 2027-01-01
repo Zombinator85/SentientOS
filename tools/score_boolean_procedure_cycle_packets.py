@@ -25,11 +25,13 @@ from tools.cognition_cycle_os_boundary_contract import (
     FAILURE_CONFLICT_V3_ARMS,
     FAIL_FAST_V4_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
+    SHARED_PREFIX_V5_ARMS,
 )
 from tools.cognition_cycle_paths import cycle_root
 from tools.prepare_cognition_cycle_frozen_cohorts import (
     FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA,
     FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA,
+    SHARED_PREFIX_SUPPORT_PILOT_FREEZE_SCHEMA,
     NO_LIBRARY_SOURCE_ARCHIVE,
 )
 from tools import score_boolean_procedure_cycle_independent as cycle_scorer
@@ -155,6 +157,7 @@ _TREATMENT_SLUGS = {
     **PROCEDURE_HISTORY_V2_ARMS,
     **FAILURE_CONFLICT_V3_ARMS,
     **FAIL_FAST_V4_ARMS,
+    **SHARED_PREFIX_V5_ARMS,
 }
 _SCORER_FILES = (
     "tools/boolean_procedure_cycle_strategy_policy.py",
@@ -638,7 +641,8 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
         prefix_work = runner_packet.get("shared_prefix_work")
         prefix_fields = {"enabled", "cache_capacity", "cache_entries",
             "cache_hits", "cache_misses", "capacity_bypasses",
-            "operator_applications", "operator_applications_avoided"}
+            "operator_applications", "operator_applications_avoided",
+            "operator_applications_without_cache"}
         if (not isinstance(prefix_work, Mapping)
                 or set(prefix_work) != prefix_fields
                 or prefix_work.get("enabled") is not True
@@ -650,7 +654,10 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
                 or prefix_work["cache_hits"] + prefix_work["cache_misses"]
                     != runner_packet["candidate_example_evaluations"]
                 or prefix_work["capacity_bypasses"]
-                    > prefix_work["operator_applications"]):
+                    > prefix_work["operator_applications"]
+                or prefix_work["operator_applications"]
+                    + prefix_work["operator_applications_avoided"]
+                    != prefix_work["operator_applications_without_cache"]):
             raise CycleOraclePacketError(
                 "cycle_oracle_treatment_shared_prefix_work_invalid")
     response = runner_packet.get("program_response")
@@ -671,13 +678,6 @@ def score_treatment_qualification_packet(*, cohort: Mapping[str, Any],
     if runner_packet.get("candidate_program_digest") != candidate_digest:
         raise CycleOraclePacketError(
             "cycle_oracle_treatment_candidate_digest_invalid")
-    if (treatment_id == "shared_prefix" and candidate_digest is not None
-            and prefix_work["operator_applications"]
-                + prefix_work["operator_applications_avoided"]
-                != runner_packet["candidate_example_evaluations"]
-                    * len(response["candidate_program"])):
-        raise CycleOraclePacketError(
-            "cycle_oracle_treatment_shared_prefix_work_invalid")
     if ((runner_packet["search_status"] == "candidate_found"
             and response["status"] != "candidate")
             or (runner_packet["search_status"] in {
@@ -4247,19 +4247,23 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
         schema_version == FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA)
     fail_fast_support_no_library = (
         schema_version == FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA)
+    shared_prefix_support_no_library = (
+        schema_version == SHARED_PREFIX_SUPPORT_PILOT_FREEZE_SCHEMA)
     fields = (common_fields | {"sequence_depth_audit", "source_mode",
         "external_source_evidence_digest"} if external_sequence else
         common_fields | {"sequence_depth_audit"}
             if schema_version == SEQUENCE_FREEZE_SCHEMA else
         common_fields | {"source_mode"}
-            if failure_conflict_no_library or fail_fast_support_no_library else
+            if (failure_conflict_no_library or fail_fast_support_no_library
+                or shared_prefix_support_no_library) else
         common_fields)
     files = freeze.get("implementation_file_digests")
     if (set(freeze) != fields
             or schema_version not in {FREEZE_SCHEMA, SEQUENCE_FREEZE_SCHEMA,
                 EXTERNAL_SEQUENCE_FREEZE_SCHEMA,
                 FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA,
-                FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA}
+                FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA,
+                SHARED_PREFIX_SUPPORT_PILOT_FREEZE_SCHEMA}
             or freeze.get("cohort_digest") != _digest(cohort)
             or freeze.get("seed_cohort_digest") != _digest(seed_cohort)
             or not _valid_digest(freeze.get("source_archive_digest"))
@@ -4275,8 +4279,15 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
                     or freeze.get("source_close_digest") is not None
                     or freeze.get("source_mode")
                         != "empty_procedure_archive"))
+            or (shared_prefix_support_no_library
+                and (freeze.get("source_archive_digest")
+                        != _digest(NO_LIBRARY_SOURCE_ARCHIVE)
+                    or freeze.get("source_close_digest") is not None
+                    or freeze.get("source_mode")
+                        != "empty_procedure_archive"))
             or (not external_sequence and not failure_conflict_no_library
                 and not fail_fast_support_no_library
+                and not shared_prefix_support_no_library
                 and not _valid_digest(freeze.get("source_close_digest")))
             or (external_sequence
                 and (freeze.get("source_close_digest") is not None

@@ -1800,6 +1800,8 @@ def test_runtime_launches_treatment_request_and_binds_response_digest(
     ("primitive", "no-library-no-history", None),
     ("failure_conflict", "no-library-no-history",
         "sentientos.boolean_procedure_cycle_treatment_binding:v3"),
+    ("shared_prefix", "no-library-no-history",
+        "sentientos.boolean_procedure_cycle_treatment_binding:v5"),
 ])
 @pytest.mark.parametrize(("search_status", "response_status",
         "candidate_qualified", "feedback_status", "result_status",
@@ -1863,6 +1865,13 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
         "budget_exhausted": False}
     if treatment_id == "failure_conflict":
         proposal["failure_conflict_work"] = failure_work
+    if treatment_id == "shared_prefix":
+        proposal["shared_prefix_work"] = {"enabled": True,
+            "cache_capacity": 8192, "cache_entries": 4,
+            "cache_hits": 7, "cache_misses": 7,
+            "capacity_bypasses": 0, "operator_applications": 10,
+            "operator_applications_avoided": 4,
+            "operator_applications_without_cache": 14}
     qualification_results = (candidate_qualified if isinstance(
         candidate_qualified, tuple) else (candidate_qualified,))
     feedback_statuses = (feedback_status if isinstance(
@@ -1900,7 +1909,8 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
         score_request)
     runtime = object.__new__(CycleLifecycleRuntime)
     runtime._treatment_slugs = {"primitive": "treat-primitive",
-        "failure_conflict": "fail-conflict-v3"}
+        "failure_conflict": "fail-conflict-v3",
+        "shared_prefix": "shared-prefix-v5"}
     result, costs = runtime.acquire_treatment_task(
         request_prefix="treat", cohort_digest="sha256:" + "1" * 64,
         seed_cohort_digest="sha256:" + "f" * 64, generation_index=0,
@@ -1920,7 +1930,7 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
         for action in ("propose", "qualification_feedback")]
     assert len(costs) == 3 * expected_attempts
     multiplier = expected_attempts if treatment_id == "failure_conflict" else 0
-    assert result["cumulative_search_work"] == {
+    expected_work = {
         "proposal_attempt_count": expected_attempts,
         "candidate_evaluations": 7 * expected_attempts,
         "candidate_example_evaluations": 14 * expected_attempts,
@@ -1936,6 +1946,23 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
             "noop_cache_capacity_bypasses": 0,
             "noop_cache_capacity": 65536 if multiplier else 0,
             "budget_exhausted": False}}
+    if treatment_id == "shared_prefix":
+        expected_work["shared_prefix_work"] = {
+            "cache_capacity": 8192, "cache_entries": 4,
+            "cache_hits": 7 * expected_attempts,
+            "cache_misses": 7 * expected_attempts,
+            "capacity_bypasses": 0,
+            "operator_applications": 10 * expected_attempts,
+            "operator_applications_avoided": 4 * expected_attempts,
+            "operator_applications_without_cache": 14 * expected_attempts}
+    else:
+        expected_work["shared_prefix_work"] = {
+            "cache_capacity": 0, "cache_entries": 0, "cache_hits": 0,
+            "cache_misses": 0, "capacity_bypasses": 0,
+            "operator_applications": 0, "operator_applications_avoided": 0,
+            "operator_applications_without_cache": 0}
+    assert result["cumulative_search_work"] == expected_work, (
+        result["cumulative_search_work"])
     if result_status == "attempt_limit_reached":
         assert result["runner_packet"] == proposal
         assert result["qualification_packet"] == score_packets[-1]
@@ -2162,7 +2189,7 @@ def test_v2_generation_orchestrator_binds_static_and_cumulative_inventories(
     assert close["treatment_version"] == "v2"
 
 
-@pytest.mark.parametrize("treatment_version", ["v3", "v4"])
+@pytest.mark.parametrize("treatment_version", ["v3", "v4", "v5"])
 def test_no_library_search_generation_binds_matched_native_pair(monkeypatch,
         treatment_version):
     import tools.prepare_cognition_cycle_cohort as cohort_module
@@ -2170,13 +2197,16 @@ def test_no_library_search_generation_binds_matched_native_pair(monkeypatch,
     from tools.boolean_procedure_cycle_treatment_binding import (
         TREATMENT_BINDING_SCHEMA_V3,
         TREATMENT_BINDING_SCHEMA_V4,
+        TREATMENT_BINDING_SCHEMA_V5,
     )
 
     archive = "sha256:" + "b" * 64
     protocol = "sha256:" + "a" * 64
     fail_fast = treatment_version == "v4"
-    treatment_ids = ("primitive", "fail_fast") if fail_fast else (
-        "primitive", "failure_conflict")
+    shared_prefix = treatment_version == "v5"
+    treatment_ids = (("primitive", "fail_fast", "shared_prefix")
+        if shared_prefix else ("primitive", "fail_fast") if fail_fast else
+        ("primitive", "failure_conflict"))
     conditions = {
         treatment_id: "no-library-no-history" for treatment_id in treatment_ids
     }
@@ -2231,9 +2261,26 @@ def test_no_library_search_generation_binds_matched_native_pair(monkeypatch,
                 "candidate_example_evaluations": 27}
             if treatment_id == "failure_conflict":
                 packet["failure_conflict_work"] = failure_work
-            return {"status": "qualified",
+            if treatment_id == "shared_prefix":
+                packet["shared_prefix_work"] = {"enabled": True,
+                    "cache_capacity": 8192, "cache_entries": 4,
+                    "cache_hits": 7, "cache_misses": 20,
+                    "capacity_bypasses": 0, "operator_applications": 25,
+                    "operator_applications_avoided": 2,
+                    "operator_applications_without_cache": 27}
+            acquired = {"status": "qualified",
                 "runner_response_name": kwargs["request_prefix"]
-                    + "-p0.response.json", "runner_packet": packet}, []
+                    + "-p0.response.json", "runner_packet": packet}
+            if treatment_id == "shared_prefix":
+                acquired["cumulative_search_work"] = {
+                    "proposal_attempt_count": 1,
+                    "candidate_evaluations": 9,
+                    "candidate_example_evaluations": 27,
+                    "failure_conflict_work": {},
+                    "shared_prefix_work": {key: value for key, value in
+                        packet["shared_prefix_work"].items()
+                        if key != "enabled"}}
+            return acquired, []
 
         def close_treatment_generation(self, **kwargs):
             self.close = kwargs
@@ -2254,26 +2301,34 @@ def test_no_library_search_generation_binds_matched_native_pair(monkeypatch,
     assert packet["close_receipt"]["generation_index"] == 0
     assert set(results) == set(conditions)
     assert all(len(rows) == 2 for rows in results.values())
-    assert len(runtime.bindings) == 4
-    expected_schema = TREATMENT_BINDING_SCHEMA_V4 if fail_fast else (
-        TREATMENT_BINDING_SCHEMA_V3)
+    assert len(runtime.bindings) == 2 * len(treatment_ids)
+    expected_schema = (TREATMENT_BINDING_SCHEMA_V5 if shared_prefix else
+        TREATMENT_BINDING_SCHEMA_V4 if fail_fast else TREATMENT_BINDING_SCHEMA_V3)
     assert all(binding["schema_version"] == expected_schema
         for binding in runtime.bindings)
-    assert runtime.arm_conditions == ["no-library-no-history"] * 4
+    assert runtime.arm_conditions == ["no-library-no-history"] * (
+        2 * len(treatment_ids))
     assert all(binding["authorized_material_digest"] is None
         for binding in runtime.bindings)
     assert all(kwargs["library_inventory"] is None
         and kwargs["stitch_template"] is None
         for _, kwargs in runtime.acquisitions)
     if not fail_fast:
-        assert all(row["failure_conflict_work"] == failure_work
-            for row in results["failure_conflict"])
+        if not shared_prefix:
+            assert all(row["failure_conflict_work"] == failure_work
+                for row in results["failure_conflict"])
+    if shared_prefix:
+        assert all(row["shared_prefix_work"]["operator_applications_avoided"] == 2
+            for row in results["shared_prefix"])
+        assert all(row["shared_prefix_work"]["enabled"] is True
+            for row in results["shared_prefix"])
     assert runtime.close["treatment_version"] == treatment_version
     assert set(runtime.close["treatment_results"]) == set(conditions)
     assert close_cost is None
 
 
-@pytest.mark.parametrize("pilot_mode", ["failure_conflict", "fail_fast_support"])
+@pytest.mark.parametrize("pilot_mode", ["failure_conflict", "fail_fast_support",
+    "shared_prefix_support"])
 def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
         pilot_mode):
     import tools.prepare_cognition_cycle_frozen_cohorts as frozen
@@ -2296,7 +2351,10 @@ def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
         "implementation_file_digests": {"tools/example.py":
             "sha256:" + "f" * 64}}
     fail_fast = pilot_mode == "fail_fast_support"
-    plan_name = ("fail_fast_support_pilot_protocol_plan" if fail_fast
+    shared_prefix = pilot_mode == "shared_prefix_support"
+    support_pilot = fail_fast or shared_prefix
+    plan_name = ("shared_prefix_support_pilot_protocol_plan" if shared_prefix
+        else "fail_fast_support_pilot_protocol_plan" if fail_fast
         else "failure_conflict_pilot_protocol_plan")
     monkeypatch.setattr(frozen, plan_name, lambda **kwargs: plan)
     monkeypatch.setattr(supervisor, "cycle_run_id", lambda: "failure-pilot-test")
@@ -2314,8 +2372,9 @@ def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
         lambda **kwargs: {"task_count": 18,
             "cross_task_input_overlap_count": 0, "authority": False})
 
-    close_version = "v4" if fail_fast else "v3"
-    pilot_stem = "fail_fast_support" if fail_fast else "failure_conflict"
+    close_version = "v5" if shared_prefix else "v4" if fail_fast else "v3"
+    pilot_stem = ("shared_prefix_support" if shared_prefix else
+        "fail_fast_support" if fail_fast else "failure_conflict")
     summary = {"schema_version":
             f"sentientos.native_{pilot_stem}_pilot_freeze_summary:v1",
         "cohort_digest": cohort_digest, "seed_cohort_digest": seed_digest,
@@ -2349,7 +2408,8 @@ def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
             return None
 
         def run_os_boundary_preflight(self, **kwargs):
-            expected_flag = ("fail_fast_support_pilot" if fail_fast else
+            expected_flag = ("shared_prefix_support_pilot" if shared_prefix else
+                "fail_fast_support_pilot" if support_pilot else
                 "failure_conflict_pilot")
             assert kwargs == {expected_flag: True}
             return {"status": "passed", "protocol_digest": protocol,
@@ -2362,7 +2422,8 @@ def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
                 "oracle_public_key_hex": "12" * 32, "authority": False}, None)
 
         def custodian_action(self, **kwargs):
-            expected_action = ("prepare_fail_fast_support_pilot" if fail_fast
+            expected_action = ("prepare_shared_prefix_support_pilot"
+                if shared_prefix else "prepare_fail_fast_support_pilot" if fail_fast
                 else "prepare_failure_conflict_pilot")
             assert kwargs["request_name"] == (
                 f"{pilot_stem.replace('_', '-')}-pilot-freeze.json")
@@ -2396,7 +2457,8 @@ def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
             kwargs["packet"]["fixture"], "answer_values_revealed": False,
             "authority": False})
 
-    run_pilot = (supervisor.run_fail_fast_support_pilot_lifecycle if fail_fast
+    run_pilot = (supervisor.run_shared_prefix_support_pilot_lifecycle
+        if shared_prefix else supervisor.run_fail_fast_support_pilot_lifecycle if fail_fast
         else supervisor.run_failure_conflict_pilot_lifecycle)
     result = run_pilot(runtime=runtime)
 
@@ -2922,6 +2984,49 @@ def test_v4_treatment_summary_reports_matched_full_and_fail_fast_arms():
         "candidate_example_evaluations"] == 15
     assert summary["treatment_summary"]["fail_fast"][
         "heldout_accuracy_numerator"] == 8
+
+
+def test_v5_treatment_summary_accounts_shared_prefix_work_and_cost():
+    from tools.boolean_procedure_cycle_treatment_binding import (
+        TREATMENT_ARM_CONDITION_V5,
+    )
+
+    task_digest = "sha256:" + "a" * 64
+    cost = summarize_process_costs([{
+        "wall_clock_ns": 25, "cpu_time_ns": 19, "peak_memory_bytes": 40}])
+    rows = {}
+    final = {}
+    for arm in TREATMENT_ARM_CONDITION_V5:
+        row = {"task_digest": task_digest, "task_depth": 2,
+            "acquisition_status": "qualified", "candidate_evaluations": 9,
+            "candidate_example_evaluations": 6, "process_cost": cost}
+        if arm == "shared_prefix":
+            row["shared_prefix_work"] = {"enabled": True,
+                "cache_capacity": 8192, "cache_entries": 3,
+                "cache_hits": 2, "cache_misses": 4,
+                "capacity_bypasses": 0, "operator_applications": 4,
+                "operator_applications_avoided": 2,
+                "operator_applications_without_cache": 6}
+        rows[arm] = [row]
+        final[arm] = {task_digest: {
+            "qualification_score": {"candidate_qualified": True},
+            "heldout_score": {"heldout_accuracy_numerator": 8,
+                "heldout_accuracy_denominator": 8}}}
+    packet = {"close_receipt": {
+        "generation_index": 0, "close_digest": "sha256:" + "b" * 64,
+        "source_archive_digest": "sha256:" + "c" * 64,
+        "qualification_complete_before_heldout_scoring": True},
+        "final_score_packets": final}
+
+    summary = supervisor._treatment_generation_public_summary(
+        packet=packet, task_results=rows, shared_close_process_cost=None,
+        treatment_version="v5")
+    assert set(summary["treatment_summary"]) == {
+        "primitive", "fail_fast", "shared_prefix"}
+    shared = summary["treatment_summary"]["shared_prefix"]
+    assert shared["shared_prefix_work"]["operator_applications_avoided"] == 2
+    assert shared["shared_prefix_work"]["cache_hits"] == 2
+    assert shared["process_cost"]["cpu_time_ns"] == 19
 
 
 def test_runtime_saved_process_cost_is_payload_bound_and_reusable():

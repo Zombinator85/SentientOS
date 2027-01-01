@@ -99,6 +99,8 @@ class SharedPrefixExecutionCache:
         return value
 
     def counters(self) -> dict[str, int]:
+        baseline_operator_applications = (self._operator_applications
+            + self._operator_applications_avoided)
         return {"prefix_cache_capacity": self._capacity,
             "prefix_cache_entries": len(self._states),
             "prefix_cache_hits": self._hits,
@@ -106,7 +108,9 @@ class SharedPrefixExecutionCache:
             "prefix_cache_capacity_bypasses": self._capacity_bypasses,
             "prefix_operator_applications": self._operator_applications,
             "prefix_operator_applications_avoided": (
-                self._operator_applications_avoided)}
+                self._operator_applications_avoided),
+            "prefix_operator_applications_without_cache":
+                baseline_operator_applications}
 
 
 class CycleSearchEventCapture:

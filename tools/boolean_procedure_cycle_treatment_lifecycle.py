@@ -325,7 +325,8 @@ def record_treatment_proposal(*, state: Mapping[str, Any],
     if checked["treatment_id"] == "shared_prefix":
         fields = {"enabled", "cache_capacity", "cache_entries", "cache_hits",
             "cache_misses", "capacity_bypasses", "operator_applications",
-            "operator_applications_avoided"}
+            "operator_applications_avoided",
+            "operator_applications_without_cache"}
         if (not isinstance(prefix_work, Mapping)
                 or set(prefix_work) != fields
                 or prefix_work.get("enabled") is not True
@@ -335,12 +336,11 @@ def record_treatment_proposal(*, state: Mapping[str, Any],
                 or prefix_work["cache_entries"] > prefix_work["cache_capacity"]
                 or prefix_work["cache_hits"] + prefix_work["cache_misses"]
                     != proposal.get("candidate_example_evaluations")
-                or prefix_work["capacity_bypasses"] > prefix_work["operator_applications"]
-                or (isinstance(candidate, list)
-                    and prefix_work["operator_applications"]
-                        + prefix_work["operator_applications_avoided"]
-                        != proposal.get("candidate_example_evaluations")
-                            * len(candidate))):
+                or prefix_work["capacity_bypasses"]
+                    > prefix_work["operator_applications"]
+                or prefix_work["operator_applications"]
+                    + prefix_work["operator_applications_avoided"]
+                    != prefix_work["operator_applications_without_cache"]):
             raise CycleTreatmentLifecycleError(
                 "cycle_treatment_proposal_shared_prefix_work_invalid")
     elif prefix_work is not None:

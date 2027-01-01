@@ -71,12 +71,63 @@ candidate evaluations, 5,258 support rows, 6,754 actual operator applications,
 7,952 avoided applications, and zero capacity bypasses.
 
 The cache resets for each proposal call. It does not share states across
-qualification retries or worker restarts. The mode is currently available at
-the search API and v5 signed treatment-binding, runner, pending-state, and
-single-candidate qualification-scoring boundaries. Binding relabeling is
-rejected, and the scorer still withholds held-out scoring during qualification.
-The three-arm generation-close schema, frozen-cohort protocol, and lifecycle
-supervisor are not yet versioned for this arm. The full candidate-search test
-file, focused cache tests, v5 binding/runner tests, and single-candidate
-scorer test passed; changed Python files compile. The fresh matched lifecycle
-comparison remains the next gate.
+qualification retries or worker restarts. The mode is available at the search
+API and through the v5 signed treatment-binding, isolated runner identity,
+pending-state, single-candidate qualification scorer, three-arm generation
+close, frozen-cohort protocol, and lifecycle-supervisor paths. The new cohort
+freezes primitive, fail-fast, and shared-prefix arms on matched tasks, with the
+same support gate and a bounded 8,192-entry cache. The custodian retains its
+normal answer-key boundary. Binding relabeling is rejected, and qualification
+does not evaluate held-out rows.
+
+The fail-fast and shared-prefix protocol/freeze checks passed. Focused CPU
+tests cover the signed binding and runner, acquisition retry accounting,
+three-arm independent close, lifecycle summary, and custodian response
+contract. The disposable WSL preflight passed with the shared-prefix runner
+identity in a new run namespace. No GPU or model inference was used.
+
+## Fresh matched three-generation pilot
+
+The v5 protocol froze 12 fresh tasks, four per generation, with primitive,
+fail-fast, and shared-prefix arms matched on each task. Qualification used the
+same signed feedback and held-out scoring gate in all arms. The independent
+scorer closed all three generations; a saved-receipt replay reproduced the
+same public summary.
+
+| Aggregate across 3 generations | Primitive | Fail-fast | Shared-prefix |
+| --- | ---: | ---: | ---: |
+| Tasks | 12 | 12 | 12 |
+| Qualified | 6 | 6 | 6 |
+| Search budget exhausted | 6 | 6 | 6 |
+| Candidate evaluations | 6,552 | 6,552 | 6,552 |
+| Candidate-example evaluations | 19,656 | 9,327 | 9,327 |
+| Held-out correct | 36 / 48 | 36 / 48 | 36 / 48 |
+| Runner/scorer CPU time | 12.25 s | 12.00 s | 11.82 s |
+| Runner/scorer wall time | 23.35 s | 22.99 s | 22.49 s |
+
+Each arm qualified two of four tasks per generation; the same two depth-three
+tasks exhausted the search budget in every generation. Held-out accuracy was
+12/16 on qualified tasks per generation for every arm. Failed acquisitions
+were not included in the held-out denominator.
+
+Fail-fast reduced candidate-example evaluations by 52.55% versus primitive
+full-row checking. Shared-prefix made the same number of candidate and support
+example checks as fail-fast, while its cache avoided 2,733 of 6,563 operator
+applications per generation (41.64%), with 2,023 hits, 1,086 misses, and no
+capacity bypasses. This is direct evidence of less operator work. It did not
+produce a clear end-to-end CPU gain: shared-prefix saved about 0.18 CPU seconds
+(1.5%) versus fail-fast across all three generations. The timing difference
+is too small for this cohort to establish a reliable speedup or lifecycle-cost
+benefit.
+
+The complete process ledger counted 149 measured processes, 159.89 CPU seconds,
+and 193.76 wall seconds. One-time setup and custodian cohort generation used
+122.06 CPU seconds; that cost is reported separately from the arm totals above.
+This comparison did not transfer history or acquire reusable procedures, so it
+does not demonstrate cumulative or developmental learning.
+
+Earlier fresh protocol attempts exposed adapter and accounting defects before
+the final run. Their private frozen records were retained separately and are
+excluded from these results. The completed cohort and scorer evidence remain
+in the isolated WSL custody area; no private keys, raw receipts, or
+machine-specific paths are included here.

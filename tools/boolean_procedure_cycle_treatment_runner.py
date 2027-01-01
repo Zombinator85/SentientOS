@@ -328,5 +328,7 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
             "operator_applications": proposal.get(
                 "prefix_operator_applications", 0),
             "operator_applications_avoided": proposal.get(
-                "prefix_operator_applications_avoided", 0)}
+                "prefix_operator_applications_avoided", 0),
+            "operator_applications_without_cache": proposal.get(
+                "prefix_operator_applications_without_cache", 0)}
     return result
