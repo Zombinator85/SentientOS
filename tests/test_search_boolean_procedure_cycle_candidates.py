@@ -425,6 +425,27 @@ def test_failure_conflict_noop_cache_reuses_only_exact_state_suffix_checks():
         "capacity_bypasses": 0}
 
 
+def test_failure_conflict_uses_precomputed_suffix_digests_for_cache_keys(
+        monkeypatch):
+    predicate = {"op": "text_length_parity", "parity": 0}
+    suffix = {"op": "text_replace_after_token", "preceding_token": "b",
+        "target_token": "a", "replacement": ""}
+    suffix_digest = search._digest(suffix)
+    cache: dict[tuple[str, str], bool] = {}
+
+    def unexpected_digest(_value):
+        pytest.fail("precomputed suffix digest was recomputed")
+
+    monkeypatch.setattr(search, "_digest", unexpected_digest)
+    result = search._derive_noop_suffix_conflicts(intermediate="a b",
+        predicate=predicate, expected_output=True,
+        later_suffixes=(suffix,), later_suffix_digests=(suffix_digest,),
+        no_op_cache=cache)
+
+    assert result == ([suffix], 1, 2)
+    assert cache == {("a b", suffix_digest): True}
+
+
 def test_failure_conflict_noop_cache_capacity_falls_back_to_exact_checks(
         monkeypatch):
     monkeypatch.setattr(search, "_MAX_FAILURE_CONFLICT_NOOP_CACHE_ENTRIES", 0)

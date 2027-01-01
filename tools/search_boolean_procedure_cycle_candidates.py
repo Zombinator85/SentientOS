@@ -524,6 +524,7 @@ def _text_operation_is_noop(value: Any,
 def _derive_noop_suffix_conflicts(*, intermediate: Any,
         predicate: Mapping[str, Any], expected_output: bool,
         later_suffixes: Sequence[Mapping[str, Any]],
+        later_suffix_digests: tuple[str, ...] | None = None,
         no_op_cache: dict[tuple[str, str], bool] | None = None,
         cache_stats: dict[str, int] | None = None,
         ) -> tuple[list[Mapping[str, Any]], int, int]:
@@ -536,12 +537,17 @@ def _derive_noop_suffix_conflicts(*, intermediate: Any,
     observed = _apply(intermediate, predicate)
     if type(observed) is not bool or observed == expected_output:
         return [], 0, 1
+    if (later_suffix_digests is not None
+            and len(later_suffix_digests) != len(later_suffixes)):
+        raise ValueError("cycle_candidate_failure_control_suffix_digests_invalid")
     conflicts = []
-    for suffix in later_suffixes:
+    for suffix_index, suffix in enumerate(later_suffixes):
         if no_op_cache is None or not isinstance(intermediate, str):
             is_noop = _text_operation_is_noop(intermediate, suffix)
         else:
-            cache_key = (intermediate, _digest(suffix))
+            suffix_digest = (later_suffix_digests[suffix_index]
+                if later_suffix_digests is not None else _digest(suffix))
+            cache_key = (intermediate, suffix_digest)
             if cache_key in no_op_cache:
                 is_noop = no_op_cache[cache_key]
                 if cache_stats is not None:
@@ -620,11 +626,14 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
     conflict_noop_cache_stats = {"hits": 0, "misses": 0,
         "capacity_bypasses": 0}
     ordered_rewrites: tuple[dict[str, Any], ...] = ()
+    ordered_rewrite_digests: tuple[str, ...] = ()
     rewrite_indexes: dict[str, int] = {}
     if enable_failure_conflict_pruning and input_type == "text":
         ordered_rewrites = tuple(_conditional_rewrites(words))
-        rewrite_indexes = {_digest(rewrite): index for index, rewrite in
-            enumerate(ordered_rewrites)}
+        ordered_rewrite_digests = tuple(_digest(rewrite)
+            for rewrite in ordered_rewrites)
+        rewrite_indexes = {digest: index for index, digest in
+            enumerate(ordered_rewrite_digests)}
 
     def failure_control_fields() -> dict[str, Any]:
         if not enable_failure_conflict_pruning:
@@ -758,6 +767,8 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
             suffix_index = rewrite_indexes.get(_digest(program[1]))
             if suffix_index is not None:
                 future_rewrites = ordered_rewrites[suffix_index + 1:]
+                future_rewrite_digests = ordered_rewrite_digests[
+                    suffix_index + 1:]
                 for intermediate, expected in failure_witnesses:
                     needed_applications = 1 + len(future_rewrites)
                     if (conflict_partial_operator_applications
@@ -771,6 +782,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                             predicate=program[2],
                             expected_output=expected,
                             later_suffixes=future_rewrites,
+                            later_suffix_digests=future_rewrite_digests,
                             no_op_cache=conflict_noop_cache,
                             cache_stats=conflict_noop_cache_stats))
                     conflict_partial_operator_applications += partial_apps
