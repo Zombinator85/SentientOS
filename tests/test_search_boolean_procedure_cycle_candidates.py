@@ -378,15 +378,17 @@ def test_opt_in_failure_conflict_pruning_preserves_first_support_fit():
     assert bounded["failure_conflict_partial_operator_applications"] == 0
 
 
-def test_failure_conflict_keeps_a_suffix_that_compensates_the_failure():
-    intermediate = search._apply("a b a", {"op": "text_replace_after_token",
-        "preceding_token": "a", "target_token": "b", "replacement": ""})
+def test_one_failure_prunes_multiple_distinct_noop_suffixes_but_keeps_repair():
+    first_rewrite = {"op": "text_replace_after_token",
+        "preceding_token": "a", "target_token": "b", "replacement": ""}
+    intermediate = search._apply("a b a", first_rewrite)
     predicate = {"op": "text_length_parity", "parity": 1}
     compensating_suffix = {"op": "text_replace_after_token",
         "preceding_token": "a", "target_token": "a", "replacement": ""}
-    later_suffixes = [compensating_suffix,
-        {"op": "text_replace_after_token", "preceding_token": "a",
-            "target_token": "b", "replacement": ""}]
+    no_op_rewrite = {"op": "text_replace_after_token",
+        "preceding_token": "a", "target_token": "c", "replacement": ""}
+    no_op_suffix = {"op": "text_suffix", "value": ""}
+    later_suffixes = [compensating_suffix, no_op_rewrite, no_op_suffix]
 
     conflicts, applicability_checks, partial_applications = (
         search._derive_noop_suffix_conflicts(
@@ -395,6 +397,21 @@ def test_failure_conflict_keeps_a_suffix_that_compensates_the_failure():
 
     assert applicability_checks == len(later_suffixes)
     assert partial_applications == 1 + len(later_suffixes)
+    assert conflicts == [no_op_rewrite, no_op_suffix]
+    conflict_programs = [[first_rewrite, suffix, predicate]
+        for suffix in conflicts]
+    assert len({search._digest(program) for program in conflict_programs}) == 2
+    assert all(search._apply(search._apply(intermediate, suffix), predicate)
+        is False for suffix in conflicts)
+    rewrite_program = [first_rewrite, no_op_rewrite, predicate]
+    identity_program = [first_rewrite, no_op_suffix, predicate]
+    rewrite_value = identity_value = "a c"
+    for operation in rewrite_program:
+        rewrite_value = search._apply(rewrite_value, operation)
+    for operation in identity_program:
+        identity_value = search._apply(identity_value, operation)
+    assert rewrite_value is False
+    assert identity_value is True
     assert search._apply(search._apply(intermediate, compensating_suffix),
         predicate) is True
     assert compensating_suffix not in conflicts
