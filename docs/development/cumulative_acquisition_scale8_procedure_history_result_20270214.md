@@ -106,6 +106,25 @@ decomposition was 682.990 seconds in the seven primary target arms, 55.630 in
 the three procedure-history target arms, 175.630 in shared setup, 1.190 in
 archive-material updates, and 3.930 in generation close operations.
 
+The shared setup can be separated by lifecycle stage:
+
+| Shared stage | CPU seconds | Process-cost receipts |
+| --- | ---: | ---: |
+| Source roster preparation | 41.930 | 2 |
+| Source acquisition and independent close | 17.260 | 91 |
+| Source archive publication | 0.490 | 2 |
+| Strategy-seed acquisition and close | 17.390 | 91 |
+| Matched target roster preparation | 98.560 | 1 |
+| Total shared setup | 175.630 | 187 |
+
+Source roster preparation, source acquisition/close, and archive publication
+therefore account for 59.680 CPU seconds before later target use. The current
+supervisor charges that source/archive work to one shared setup stage; it does
+not produce a matched, arm-specific source-acquisition ledger for retained
+versus no-retention conditions. The target-arm and lifecycle totals above are
+still useful measured costs, but they do not establish the all-in break-even
+point for acquired procedures.
+
 The receipt audit matched all 5,128 runtime-observed calls to checkpoint-bound
 receipts: zero missing receipts, zero unbound extras, zero digest mismatches,
 and totals matching the checkpoint. The reducer's
