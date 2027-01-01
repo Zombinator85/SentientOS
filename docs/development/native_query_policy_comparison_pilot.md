@@ -130,3 +130,10 @@ native-search control. The control must make native search real work under
 the same frozen grammar and search budget, rather than simply disabling the
 query arm; account for candidate generation, execution, selection,
 verification, scoring, and coordination across both paths.
+
+An additional answer-free scan across the current custody metadata stores counted
+394 protocol records. No record contained an explicit 84-task, target, cohort,
+roster, or candidate count, and none described a three-generation schedule
+with 28 target tasks per generation. The two feedback-replay-named records
+were bound to unrelated source-feedback and six-lesson score-reducer schemas.
+This broader scan leaves the retrospective diagnosis unchanged.
