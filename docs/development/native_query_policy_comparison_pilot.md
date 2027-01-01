@@ -95,6 +95,16 @@ post-feedback ambiguity are all unknown. No target programs or answer values
 were disclosed, and no fresh query cohort should be created from this
 incomplete retrospective.
 
+A follow-up filename and protocol-metadata check of the 13 locally available
+`archive-active-query` private directories found no candidate-inventory-named
+artifact and no signed-feedback-replay-named artifact within the inspected
+four-level layouts. Six of those protocols declare eight source targets,
+confirming that those protocol records do not identify the 84-target cohort.
+This is a bounded custody search, not proof that equivalent evidence is absent
+under another path, filename, or unreadable protocol. It does not change the
+diagnosis: the frozen cohort cannot currently be classified at the grammar,
+bounded-pool, or post-feedback-survival gates.
+
 Cost accounting must include the selector's distinct-program by query-probe
 evaluations, signed one-bit feedback replay, and any prediction-cache work.
 There are two existing execution paths, and their cache behavior differs.
