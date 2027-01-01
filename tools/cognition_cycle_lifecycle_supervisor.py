@@ -79,6 +79,10 @@ _RESULT_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.result\.json\Z")
 _REQUEST_NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.json\Z")
 _ORACLE_REQUEST_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
 _MANIFEST_SCHEMA = "sentientos.boolean_cycle_lifecycle_protocol:v1"
+# A full 16-task, 10-condition, three-generation cycle can bind tens of
+# thousands of isolated process receipts. Keep the root-only checkpoint
+# bounded, but large enough for that declared maximum-size protocol.
+MAX_LIFECYCLE_CHECKPOINT_FILE_BYTES = 32 * 1024 * 1024
 MAX_CANDIDATE_EVALUATIONS = 5_000_000
 LIFECYCLE_STAGES = (
     "source_cohort_prepared",
@@ -612,7 +616,7 @@ def _validate_checkpoint_file(*, path: Path, custodian_uid: int,
         info = os.fstat(descriptor)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
                 or info.st_gid != 0 or stat.S_IMODE(info.st_mode) != 0o600
-                or info.st_size > 1_048_576
+                or not _checkpoint_file_size_allowed(info.st_size)
                 or path.resolve(strict=True) != path.absolute()):
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_checkpoint_file_invalid")
@@ -645,6 +649,12 @@ def load_lifecycle_checkpoint() -> dict[str, Any] | None:
         return None
     return _validate_checkpoint_file(path=target,
         custodian_uid=custodian_uid, sealed_gid=sealed_gid)
+
+
+def _checkpoint_file_size_allowed(size: Any) -> bool:
+    """Bound private checkpoint parsing while admitting the largest cycle."""
+    return (type(size) is int and 0 <= size
+        <= MAX_LIFECYCLE_CHECKPOINT_FILE_BYTES)
 
 
 def save_lifecycle_checkpoint(*, checkpoint: Mapping[str, Any]) -> str:
