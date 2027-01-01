@@ -2072,6 +2072,16 @@ def test_v3_failure_conflict_close_scores_matched_primitive_and_pruned_arms(
                         "failure_conflict_partial_operator_applications", 0),
                     "partial_operator_application_budget": search.get(
                         "failure_conflict_partial_operator_application_budget", 0),
+                    "noop_cache_entries": search.get(
+                        "failure_conflict_noop_cache_entries", 0),
+                    "noop_cache_hits": search.get(
+                        "failure_conflict_noop_cache_hits", 0),
+                    "noop_cache_misses": search.get(
+                        "failure_conflict_noop_cache_misses", 0),
+                    "noop_cache_capacity_bypasses": search.get(
+                        "failure_conflict_noop_cache_capacity_bypasses", 0),
+                    "noop_cache_capacity": search.get(
+                        "failure_conflict_noop_cache_capacity", 0),
                     "budget_exhausted": search.get(
                         "failure_conflict_budget_exhausted", False)}
             runner_packets[treatment_id][task_digest] = packet

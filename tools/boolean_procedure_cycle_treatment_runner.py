@@ -289,6 +289,16 @@ def propose_treatment_candidate(*, treatment_binding: Mapping[str, Any],
                 "failure_conflict_partial_operator_applications", 0),
             "partial_operator_application_budget": proposal.get(
                 "failure_conflict_partial_operator_application_budget", 0),
+            "noop_cache_entries": proposal.get(
+                "failure_conflict_noop_cache_entries", 0),
+            "noop_cache_hits": proposal.get(
+                "failure_conflict_noop_cache_hits", 0),
+            "noop_cache_misses": proposal.get(
+                "failure_conflict_noop_cache_misses", 0),
+            "noop_cache_capacity_bypasses": proposal.get(
+                "failure_conflict_noop_cache_capacity_bypasses", 0),
+            "noop_cache_capacity": proposal.get(
+                "failure_conflict_noop_cache_capacity", 0),
             "budget_exhausted": proposal.get(
                 "failure_conflict_budget_exhausted", False)}
     return result

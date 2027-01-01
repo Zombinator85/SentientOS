@@ -356,6 +356,13 @@ def test_opt_in_failure_conflict_pruning_preserves_first_support_fit():
     assert controlled["failure_conflict_explanations_derived"] > 0
     assert controlled["failure_conflict_applicability_checks"] > 0
     assert controlled["failure_conflict_candidate_programs_pruned"] > 0
+    assert controlled["failure_conflict_noop_cache_hits"] > 0
+    assert controlled["failure_conflict_noop_cache_misses"] > 0
+    assert controlled["failure_conflict_noop_cache_hits"] + controlled[
+        "failure_conflict_noop_cache_misses"] == controlled[
+            "failure_conflict_applicability_checks"]
+    assert controlled["failure_conflict_noop_cache_entries"] <= controlled[
+        "failure_conflict_noop_cache_capacity"]
     assert controlled["candidate_evaluations"] < baseline["candidate_evaluations"]
     assert controlled["candidate_example_evaluations"] == (
         controlled["candidate_evaluations"] * len(acquisition["examples"]))
@@ -391,6 +398,52 @@ def test_failure_conflict_keeps_a_suffix_that_compensates_the_failure():
     assert search._apply(search._apply(intermediate, compensating_suffix),
         predicate) is True
     assert compensating_suffix not in conflicts
+
+
+def test_failure_conflict_noop_cache_reuses_only_exact_state_suffix_checks():
+    predicate = {"op": "text_length_parity", "parity": 0}
+    suffix = {"op": "text_replace_after_token", "preceding_token": "b",
+        "target_token": "a", "replacement": ""}
+    cache: dict[tuple[str, str], bool] = {}
+    cache_stats = {"hits": 0, "misses": 0, "capacity_bypasses": 0}
+
+    first = search._derive_noop_suffix_conflicts(intermediate="a b",
+        predicate=predicate, expected_output=True,
+        later_suffixes=[suffix], no_op_cache=cache,
+        cache_stats=cache_stats)
+    second = search._derive_noop_suffix_conflicts(intermediate="a b",
+        predicate=predicate, expected_output=True,
+        later_suffixes=[suffix], no_op_cache=cache,
+        cache_stats=cache_stats)
+    different_state = search._derive_noop_suffix_conflicts(
+        intermediate="a c b", predicate=predicate, expected_output=True,
+        later_suffixes=[suffix], no_op_cache=cache,
+        cache_stats=cache_stats)
+
+    assert first == second == different_state
+    assert cache_stats == {"hits": 1, "misses": 2,
+        "capacity_bypasses": 0}
+
+
+def test_failure_conflict_noop_cache_capacity_falls_back_to_exact_checks(
+        monkeypatch):
+    monkeypatch.setattr(search, "_MAX_FAILURE_CONFLICT_NOOP_CACHE_ENTRIES", 0)
+    cache: dict[tuple[str, str], bool] = {}
+    cache_stats = {"hits": 0, "misses": 0, "capacity_bypasses": 0}
+    suffix = {"op": "text_suffix", "value": ""}
+    first = search._derive_noop_suffix_conflicts(intermediate="a b",
+        predicate={"op": "text_length_parity", "parity": 1},
+        expected_output=False, later_suffixes=[suffix],
+        no_op_cache=cache, cache_stats=cache_stats)
+    second = search._derive_noop_suffix_conflicts(intermediate="a b",
+        predicate={"op": "text_length_parity", "parity": 1},
+        expected_output=False, later_suffixes=[suffix],
+        no_op_cache=cache, cache_stats=cache_stats)
+
+    assert first == second
+    assert cache == {}
+    assert cache_stats == {"hits": 0, "misses": 2,
+        "capacity_bypasses": 2}
 
 
 def test_text_noop_fast_path_matches_the_native_interpreter():

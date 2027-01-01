@@ -32,6 +32,7 @@ DEFAULT_STRATEGY_ORDER = (
 )
 _MAX_CANDIDATE_EVALUATIONS = 5_000_000
 _MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS = 1_000_000
+_MAX_FAILURE_CONFLICT_NOOP_CACHE_ENTRIES = 65_536
 _MAX_EXAMPLES = 16
 _MAX_VOCABULARY = 32
 _SEARCH_TRACE_SCHEMA = "sentientos.boolean_procedure_cycle_search_trace:v1"
@@ -522,7 +523,9 @@ def _text_operation_is_noop(value: Any,
 
 def _derive_noop_suffix_conflicts(*, intermediate: Any,
         predicate: Mapping[str, Any], expected_output: bool,
-        later_suffixes: Sequence[Mapping[str, Any]]
+        later_suffixes: Sequence[Mapping[str, Any]],
+        no_op_cache: dict[tuple[str, str], bool] | None = None,
+        cache_stats: dict[str, int] | None = None,
         ) -> tuple[list[Mapping[str, Any]], int, int]:
     """Return later suffixes proven to preserve one released failure.
 
@@ -535,7 +538,23 @@ def _derive_noop_suffix_conflicts(*, intermediate: Any,
         return [], 0, 1
     conflicts = []
     for suffix in later_suffixes:
-        if _text_operation_is_noop(intermediate, suffix):
+        if no_op_cache is None or not isinstance(intermediate, str):
+            is_noop = _text_operation_is_noop(intermediate, suffix)
+        else:
+            cache_key = (intermediate, _digest(suffix))
+            if cache_key in no_op_cache:
+                is_noop = no_op_cache[cache_key]
+                if cache_stats is not None:
+                    cache_stats["hits"] += 1
+            else:
+                is_noop = _text_operation_is_noop(intermediate, suffix)
+                if cache_stats is not None:
+                    cache_stats["misses"] += 1
+                if len(no_op_cache) < _MAX_FAILURE_CONFLICT_NOOP_CACHE_ENTRIES:
+                    no_op_cache[cache_key] = is_noop
+                elif cache_stats is not None:
+                    cache_stats["capacity_bypasses"] += 1
+        if is_noop:
             conflicts.append(suffix)
     return conflicts, len(later_suffixes), 1 + len(later_suffixes)
 
@@ -597,6 +616,9 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
     conflict_partial_operator_applications = 0
     conflict_budget_exhausted = False
     conflict_skip: set[tuple[str, str, str]] = set()
+    conflict_noop_cache: dict[tuple[str, str], bool] = {}
+    conflict_noop_cache_stats = {"hits": 0, "misses": 0,
+        "capacity_bypasses": 0}
     ordered_rewrites: tuple[dict[str, Any], ...] = ()
     rewrite_indexes: dict[str, int] = {}
     if enable_failure_conflict_pruning and input_type == "text":
@@ -615,7 +637,16 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
             "failure_conflict_partial_operator_application_budget": (
                 max_failure_conflict_partial_operator_applications),
             "failure_conflict_partial_operator_applications": (
-                conflict_partial_operator_applications)}
+                conflict_partial_operator_applications),
+            "failure_conflict_noop_cache_entries": len(conflict_noop_cache),
+            "failure_conflict_noop_cache_hits": (
+                conflict_noop_cache_stats["hits"]),
+            "failure_conflict_noop_cache_misses": (
+                conflict_noop_cache_stats["misses"]),
+            "failure_conflict_noop_cache_capacity_bypasses": (
+                conflict_noop_cache_stats["capacity_bypasses"]),
+            "failure_conflict_noop_cache_capacity": (
+                _MAX_FAILURE_CONFLICT_NOOP_CACHE_ENTRIES)}
     if (not isinstance(library_candidates, Sequence)
             or isinstance(library_candidates, (str, bytes, bytearray))):
         raise ValueError("cycle_candidate_library_invalid")
@@ -739,7 +770,9 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                             intermediate=intermediate,
                             predicate=program[2],
                             expected_output=expected,
-                            later_suffixes=future_rewrites))
+                            later_suffixes=future_rewrites,
+                            no_op_cache=conflict_noop_cache,
+                            cache_stats=conflict_noop_cache_stats))
                     conflict_partial_operator_applications += partial_apps
                     conflict_checks += applicability_checks
                     newly_scoped = [(_digest(program[0]),
