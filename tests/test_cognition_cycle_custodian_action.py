@@ -188,8 +188,10 @@ def test_custodian_action_binds_bounded_confirmatory_task_count():
     }
 
     assert _check_request(request=request) == "prepare_confirmatory"
+    assert _check_request(request={**request,
+        "target_tasks_per_generation": 134}) == "prepare_confirmatory"
 
-    for count in (1, 17, True, 2.0):
+    for count in (1, 135, True, 2.0):
         with pytest.raises(CognitionCycleCustodianActionError,
                 match="cycle_custodian_target_task_count_invalid"):
             _check_request(request={**request,
