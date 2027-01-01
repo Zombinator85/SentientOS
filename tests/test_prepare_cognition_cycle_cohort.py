@@ -827,7 +827,7 @@ def test_prepared_roster_binds_a_larger_generation_count():
         cycle_design_digest=design_digest)["unique_task_count"] == 18
 
 
-@pytest.mark.parametrize("target_count", [1, 17, True, 2.0])
+@pytest.mark.parametrize("target_count", [1, 135, True, 2.0])
 def test_prepared_roster_rejects_unbounded_or_non_integer_task_count(
         target_count):
     with pytest.raises(BooleanProcedureScoreError,

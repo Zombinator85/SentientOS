@@ -63,7 +63,10 @@ CYCLE_CONDITIONS = (
     "ordinary-exposure",
 )
 MIN_TARGET_TASKS_PER_GENERATION = 2
-MAX_TARGET_TASKS_PER_GENERATION = 16
+# Three generations of 134 targets provide a bounded 402-target cohort for
+# full-lifecycle break-even studies while retaining the existing generation
+# and custody model.
+MAX_TARGET_TASKS_PER_GENERATION = 134
 MAX_SEQUENCE_CANDIDATE_PROGRAMS = 8_192
 
 
@@ -465,7 +468,9 @@ def audit_boolean_procedure_cycle_roster(*,
             or _ID.fullmatch(cohort["cohort_id"]) is None
             or not isinstance(cohort.get("cycle_design_digest"), str)
             or _DIGEST.fullmatch(cohort["cycle_design_digest"]) is None
-            or type(target_count) is not int or not 1 <= target_count <= 16
+            or type(target_count) is not int
+                or not MIN_TARGET_TASKS_PER_GENERATION
+                    <= target_count <= MAX_TARGET_TASKS_PER_GENERATION
             or ("target_depths_by_generation" in cohort
                 and (not isinstance(schedule, list) or len(schedule) != 3
                     or not (

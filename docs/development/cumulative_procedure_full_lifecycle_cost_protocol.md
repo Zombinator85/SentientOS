@@ -76,6 +76,13 @@ proposer, mark this arm not applicable rather than treating fixture summaries
 as ordinary learning. This control is required before attributing an advantage
 over ordinary exposure to explicit history-guided selection.
 
+The bounded lifecycle protocol accepts up to 134 target tasks in each of its
+three generations (402 targets per condition). This expands the configured
+capacity only; a 402-task roster has not been generated or executed. A larger
+break-even run still requires a source-pinned protocol, a frozen disjoint
+roster, complete source and target cost receipts, and independent scoring
+before any lifecycle claim.
+
 1. **Retained composition:** acquire and independently qualify source
    procedures, retain them across process restarts, select eligible procedures
    using the frozen selector, and search bounded typed compositions for later

@@ -141,9 +141,19 @@ def test_protocol_plan_binds_configured_target_cohort_size():
     root = Path(__file__).resolve().parents[1]
     default = build_lifecycle_protocol_plan(repository_root=root)
     larger = build_lifecycle_protocol_plan(repository_root=root,
-        target_tasks_per_generation=6)
+        target_tasks_per_generation=134,
+        include_procedure_history_treatment=True)
 
-    assert larger["manifest"]["target_tasks_per_condition_generation"] == 6
+    assert larger["manifest"]["target_tasks_per_condition_generation"] == 134
+    assert (larger["manifest"]["target_generation_count"]
+        * larger["manifest"]["target_tasks_per_condition_generation"]
+        == 402)
+    assert larger["manifest"]["source_acquisition_task_count"] == 18
+    assert larger["manifest"]["historical_source_process_cost_complete"] is True
+    assert larger["manifest"]["procedure_history_treatment"]["treatment_ids"] == [
+        "primitive", "retained_static", "retained_cumulative"]
+    assert larger["manifest"]["model_inference"] is False
+    assert larger["manifest"]["gpu"] is False
     assert larger["protocol_digest"] != default["protocol_digest"]
     with pytest.raises(CognitionCycleLifecycleError,
             match="cycle_supervisor_target_task_count_invalid"):
