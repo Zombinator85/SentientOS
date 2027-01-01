@@ -148,6 +148,8 @@ PROCEDURE_HISTORY_CANDIDATE_EVALUATIONS_PER_ATTEMPT = 4_096
 PROCEDURE_HISTORY_MAX_CANDIDATE_EVALUATIONS_PER_TASK = (
     PROCEDURE_HISTORY_CANDIDATE_EVALUATIONS_PER_ATTEMPT
     * TREATMENT_MAX_ATTEMPTS_PER_TASK)
+DEFAULT_CUSTODIAN_ACTION_TIMEOUT_SECONDS = 900
+CONFIRMATORY_PREPARE_TIMEOUT_SECONDS = 1800
 ROOT = cycle_root()
 PRIVATE = ROOT / "private"
 PROCESS_COSTS = PRIVATE / "runtime-process-costs"
@@ -1733,7 +1735,9 @@ class CycleLifecycleRuntime:
             arm_condition=None, request_name=request_name, payload=payload)
         measurement = run_cycle_request(role="custodian",
             request_name=request_name, repository_root=self.repository_root,
-            timeout_seconds=900)
+            timeout_seconds=(CONFIRMATORY_PREPARE_TIMEOUT_SECONDS
+                if request_name == "cycle-confirmatory-prepare.json" else
+                DEFAULT_CUSTODIAN_ACTION_TIMEOUT_SECONDS))
         response = self._complete_child_process(role="custodian",
             arm_condition=None, request_name=request_name, payload=payload,
             measurement=measurement)
