@@ -59,7 +59,7 @@ _ORACLE_RESULT_NAME = re.compile(
 _SOURCE_SEED_CLOSE_REQUEST_NAME = "source-seed-close.json"
 _SOURCE_SEED_CLOSE_RESULT_NAME = "source-seed-close.result.json"
 _MAX_OUTPUT_BYTES = 65_536
-_MAX_TIMEOUT_SECONDS = 900
+_MAX_TIMEOUT_SECONDS = 1800
 _SAFE_FAILURE_CODE = re.compile(
     r"(?:cycle_oracle|cycle_custodian|cycle_treatment|binary_runner|baseline|"
     r"binary_history_freeze|binary_history_overlap)_[a-z0-9_]+"

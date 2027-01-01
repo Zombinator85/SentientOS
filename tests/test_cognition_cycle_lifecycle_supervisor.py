@@ -1817,6 +1817,55 @@ def test_runtime_launches_treatment_request_and_binds_response_digest(
     assert cost["wall_clock_ns"] == 10
 
 
+@pytest.mark.parametrize(("request_name", "expected_timeout"), [
+    ("cycle-confirmatory-prepare.json", 1800),
+    ("cycle-other-action.json", 900),
+])
+def test_runtime_uses_bounded_confirmatory_prepare_timeout(
+        tmp_path, monkeypatch, request_name, expected_timeout):
+    import tools.cognition_cycle_runner_process as process_adapter
+    from tools.cognition_cycle_runner_process import CycleProcessMeasurement
+
+    assert expected_timeout <= process_adapter._MAX_TIMEOUT_SECONDS
+    response = {"authority": False}
+    measurement = CycleProcessMeasurement(role="custodian",
+        identity="sentient-custodian", termination_status="completed",
+        return_code=0, wall_clock_ns=10, cpu_time_ns=8,
+        peak_memory_bytes=1000, stdout_digest="sha256:" + "2" * 64,
+        stderr_digest="sha256:" + "3" * 64, response=response)
+    observed = {}
+
+    def run_cycle_request(**kwargs):
+        observed.update(kwargs)
+        return measurement
+
+    monkeypatch.setattr(process_adapter, "run_cycle_request",
+        run_cycle_request)
+    monkeypatch.setattr(CycleLifecycleRuntime, "_publish_request",
+        lambda *args, **kwargs: "sha256:" + "4" * 64)
+    monkeypatch.setattr(CycleLifecycleRuntime, "_process_cost_record",
+        lambda *args, **kwargs: None)
+    monkeypatch.setattr(CycleLifecycleRuntime,
+        "_raise_for_prior_process_failure", lambda *args, **kwargs: None)
+    monkeypatch.setattr(CycleLifecycleRuntime, "_complete_child_process",
+        lambda self, **kwargs: kwargs["measurement"].response)
+    monkeypatch.setattr(CycleLifecycleRuntime, "_save_process_cost_record",
+        lambda *args, **kwargs: {"wall_clock_ns": 10})
+    monkeypatch.setattr(CycleLifecycleRuntime,
+        "_record_observed_process_cost_receipt", lambda *args: None)
+
+    runtime = object.__new__(CycleLifecycleRuntime)
+    runtime._uid = {supervisor.CUSTODIAN: 11}
+    runtime._gid = {supervisor.SEALED_GROUP: 21}
+    runtime.repository_root = tmp_path
+    actual, cost = runtime.custodian_action(request_name=request_name,
+        payload={"action": "test"})
+
+    assert actual == response
+    assert cost["wall_clock_ns"] == 10
+    assert observed["timeout_seconds"] == expected_timeout
+
+
 @pytest.mark.parametrize(("treatment_id", "arm_condition", "schema_version"), [
     ("primitive", "no-library-no-history", None),
     ("failure_conflict", "no-library-no-history",
