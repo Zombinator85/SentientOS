@@ -28,8 +28,9 @@ explanation library; those require separate matched experiments.
 A positive result requires distinct unevaluated compositions to be removed
 under sound applicability conditions, with qualification and held out
 performance preserved and lower complete accounted cost. A null or negative
-result is a valid outcome. The freeze and this protocol do not report an
-experimental result.
+result is a valid outcome. The freeze and this protocol describe the
+preregistered comparison; the completed cohort's answer-free outcome is
+reported in [the pilot result](development/native_failure_conflict_pilot_result_20270101.md).
 
 ## Lifecycle entry point
 
