@@ -34,11 +34,11 @@ The v3 archive digest and its four ordered source-procedure pairs match the cand
 
 ## Accounted lifecycle cost
 
-Measured runner and worker cost, shared scoring and orchestration, cumulative-history extension, and target-roster generation are included. Shared per-generation and roster costs are allocated equally across arms; history-extension cost is charged to cumulative history.
+Measured runner and worker cost, shared scoring and orchestration, cumulative-history extension, and target-roster generation are included. Shared per-generation and roster costs are allocated equally across arms; history-extension cost is charged to cumulative history. The worker CPU measurement is nested in each launch child and is not added a second time. Each Generation 0 row includes the equally allocated roster-generation cost (103.156318 ms CPU and 102.180673 ms wall per arm). An earlier rendering omitted that allocation from the Generation 0 rows while retaining it in the overall totals; the rows are corrected here and now reconcile with those totals within displayed rounding.
 
 | Generation | Static CPU / wall seconds | Cumulative CPU / wall seconds | Withheld CPU / wall seconds |
 | --- | ---: | ---: | ---: |
-| 0 | 1.711 / 1.691 | 1.689 / 1.674 | 1.721 / 1.691 |
+| 0 | 1.814 / 1.793 | 1.792 / 1.776 | 1.824 / 1.793 |
 | 1 | 1.627 / 1.574 | 1.669 / 1.636 | 1.701 / 1.646 |
 | 2 | 1.776 / 1.801 | 2.206 / 2.237 | 1.889 / 1.882 |
 
