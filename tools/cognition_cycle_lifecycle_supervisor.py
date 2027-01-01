@@ -1992,6 +1992,17 @@ class CycleLifecycleRuntime:
         last_response_name: str | None = None
         last_score_packet: Mapping[str, Any] | None = None
         last_feedback: Mapping[str, Any] | None = None
+        cumulative_search_work = {
+            "proposal_attempt_count": 0,
+            "candidate_evaluations": 0,
+            "candidate_example_evaluations": 0,
+            "failure_conflict_work": {
+                "explanations_derived": 0,
+                "applicability_checks": 0,
+                "candidate_programs_pruned": 0,
+                "partial_operator_applications": 0,
+                "partial_operator_application_budget": 0,
+                "budget_exhausted": False}}
         for attempt in range(max_attempts):
             propose_name = f"{request_prefix}-p{attempt}.json"
             proposal_request = {"schema_version":
@@ -2027,6 +2038,43 @@ class CycleLifecycleRuntime:
                     or not isinstance(proposal.get("program_response"), Mapping)):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_treatment_proposal_invalid")
+            cumulative_search_work["proposal_attempt_count"] += 1
+            for field in ("candidate_evaluations",
+                    "candidate_example_evaluations"):
+                value = proposal.get(field)
+                if type(value) is not int or value < 0:
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_proposal_work_invalid")
+                cumulative_search_work[field] += value
+            if treatment_id == "failure_conflict":
+                failure_work = proposal.get("failure_conflict_work")
+                expected_failure_fields = {
+                    "enabled", "explanations_derived", "applicability_checks",
+                    "candidate_programs_pruned",
+                    "partial_operator_applications",
+                    "partial_operator_application_budget", "budget_exhausted"}
+                if (not isinstance(failure_work, Mapping)
+                        or set(failure_work) != expected_failure_fields
+                        or failure_work.get("enabled") is not True
+                        or any(type(failure_work.get(field)) is not int
+                            or failure_work[field] < 0 for field in (
+                                "explanations_derived", "applicability_checks",
+                                "candidate_programs_pruned",
+                                "partial_operator_applications",
+                                "partial_operator_application_budget"))
+                        or type(failure_work.get("budget_exhausted")) is not bool):
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_failure_work_invalid")
+                total_failure_work = cumulative_search_work[
+                    "failure_conflict_work"]
+                for field in ("explanations_derived", "applicability_checks",
+                        "candidate_programs_pruned",
+                        "partial_operator_applications",
+                        "partial_operator_application_budget"):
+                    total_failure_work[field] += failure_work[field]
+                total_failure_work["budget_exhausted"] = (
+                    total_failure_work["budget_exhausted"]
+                    or failure_work["budget_exhausted"])
             response_name = propose_name[:-5] + ".response.json"
             score_name = f"cycle-score-{request_prefix}-q{attempt}.json"
             score_packet, measurement = self.score_treatment_proposal(
@@ -2073,6 +2121,10 @@ class CycleLifecycleRuntime:
                     "treatment_id": treatment_id,
                     "runner_response_name": response_name,
                     "runner_packet": dict(proposal),
+                    "cumulative_search_work": {
+                        **cumulative_search_work,
+                        "failure_conflict_work": dict(
+                            cumulative_search_work["failure_conflict_work"])},
                     "qualification_packet": dict(score_packet),
                     "feedback_packet": dict(feedback)}, costs
             last_proposal = proposal
@@ -2085,6 +2137,10 @@ class CycleLifecycleRuntime:
                     "task_digest": task_digest, "treatment_id": treatment_id,
                     "runner_response_name": response_name,
                     "runner_packet": dict(proposal),
+                    "cumulative_search_work": {
+                        **cumulative_search_work,
+                        "failure_conflict_work": dict(
+                            cumulative_search_work["failure_conflict_work"])},
                     "qualification_packet": dict(score_packet),
                     "feedback_packet": dict(feedback)}, costs
         if (last_proposal is None or last_response_name is None
@@ -2095,6 +2151,10 @@ class CycleLifecycleRuntime:
             "treatment_id": treatment_id,
             "runner_response_name": last_response_name,
             "runner_packet": dict(last_proposal),
+            "cumulative_search_work": {
+                **cumulative_search_work,
+                "failure_conflict_work": dict(
+                    cumulative_search_work["failure_conflict_work"])},
             "qualification_packet": dict(last_score_packet),
             "feedback_packet": dict(last_feedback)}, costs
 
@@ -3567,6 +3627,36 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                 "treatment_binding": dict(binding),
                 "treatment_binding_attestation": dict(treatment_attestation)}
             runner_packet = acquired["runner_packet"]
+            cumulative_search_work = acquired.get("cumulative_search_work")
+            if cumulative_search_work is None:
+                # Compatibility for narrow injected runtimes: production
+                # CycleLifecycleRuntime always returns all proposal attempts.
+                cumulative_search_work = {
+                    "proposal_attempt_count": 1,
+                    "candidate_evaluations": runner_packet.get(
+                        "candidate_evaluations", 0),
+                    "candidate_example_evaluations": runner_packet.get(
+                        "candidate_example_evaluations", 0),
+                    "failure_conflict_work": runner_packet.get(
+                        "failure_conflict_work", {
+                            "explanations_derived": 0,
+                            "applicability_checks": 0,
+                            "candidate_programs_pruned": 0,
+                            "partial_operator_applications": 0,
+                            "partial_operator_application_budget": 0,
+                            "budget_exhausted": False})}
+            if (not isinstance(cumulative_search_work, Mapping)
+                    or type(cumulative_search_work.get(
+                        "proposal_attempt_count")) is not int
+                    or cumulative_search_work["proposal_attempt_count"] < 1
+                    or any(type(cumulative_search_work.get(field)) is not int
+                        or cumulative_search_work[field] < 0 for field in (
+                            "candidate_evaluations",
+                            "candidate_example_evaluations"))
+                    or not isinstance(cumulative_search_work.get(
+                        "failure_conflict_work"), Mapping)):
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_search_work_invalid")
             task_results[treatment_id].append({
                 "task_digest": task_digest,
                 "task_depth": cycle_scorer._recursive_program_cost(
@@ -3575,11 +3665,13 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                 "treatment_binding_digest": binding["binding_digest"],
                 "runner_response_name": response_name,
                 "_runner_packet": dict(runner_packet),
-                "candidate_evaluations": runner_packet.get(
-                    "candidate_evaluations", 0),
-                "candidate_example_evaluations": runner_packet.get(
-                    "candidate_example_evaluations", 0),
-                **({"failure_conflict_work": dict(runner_packet[
+                "proposal_attempt_count": cumulative_search_work[
+                    "proposal_attempt_count"],
+                "candidate_evaluations": cumulative_search_work[
+                    "candidate_evaluations"],
+                "candidate_example_evaluations": cumulative_search_work[
+                    "candidate_example_evaluations"],
+                **({"failure_conflict_work": dict(cumulative_search_work[
                     "failure_conflict_work"])}
                     if treatment_id == "failure_conflict" else {}),
                 "process_cost": summarize_process_costs(task_costs)})
@@ -3637,7 +3729,7 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
                 "cycle_supervisor_treatment_summary_invalid")
         status_counts: dict[str, int] = {}
         qualified = heldout_numerator = heldout_denominator = 0
-        candidate_evaluations = example_evaluations = 0
+        candidate_evaluations = example_evaluations = proposal_attempts = 0
         failure_work_totals = {
             "explanations_derived": 0, "applicability_checks": 0,
             "candidate_programs_pruned": 0,
@@ -3659,6 +3751,11 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_treatment_summary_invalid")
             status_counts[status] = status_counts.get(status, 0) + 1
+            attempt_count = row.get("proposal_attempt_count", 1)
+            if type(attempt_count) is not int or attempt_count < 1:
+                raise CognitionCycleLifecycleError(
+                    "cycle_supervisor_treatment_search_work_invalid")
+            proposal_attempts += attempt_count
             for field in ("candidate_evaluations",
                     "candidate_example_evaluations"):
                 if type(row.get(field)) is not int or row[field] < 0:
@@ -3692,12 +3789,14 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
             depth_summary = depth_rows.setdefault(task_depth, {
                 "task_count": 0, "qualified_task_count": 0,
                 "acquisition_status_counts": {},
+                "proposal_attempt_count": 0,
                 "heldout_accuracy_numerator": 0,
                 "heldout_accuracy_denominator": 0,
                 "candidate_evaluations": 0,
                 "candidate_example_evaluations": 0,
                 "task_process_costs": []})
             depth_summary["task_count"] += 1
+            depth_summary["proposal_attempt_count"] += attempt_count
             depth_summary["acquisition_status_counts"][status] = (
                 depth_summary["acquisition_status_counts"].get(status, 0) + 1)
             depth_summary["candidate_evaluations"] += row[
@@ -3741,6 +3840,7 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
                 summarize_process_costs(values["task_process_costs"]))
         summary[treatment_id] = {
             "task_count": len(rows), "qualified_task_count": qualified,
+            "proposal_attempt_count": proposal_attempts,
             "acquisition_status_counts": status_counts,
             "heldout_scored_task_count": qualified,
             "heldout_accuracy_numerator": heldout_numerator,

@@ -1809,6 +1809,8 @@ def test_runtime_launches_treatment_request_and_binds_response_digest(
         "rejected_and_excluded", "search_budget_exceeded", 2),
     ("candidate_found", "candidate", False, "rejected_and_excluded",
         "attempt_limit_reached", 2),
+    ("candidate_found", "candidate", (False, True),
+        ("rejected_and_excluded", "qualified"), "qualified", 2),
 ])
 def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
         treatment_id, arm_condition, schema_version, search_status,
@@ -1847,24 +1849,45 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
         "candidate_program": ([] if response_status == "candidate" else None)}
     proposal = {"action": "propose", "treatment_id": treatment_id,
         "task_digest": task_digest, "status": "qualification_pending",
-        "search_status": search_status, "program_response": candidate}
-    feedback = {"action": "qualification_feedback",
-        "treatment_id": treatment_id, "task_digest": task_digest,
-        "status": feedback_status}
-    score_packet = {"score": {"candidate_qualified": candidate_qualified},
+        "search_status": search_status, "program_response": candidate,
+        "candidate_evaluations": 7,
+        "candidate_example_evaluations": 14}
+    failure_work = {
+        "enabled": True, "explanations_derived": 2,
+        "applicability_checks": 3, "candidate_programs_pruned": 4,
+        "partial_operator_applications": 5,
+        "partial_operator_application_budget": 100,
+        "budget_exhausted": False}
+    if treatment_id == "failure_conflict":
+        proposal["failure_conflict_work"] = failure_work
+    qualification_results = (candidate_qualified if isinstance(
+        candidate_qualified, tuple) else (candidate_qualified,))
+    feedback_statuses = (feedback_status if isinstance(
+        feedback_status, tuple) else (feedback_status,))
+    score_packets = [{"score": {"candidate_qualified": qualified},
         "attestation": {"signature": "synthetic"}}
+        for qualified in qualification_results]
+    feedback_packets = [{"action": "qualification_feedback",
+        "treatment_id": treatment_id, "task_digest": task_digest,
+        "status": status} for status in feedback_statuses]
     requests = []
+    score_count = 0
 
     def runner_request(self, *, treatment_id, request_name, payload):
         requests.append((treatment_id, request_name, payload))
+        feedback = feedback_packets[min(
+            score_count - 1, len(feedback_packets) - 1)]
         return ((proposal if payload["action"] == "propose" else feedback),
             {"wall_clock_ns": 1, "cpu_time_ns": 1,
                 "peak_memory_bytes": 100})
 
     def score_request(self, **kwargs):
+        nonlocal score_count
         assert kwargs["response_name"].startswith("treat-p")
         assert kwargs["response_name"].endswith(".response.json")
         assert kwargs["seed_cohort_digest"] == "sha256:" + "f" * 64
+        score_packet = score_packets[min(score_count, len(score_packets) - 1)]
+        score_count += 1
         return score_packet, {"wall_clock_ns": 2, "cpu_time_ns": 2,
             "peak_memory_bytes": 200}
 
@@ -1883,19 +1906,32 @@ def test_runtime_runs_one_treatment_proposal_score_feedback_cycle(monkeypatch,
         acquisition_release=release, protocol_digest=protocol_digest,
         scorer_software_digest=scorer_digest, signing_key_id=key_id,
         oracle_public_key=public, max_attempts=max_attempts)
+    expected_attempts = (max_attempts if result_status == "attempt_limit_reached"
+        else len(qualification_results))
     assert result["status"] == result_status
     assert result["runner_response_name"] == (
-        f"treat-p{max_attempts - 1 if result_status == 'attempt_limit_reached' else 0}"
+        f"treat-p{expected_attempts - 1}"
         ".response.json")
-    expected_attempts = max_attempts if result_status == "attempt_limit_reached" else 1
     assert [item[2]["action"] for item in requests] == [
         action for _ in range(expected_attempts)
         for action in ("propose", "qualification_feedback")]
     assert len(costs) == 3 * expected_attempts
+    multiplier = expected_attempts if treatment_id == "failure_conflict" else 0
+    assert result["cumulative_search_work"] == {
+        "proposal_attempt_count": expected_attempts,
+        "candidate_evaluations": 7 * expected_attempts,
+        "candidate_example_evaluations": 14 * expected_attempts,
+        "failure_conflict_work": {
+            "explanations_derived": 2 * multiplier,
+            "applicability_checks": 3 * multiplier,
+            "candidate_programs_pruned": 4 * multiplier,
+            "partial_operator_applications": 5 * multiplier,
+            "partial_operator_application_budget": 100 * multiplier,
+            "budget_exhausted": False}}
     if result_status == "attempt_limit_reached":
         assert result["runner_packet"] == proposal
-        assert result["qualification_packet"] == score_packet
-        assert result["feedback_packet"] == feedback
+        assert result["qualification_packet"] == score_packets[-1]
+        assert result["feedback_packet"] == feedback_packets[-1]
 
 
 def test_treatment_generation_orchestrator_closes_all_matched_arms(
