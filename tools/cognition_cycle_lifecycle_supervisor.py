@@ -75,6 +75,18 @@ _FAILURE_CODE = re.compile(
     r"(?:cycle_oracle|cycle_custodian|cycle_treatment|binary_runner|baseline|"
     r"binary_history_freeze|binary_history_overlap)_[a-z0-9_]+"
     r"(?::sha256:[0-9a-f]{64})?\Z")
+_PUBLIC_ERROR_MESSAGE = re.compile(r"[a-z0-9_:-]{1,120}\Z")
+_COMPOSITE_CHILD_FAILURE = re.compile(
+    r"(?P<error>cycle_supervisor_child_process_"
+        r"(?:failed|failure_receipt_present)):"
+    r"(?P<failure_code>(?:cycle_oracle|cycle_custodian|cycle_treatment|"
+        r"binary_runner|baseline|binary_history_freeze|"
+        r"binary_history_overlap)_[a-z0-9_]+)"
+    r"(?::sha256:[0-9a-f]{64})?:sha256:[0-9a-f]{64}\Z")
+_COMPOSITE_UNCLASSIFIED_CHILD_FAILURE = re.compile(
+    r"(?P<error>cycle_supervisor_child_process_"
+        r"(?:failed|failure_receipt_present)):unclassified:"
+    r"sha256:[0-9a-f]{64}\Z")
 _RESULT_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.result\.json\Z")
 _REQUEST_NAME = re.compile(r"[A-Za-z0-9_.-]{1,180}\.json\Z")
 _ORACLE_REQUEST_NAME = re.compile(r"cycle-score-[A-Za-z0-9_.-]{1,120}\.json\Z")
@@ -171,6 +183,19 @@ def _library_inventory_output_type(target_family: str) -> str:
         return "boolean"
     raise CognitionCycleLifecycleError(
         "cycle_supervisor_target_family_invalid")
+
+
+def _public_lifecycle_error_message(message: str) -> str:
+    """Expose only bounded error codes, never child output or private paths."""
+    if _PUBLIC_ERROR_MESSAGE.fullmatch(message):
+        return message
+    match = _COMPOSITE_CHILD_FAILURE.fullmatch(message)
+    if match is not None:
+        return f"{match['error']}:{match['failure_code']}"
+    match = _COMPOSITE_UNCLASSIFIED_CHILD_FAILURE.fullmatch(message)
+    if match is not None:
+        return f"{match['error']}:unclassified"
+    return "cycle_supervisor_lifecycle_failed"
 
 
 def _valid_runtime_request_name(*, role: str, request_name: Any) -> bool:
@@ -5424,10 +5449,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(result, sort_keys=True, separators=(",", ":")))
         return 0
     except (CognitionCycleLifecycleError, OSError, ValueError) as exc:
-        message = str(exc)
-        if not re.fullmatch(r"[a-z0-9_:-]{1,120}", message):
-            message = "cycle_supervisor_lifecycle_failed"
-        print(message, file=sys.stderr)
+        print(_public_lifecycle_error_message(str(exc)), file=sys.stderr)
         return 2
 
 

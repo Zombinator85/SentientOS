@@ -23,6 +23,7 @@
 - [Fresh related-profile cumulative-history comparison](development/native_pair_cumulative_history_fresh_profile_cpu_v1_result.md) — cumulative and static history tie at 2/4 qualified tasks, while exhaustive history-withheld search qualifies 4/4; source-bank lifecycle costs remain incomplete.
 - [Native pair-history coverage on a fresh related profile](development/native_pair_related_profile_selector_coverage_preflight.md) — signed answer-free preflight confirms complete coverage for its frozen four-pair inventory; it is distinct from the later matched evaluation's final inventory.
 - [Native pair history-guided cycle v3 audit](research/native-pair-history-guided-cycle-v3-audit.md) — three-generation CPU result finds no selection change from cumulative outcomes, with generation-2 negative transfer and lifecycle costs accounted.
+- [Native procedure-history cycle operational failure](research/native-procedure-history-cycle-operational-failure.md) — records a sanitized supervisor failure without turning an incomplete lifecycle into an efficacy result.
 
 SentientOS aims to become a continuing, world-coupled developmental operating
 environment in which experience can affect later cognition, strategy, procedure,
