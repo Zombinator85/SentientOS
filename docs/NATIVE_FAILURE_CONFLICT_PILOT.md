@@ -17,10 +17,13 @@ no learned source procedure.
 The comparison must report qualification and held out performance alongside
 candidate executions, candidate example evaluations, derived explanations,
 applicability checks, pruned candidates, partial operator applications,
-process costs, and generation close costs. It must not treat pruning alone as
-a computational saving. The pilot does not estimate cross task transfer,
-query value, recursive improvement, or benefit from a retained explanation
-library; those require separate matched experiments.
+exact no-op cache entries, hits, misses, capacity bypasses and capacity,
+process costs, and generation close costs. Cache hits reduce repeated exact
+checks but do not erase the applicability-check work; cache misses and
+capacity bypasses remain visible for validation. It must not treat pruning
+alone as a computational saving. The pilot does not estimate cross task
+transfer, query value, recursive improvement, or benefit from a retained
+explanation library; those require separate matched experiments.
 
 A positive result requires distinct unevaluated compositions to be removed
 under sound applicability conditions, with qualification and held out

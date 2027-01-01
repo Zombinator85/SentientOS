@@ -285,7 +285,10 @@ def record_treatment_proposal(*, state: Mapping[str, Any],
     if checked["treatment_id"] == "failure_conflict":
         fields = {"enabled", "explanations_derived", "applicability_checks",
             "candidate_programs_pruned", "partial_operator_applications",
-            "partial_operator_application_budget", "budget_exhausted"}
+            "partial_operator_application_budget", "noop_cache_entries",
+            "noop_cache_hits", "noop_cache_misses",
+            "noop_cache_capacity_bypasses", "noop_cache_capacity",
+            "budget_exhausted"}
         if (not isinstance(failure_work, Mapping)
                 or set(failure_work) != fields
                 or failure_work.get("enabled") is not True
@@ -294,7 +297,19 @@ def record_treatment_proposal(*, state: Mapping[str, Any],
                         "explanations_derived", "applicability_checks",
                         "candidate_programs_pruned",
                         "partial_operator_applications",
-                        "partial_operator_application_budget"))
+                        "partial_operator_application_budget",
+                        "noop_cache_entries", "noop_cache_hits",
+                        "noop_cache_misses",
+                        "noop_cache_capacity_bypasses",
+                        "noop_cache_capacity"))
+                or failure_work["noop_cache_capacity"] < 1
+                or failure_work["noop_cache_entries"]
+                    > failure_work["noop_cache_capacity"]
+                or failure_work["noop_cache_hits"]
+                    + failure_work["noop_cache_misses"]
+                    != failure_work["applicability_checks"]
+                or failure_work["noop_cache_capacity_bypasses"]
+                    > failure_work["noop_cache_misses"]
                 or failure_work["partial_operator_applications"]
                     > failure_work["partial_operator_application_budget"]
                 or type(failure_work.get("budget_exhausted")) is not bool):
