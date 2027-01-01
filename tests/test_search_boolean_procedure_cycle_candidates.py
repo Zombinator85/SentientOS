@@ -138,6 +138,70 @@ def test_opt_in_fail_fast_preserves_complete_candidate_pool():
         "candidate_example_evaluations"]
 
 
+def test_shared_prefix_execution_reuses_only_exact_prefix_states():
+    first = {"op": "text_replace_after_token", "preceding_token": "a",
+        "target_token": "b", "replacement": ""}
+    second = {"op": "text_replace_after_token", "preceding_token": "b",
+        "target_token": "a", "replacement": "x"}
+    predicate = {"op": "text_length_parity", "parity": 0}
+    programs = ([first, predicate], [first, second, predicate])
+    cache = search.SharedPrefixExecutionCache(capacity=16)
+
+    expected = []
+    for program in programs:
+        value = "a b"
+        for operation in program:
+            value = search._apply(value, operation)
+        expected.append(value)
+
+    observed = [cache.apply("a b", program) for program in programs]
+    counters = cache.counters()
+
+    assert observed == expected
+    assert counters["prefix_cache_hits"] == 1
+    assert counters["prefix_cache_misses"] == 1
+    assert counters["prefix_operator_applications"] == 4
+    assert counters["prefix_operator_applications_avoided"] == 1
+    assert counters["prefix_cache_entries"] == 4
+
+
+def test_shared_prefix_execution_falls_back_when_cache_is_full():
+    first = {"op": "text_replace_after_token", "preceding_token": "a",
+        "target_token": "b", "replacement": ""}
+    predicate = {"op": "text_length_parity", "parity": 0}
+    cache = search.SharedPrefixExecutionCache(capacity=1)
+    expected = search._apply(search._apply("a b", first), predicate)
+
+    assert cache.apply("a b", [first, predicate]) == expected
+    counters = cache.counters()
+    assert counters["prefix_cache_entries"] == 1
+    assert counters["prefix_cache_capacity_bypasses"] == 1
+
+
+def test_shared_prefix_search_preserves_first_proposal_and_reports_work():
+    acquisition = release_boolean_procedure_acquisition_examples(task=_task(0))
+    fail_fast = propose_next_cycle_candidate(acquisition_release=acquisition,
+        enable_fail_fast_support_evaluation=True)
+    shared_prefix = propose_next_cycle_candidate(
+        acquisition_release=acquisition,
+        enable_fail_fast_support_evaluation=True,
+        enable_shared_prefix_execution=True)
+
+    assert shared_prefix["schema_version"] == search.SEARCH_SCHEMA_SHARED_PREFIX
+    assert shared_prefix["support_evaluation_mode"] == "fail_fast"
+    assert shared_prefix["prefix_execution_mode"] == "shared_exact_prefix"
+    assert shared_prefix["candidate_program_digest"] == fail_fast[
+        "candidate_program_digest"]
+    assert shared_prefix["candidate_evaluations"] == fail_fast[
+        "candidate_evaluations"]
+    assert shared_prefix["candidate_example_evaluations"] == fail_fast[
+        "candidate_example_evaluations"]
+    assert (shared_prefix["prefix_operator_applications"]
+        + shared_prefix["prefix_operator_applications_avoided"] > 0)
+    assert as_program_response(search_result=shared_prefix)["status"] == (
+        "candidate")
+
+
 def test_search_trace_verifier_preserves_v1_full_group_receipts():
     semantic = {
         "schema_version": "sentientos.boolean_procedure_cycle_search_trace:v1",

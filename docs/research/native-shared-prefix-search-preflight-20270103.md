@@ -58,3 +58,21 @@ qualification, held-out results, and complete process cost. Candidate
 identity, deterministic order, fallback behavior, and independent scoring
 must remain unchanged. No cumulative-learning claim follows from this
 preflight.
+
+## Search-core implementation check
+
+After this preflight, the model-free search function gained an opt-in
+shared-prefix mode with an 8,192-entry, task-local cache and explicit
+counters for entries, hits, misses, capacity bypasses, operator applications,
+and applications avoided. It requires fail-fast support checking and rejects
+combining this mode with failure-conflict pruning. A direct run on fixture 2
+returned the same first candidate as fail-fast search and reproduced 3,702
+candidate evaluations, 5,258 support rows, 6,754 actual operator applications,
+7,952 avoided applications, and zero capacity bypasses.
+
+The cache resets for each proposal call. It does not share states across
+qualification retries or worker restarts. The mode is currently available at
+the search API boundary only; the signed treatment runner and frozen-cohort
+protocol do not yet bind or score it. The full candidate-search test file and
+the focused cache tests passed, and the changed Python files compile. The
+fresh matched lifecycle comparison remains the next gate.

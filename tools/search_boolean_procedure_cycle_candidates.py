@@ -19,6 +19,7 @@ PROGRAM_RESPONSE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_program_response:v1")
 SEARCH_SCHEMA = "sentientos.boolean_procedure_candidate_search:v1"
 SEARCH_SCHEMA_FAIL_FAST = "sentientos.boolean_procedure_candidate_search:v2"
+SEARCH_SCHEMA_SHARED_PREFIX = "sentientos.boolean_procedure_candidate_search:v3"
 SEARCH_GRAMMAR = "sentientos.boolean_procedure_candidate_search:after-token-modulo-v2"
 SEQUENCE_SEARCH_GRAMMAR = (
     "sentientos.boolean_procedure_candidate_search:typed-sequence-v1")
@@ -34,6 +35,7 @@ DEFAULT_STRATEGY_ORDER = (
 _MAX_CANDIDATE_EVALUATIONS = 5_000_000
 _MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS = 1_000_000
 _MAX_FAILURE_CONFLICT_NOOP_CACHE_ENTRIES = 65_536
+_MAX_SHARED_PREFIX_CACHE_ENTRIES = 8_192
 _MAX_EXAMPLES = 16
 _MAX_VOCABULARY = 32
 _SEARCH_TRACE_SCHEMA_V1 = "sentientos.boolean_procedure_cycle_search_trace:v1"
@@ -51,6 +53,60 @@ def _digest(value: Any) -> str:
 
 def _valid_digest(value: Any) -> bool:
     return isinstance(value, str) and _DIGEST.fullmatch(value) is not None
+
+
+class SharedPrefixExecutionCache:
+    """Reuse exact deterministic program-prefix states within one search."""
+
+    def __init__(self, *, capacity: int = _MAX_SHARED_PREFIX_CACHE_ENTRIES
+            ) -> None:
+        if type(capacity) is not int or not 1 <= capacity <= 1_000_000:
+            raise ValueError("cycle_candidate_prefix_cache_capacity_invalid")
+        self._capacity = capacity
+        self._states: dict[tuple[str, tuple[str, ...]], Any] = {}
+        self._hits = 0
+        self._misses = 0
+        self._operator_applications = 0
+        self._operator_applications_avoided = 0
+        self._capacity_bypasses = 0
+
+    def apply(self, input_value: Any,
+            program: Sequence[Mapping[str, Any]]) -> Any:
+        """Apply a program, reusing its longest cached exact prefix."""
+        input_digest = _digest(input_value)
+        operation_digests = tuple(_digest(operation) for operation in program)
+        prefix_length = 0
+        value = input_value
+        for length in range(len(operation_digests), 0, -1):
+            key = (input_digest, operation_digests[:length])
+            if key in self._states:
+                value = self._states[key]
+                prefix_length = length
+                self._hits += 1
+                self._operator_applications_avoided += length
+                break
+        else:
+            self._misses += 1
+        for index in range(prefix_length, len(program)):
+            value = _apply(value, program[index])
+            self._operator_applications += 1
+            key = (input_digest, operation_digests[:index + 1])
+            if key not in self._states:
+                if len(self._states) < self._capacity:
+                    self._states[key] = value
+                else:
+                    self._capacity_bypasses += 1
+        return value
+
+    def counters(self) -> dict[str, int]:
+        return {"prefix_cache_capacity": self._capacity,
+            "prefix_cache_entries": len(self._states),
+            "prefix_cache_hits": self._hits,
+            "prefix_cache_misses": self._misses,
+            "prefix_cache_capacity_bypasses": self._capacity_bypasses,
+            "prefix_operator_applications": self._operator_applications,
+            "prefix_operator_applications_avoided": (
+                self._operator_applications_avoided)}
 
 
 class CycleSearchEventCapture:
@@ -457,6 +513,7 @@ def _fits(program: Sequence[Mapping[str, Any]],
         event_observer: Callable[[str, Mapping[str, Any]], None] | None = None,
         fail_fast: bool = False,
         evaluation_counter: list[int] | None = None,
+        prefix_cache: SharedPrefixExecutionCache | None = None,
         ) -> bool:
     fits = True
     for feedback_index, example in enumerate(examples):
@@ -466,9 +523,12 @@ def _fits(program: Sequence[Mapping[str, Any]],
             event_observer("candidate_example_evaluation", {
                 "candidate_digest": candidate_digest,
                 "feedback_index": feedback_index})
-        value: Any = example["input"]
-        for operation in program:
-            value = _apply(value, operation)
+        if prefix_cache is not None:
+            value = prefix_cache.apply(example["input"], program)
+        else:
+            value: Any = example["input"]
+            for operation in program:
+                value = _apply(value, operation)
         if type(value) is not bool or value != example["expected_output"]:
             fits = False
             if fail_fast:
@@ -596,6 +656,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         library_candidates: Sequence[Mapping[str, Any]] = (),
         enable_failure_conflict_pruning: bool = False,
         enable_fail_fast_support_evaluation: bool = False,
+        enable_shared_prefix_execution: bool = False,
         max_failure_conflict_partial_operator_applications: int = (
             _MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS),
         event_observer: Callable[[str, Mapping[str, Any]], None] | None = None,
@@ -611,10 +672,17 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
     """
     task_digest, release_digest, examples, words, input_type = _validate_acquisition_release(
         acquisition_release)
-    search_schema = (SEARCH_SCHEMA_FAIL_FAST
+    search_schema = (SEARCH_SCHEMA_SHARED_PREFIX
+        if enable_shared_prefix_execution else SEARCH_SCHEMA_FAIL_FAST
         if enable_fail_fast_support_evaluation else SEARCH_SCHEMA)
     evaluation_mode_fields = ({} if not enable_fail_fast_support_evaluation
         else {"support_evaluation_mode": "fail_fast"})
+    prefix_cache = (SharedPrefixExecutionCache()
+        if enable_shared_prefix_execution else None)
+    prefix_execution_mode_fields = ({} if not enable_shared_prefix_execution
+        else {"prefix_execution_mode": "shared_exact_prefix"})
+    def prefix_execution_fields() -> dict[str, int]:
+        return {} if prefix_cache is None else prefix_cache.counters()
     if (not isinstance(strategy_order, Sequence)
             or isinstance(strategy_order, (str, bytes, bytearray))
             or not strategy_order
@@ -630,6 +698,12 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         raise ValueError("cycle_candidate_failure_control_invalid")
     if type(enable_fail_fast_support_evaluation) is not bool:
         raise ValueError("cycle_candidate_fail_fast_control_invalid")
+    if type(enable_shared_prefix_execution) is not bool:
+        raise ValueError("cycle_candidate_shared_prefix_control_invalid")
+    if (enable_shared_prefix_execution
+            and (not enable_fail_fast_support_evaluation
+                or enable_failure_conflict_pruning)):
+        raise ValueError("cycle_candidate_shared_prefix_control_invalid")
     if (type(max_failure_conflict_partial_operator_applications) is not int
             or not 0 <= max_failure_conflict_partial_operator_applications
                 <= _MAX_FAILURE_CONFLICT_PARTIAL_OPERATOR_APPLICATIONS):
@@ -754,6 +828,8 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                 "heldout_answers_accessed": False,
                 "authority": False,
                 **evaluation_mode_fields,
+                **prefix_execution_mode_fields,
+                **prefix_execution_fields(),
                 **failure_control_fields(),
             }
             return {**semantic, "search_digest": _digest(semantic)}
@@ -774,7 +850,8 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
             fits = _fits(program, examples, candidate_digest=candidate_digest,
                 event_observer=event_observer,
                 fail_fast=enable_fail_fast_support_evaluation,
-                evaluation_counter=candidate_example_evaluation_count)
+                evaluation_counter=candidate_example_evaluation_count,
+                prefix_cache=prefix_cache)
             failure_witnesses = []
         example_evaluations += candidate_example_evaluation_count[0]
         if fits:
@@ -796,6 +873,8 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                 "heldout_answers_accessed": False,
                 "authority": False,
                 **evaluation_mode_fields,
+                **prefix_execution_mode_fields,
+                **prefix_execution_fields(),
                 **failure_control_fields(),
             }
             return {**semantic, "search_digest": _digest(semantic)}
@@ -853,6 +932,8 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         "heldout_answers_accessed": False,
         "authority": False,
         **evaluation_mode_fields,
+        **prefix_execution_mode_fields,
+        **prefix_execution_fields(),
         **failure_control_fields(),
     }
     return {**semantic, "search_digest": _digest(semantic)}
@@ -1047,9 +1128,15 @@ def as_program_response(*, search_result: Mapping[str, Any]
     result_schema = (search_result.get("schema_version")
         if isinstance(search_result, Mapping) else None)
     if (not isinstance(search_result, Mapping)
-            or result_schema not in {SEARCH_SCHEMA, SEARCH_SCHEMA_FAIL_FAST}
+            or result_schema not in {SEARCH_SCHEMA, SEARCH_SCHEMA_FAIL_FAST,
+                SEARCH_SCHEMA_SHARED_PREFIX}
             or (result_schema == SEARCH_SCHEMA_FAIL_FAST
                 and search_result.get("support_evaluation_mode") != "fail_fast")
+            or (result_schema == SEARCH_SCHEMA_SHARED_PREFIX
+                and (search_result.get("support_evaluation_mode")
+                        != "fail_fast"
+                    or search_result.get("prefix_execution_mode")
+                        != "shared_exact_prefix"))
             or search_result.get("status") != "candidate_found"
             or search_result.get("search_digest") != _digest({
                 key: value for key, value in search_result.items()
