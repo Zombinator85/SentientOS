@@ -18,6 +18,7 @@ ACQUISITION_SCHEMA = "sentientos.boolean_procedure_acquisition_examples:v1"
 PROGRAM_RESPONSE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_program_response:v1")
 SEARCH_SCHEMA = "sentientos.boolean_procedure_candidate_search:v1"
+SEARCH_SCHEMA_FAIL_FAST = "sentientos.boolean_procedure_candidate_search:v2"
 SEARCH_GRAMMAR = "sentientos.boolean_procedure_candidate_search:after-token-modulo-v2"
 SEQUENCE_SEARCH_GRAMMAR = (
     "sentientos.boolean_procedure_candidate_search:typed-sequence-v1")
@@ -610,6 +611,10 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
     """
     task_digest, release_digest, examples, words, input_type = _validate_acquisition_release(
         acquisition_release)
+    search_schema = (SEARCH_SCHEMA_FAIL_FAST
+        if enable_fail_fast_support_evaluation else SEARCH_SCHEMA)
+    evaluation_mode_fields = ({} if not enable_fail_fast_support_evaluation
+        else {"support_evaluation_mode": "fail_fast"})
     if (not isinstance(strategy_order, Sequence)
             or isinstance(strategy_order, (str, bytes, bytearray))
             or not strategy_order
@@ -732,7 +737,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                 continue
         if evaluated >= max_candidate_evaluations:
             semantic = {
-                "schema_version": SEARCH_SCHEMA,
+                "schema_version": search_schema,
                 "grammar_id": grammar_id,
                 "task_digest": task_digest,
                 "acquisition_release_digest": release_digest,
@@ -748,6 +753,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                 "qualification_answers_accessed": False,
                 "heldout_answers_accessed": False,
                 "authority": False,
+                **evaluation_mode_fields,
                 **failure_control_fields(),
             }
             return {**semantic, "search_digest": _digest(semantic)}
@@ -773,7 +779,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         example_evaluations += candidate_example_evaluation_count[0]
         if fits:
             semantic = {
-                "schema_version": SEARCH_SCHEMA,
+                "schema_version": search_schema,
                 "grammar_id": grammar_id,
                 "task_digest": task_digest,
                 "acquisition_release_digest": release_digest,
@@ -789,6 +795,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                 "qualification_answers_accessed": False,
                 "heldout_answers_accessed": False,
                 "authority": False,
+                **evaluation_mode_fields,
                 **failure_control_fields(),
             }
             return {**semantic, "search_digest": _digest(semantic)}
@@ -829,7 +836,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                         break
 
     semantic = {
-        "schema_version": SEARCH_SCHEMA,
+        "schema_version": search_schema,
         "grammar_id": grammar_id,
         "task_digest": task_digest,
         "acquisition_release_digest": release_digest,
@@ -845,6 +852,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         "qualification_answers_accessed": False,
         "heldout_answers_accessed": False,
         "authority": False,
+        **evaluation_mode_fields,
         **failure_control_fields(),
     }
     return {**semantic, "search_digest": _digest(semantic)}
@@ -869,6 +877,10 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
     """
     task_digest, release_digest, examples, words, input_type = (
         _validate_acquisition_release(acquisition_release))
+    search_schema = (SEARCH_SCHEMA_FAIL_FAST
+        if enable_fail_fast_support_evaluation else SEARCH_SCHEMA)
+    evaluation_mode_fields = ({} if not enable_fail_fast_support_evaluation
+        else {"support_evaluation_mode": "fail_fast"})
     if type(enable_fail_fast_support_evaluation) is not bool:
         raise ValueError("cycle_candidate_fail_fast_control_invalid")
     if (type(maximum_support_fit_candidates) is not int
@@ -946,7 +958,7 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
         seen_candidate_digests.add(candidate_digest)
         if evaluated >= max_candidate_evaluations:
             semantic = {
-                "schema_version": SEARCH_SCHEMA,
+                "schema_version": search_schema,
                 "grammar_id": grammar_id,
                 "task_digest": task_digest,
                 "acquisition_release_digest": release_digest,
@@ -965,6 +977,7 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
                 "qualification_answers_accessed": False,
                 "heldout_answers_accessed": False,
                 "authority": False,
+                **evaluation_mode_fields,
             }
             return {**semantic, "search_digest": _digest(semantic)}
         evaluated += 1
@@ -981,7 +994,7 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
             "candidate_program_digest": candidate_digest})
         if len(pool) == maximum_support_fit_candidates:
             semantic = {
-                "schema_version": SEARCH_SCHEMA,
+                "schema_version": search_schema,
                 "grammar_id": grammar_id,
                 "task_digest": task_digest,
                 "acquisition_release_digest": release_digest,
@@ -1000,11 +1013,12 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
                 "qualification_answers_accessed": False,
                 "heldout_answers_accessed": False,
                 "authority": False,
+                **evaluation_mode_fields,
             }
             return {**semantic, "search_digest": _digest(semantic)}
 
     semantic = {
-        "schema_version": SEARCH_SCHEMA,
+        "schema_version": search_schema,
         "grammar_id": grammar_id,
         "task_digest": task_digest,
         "acquisition_release_digest": release_digest,
@@ -1022,6 +1036,7 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
         "qualification_answers_accessed": False,
         "heldout_answers_accessed": False,
         "authority": False,
+        **evaluation_mode_fields,
     }
     return {**semantic, "search_digest": _digest(semantic)}
 
@@ -1029,8 +1044,12 @@ def propose_cycle_candidate_pool(*, acquisition_release: Mapping[str, Any],
 def as_program_response(*, search_result: Mapping[str, Any]
         ) -> dict[str, Any]:
     """Convert a proposal to the scorer's candidate-response packet."""
+    result_schema = (search_result.get("schema_version")
+        if isinstance(search_result, Mapping) else None)
     if (not isinstance(search_result, Mapping)
-            or search_result.get("schema_version") != SEARCH_SCHEMA
+            or result_schema not in {SEARCH_SCHEMA, SEARCH_SCHEMA_FAIL_FAST}
+            or (result_schema == SEARCH_SCHEMA_FAIL_FAST
+                and search_result.get("support_evaluation_mode") != "fail_fast")
             or search_result.get("status") != "candidate_found"
             or search_result.get("search_digest") != _digest({
                 key: value for key, value in search_result.items()

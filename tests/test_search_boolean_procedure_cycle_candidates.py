@@ -100,6 +100,9 @@ def test_opt_in_fail_fast_preserves_proposal_and_counts_executed_rows():
         event_observer=trace)
 
     assert fail_fast["status"] == full["status"] == "candidate_found"
+    assert fail_fast["schema_version"] == search.SEARCH_SCHEMA_FAIL_FAST
+    assert fail_fast["support_evaluation_mode"] == "fail_fast"
+    assert as_program_response(search_result=fail_fast)["status"] == "candidate"
     assert fail_fast["candidate_program_digest"] == full[
         "candidate_program_digest"]
     assert fail_fast["candidate_evaluations"] == full["candidate_evaluations"]
