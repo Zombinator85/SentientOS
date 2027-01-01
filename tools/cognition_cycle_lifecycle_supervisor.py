@@ -117,6 +117,14 @@ FAILURE_CONFLICT_LIFECYCLE_STAGES = (
     "generation_2_closed",
     "lifecycle_reduced",
 )
+FAIL_FAST_SUPPORT_LIFECYCLE_STAGES = (
+    "fail_fast_support_preflight_passed",
+    "fail_fast_support_cohort_frozen",
+    "generation_0_closed",
+    "generation_1_closed",
+    "generation_2_closed",
+    "lifecycle_reduced",
+)
 TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT = 1_000
 TREATMENT_MAX_ATTEMPTS_PER_TASK = 100
 TREATMENT_MAX_CANDIDATE_EVALUATIONS_PER_TASK = (
@@ -383,7 +391,8 @@ def _validate_checkpoint_value(*, checkpoint: Any) -> dict[str, Any]:
                 tuple(EXTERNAL_SOURCE_LIFECYCLE_STAGES),
                 tuple(TREATMENT_LIFECYCLE_STAGES),
                 tuple(PROCEDURE_HISTORY_LIFECYCLE_STAGES),
-                tuple(FAILURE_CONFLICT_LIFECYCLE_STAGES)}
+                tuple(FAILURE_CONFLICT_LIFECYCLE_STAGES),
+                tuple(FAIL_FAST_SUPPORT_LIFECYCLE_STAGES)}
             or len(completed) > len(stage_plan)
             or completed != stage_plan[:len(completed)]
             or not isinstance(evidence, Mapping)
@@ -440,7 +449,8 @@ def new_lifecycle_checkpoint(*, protocol_digest: str,
                 tuple(EXTERNAL_SOURCE_LIFECYCLE_STAGES),
                 tuple(TREATMENT_LIFECYCLE_STAGES),
                 tuple(PROCEDURE_HISTORY_LIFECYCLE_STAGES),
-                tuple(FAILURE_CONFLICT_LIFECYCLE_STAGES)}):
+                    tuple(FAILURE_CONFLICT_LIFECYCLE_STAGES),
+                    tuple(FAIL_FAST_SUPPORT_LIFECYCLE_STAGES)}):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_stage_plan_invalid")
     return _seal_checkpoint({
@@ -999,7 +1009,8 @@ class CycleLifecycleRuntime:
             external_source_evidence_digest: str | None = None,
             include_stitch_treatment_comparison: bool = False,
             include_procedure_history_treatment: bool = False,
-            failure_conflict_pilot: bool = False
+            failure_conflict_pilot: bool = False,
+            fail_fast_support_pilot: bool = False
             ) -> dict[str, Any]:
         """Run the disposable sentinel preflight before any cohort stage."""
         import contextlib
@@ -1009,19 +1020,26 @@ class CycleLifecycleRuntime:
         from tools.preflight_cognition_cycle_os_boundary import (
             RUNNER_ARMS, preflight)
 
-        if type(failure_conflict_pilot) is not bool:
+        if (type(failure_conflict_pilot) is not bool
+                or type(fail_fast_support_pilot) is not bool
+                or failure_conflict_pilot and fail_fast_support_pilot):
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_failure_conflict_preflight_mode_invalid")
-        if failure_conflict_pilot:
+        if failure_conflict_pilot or fail_fast_support_pilot:
             if (external_source_evidence_digest is not None
                     or include_stitch_treatment_comparison
                     or include_procedure_history_treatment):
                 raise CognitionCycleLifecycleError(
                     "cycle_supervisor_failure_conflict_preflight_mode_invalid")
             from tools.prepare_cognition_cycle_frozen_cohorts import (
-                failure_conflict_pilot_protocol_plan)
-            protocol_digest = failure_conflict_pilot_protocol_plan(
-                repository_root=self.repository_root)["protocol_digest"]
+                fail_fast_support_pilot_protocol_plan,
+                failure_conflict_pilot_protocol_plan,
+            )
+            plan = (fail_fast_support_pilot_protocol_plan(
+                repository_root=self.repository_root) if fail_fast_support_pilot
+                else failure_conflict_pilot_protocol_plan(
+                    repository_root=self.repository_root))
+            protocol_digest = plan["protocol_digest"]
         else:
             protocol_digest = build_lifecycle_protocol_plan(
                 repository_root=self.repository_root,
@@ -3458,7 +3476,9 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
     """Acquire and independently close all three matched source treatments."""
     from tools.boolean_procedure_cycle_treatment_binding import (
         TREATMENT_ARM_CONDITION_V2,
+        TREATMENT_ARM_CONDITION_V4,
         TREATMENT_BINDING_SCHEMA_V3,
+        TREATMENT_BINDING_SCHEMA_V4,
         TREATMENT_BINDING_SCHEMA,
         TREATMENT_BINDING_SCHEMA_V2,
     )
@@ -3490,7 +3510,7 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
             or len(oracle_public_key) != 32):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_binding_invalid")
-    if treatment_version not in {"v1", "v2", "v3"}:
+    if treatment_version not in {"v1", "v2", "v3", "v4"}:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_version_invalid")
     if treatment_version == "v1" and treatment_inventories is not None:
@@ -3503,7 +3523,7 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                 "retained_cumulative"}):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_material_invalid")
-    if treatment_version == "v3" and (library_inventory is not None
+    if treatment_version in {"v3", "v4"} and (library_inventory is not None
             or stitch_template is not None or treatment_inventories is not None):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_material_invalid")
@@ -3561,6 +3581,7 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
     treatment_conditions = (
         TREATMENT_ARM_CONDITION if treatment_version == "v1" else
         TREATMENT_ARM_CONDITION_V2 if treatment_version == "v2" else
+        TREATMENT_ARM_CONDITION_V4 if treatment_version == "v4" else
         TREATMENT_ARM_CONDITION_V3)
     candidate_evaluations_per_attempt = (
         PROCEDURE_HISTORY_CANDIDATE_EVALUATIONS_PER_ATTEMPT
@@ -3576,7 +3597,7 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                 if treatment_version == "v2" else
                 library if treatment_id == "retained_procedure" else None)
             material_digest = (None if treatment_id in {
-                "primitive", "failure_conflict"} else
+                "primitive", "failure_conflict", "fail_fast"} else
                 selected_inventory["inventory_digest"]
                 if treatment_id in {"retained_static", "retained_cumulative"}
                     or treatment_id == "retained_procedure" else
@@ -3592,6 +3613,8 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                     authorized_material_digest=material_digest,
                     schema_version=(TREATMENT_BINDING_SCHEMA_V3
                         if treatment_version == "v3" else
+                        TREATMENT_BINDING_SCHEMA_V4
+                        if treatment_version == "v4" else
                         TREATMENT_BINDING_SCHEMA_V2
                         if treatment_version == "v2" else
                         TREATMENT_BINDING_SCHEMA))
@@ -3750,6 +3773,8 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
         treatment_conditions = TREATMENT_ARM_CONDITION_V2
     elif treatment_version == "v3":
         treatment_conditions = TREATMENT_ARM_CONDITION_V3
+    elif treatment_version == "v4":
+        treatment_conditions = TREATMENT_ARM_CONDITION_V4
     else:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_summary_version_invalid")
@@ -4896,9 +4921,10 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         "completed_stages": list(checkpoint["completed_stages"])}
 
 
-def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None = None,
+def _run_no_library_search_control_pilot(*, pilot_mode: str,
+        repository_root: str | Path | None = None,
         runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
-    """Run or resume the frozen three-generation native failure pilot.
+    """Run or resume a frozen matched primitive-search control pilot.
 
     This path uses the existing custodian freeze, isolated treatment runners,
     signed qualification feedback, independent generation close, and process
@@ -4907,40 +4933,72 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
     cohort cannot collide with the older general lifecycle.
     """
     from tools.prepare_cognition_cycle_frozen_cohorts import (
+        FAIL_FAST_SUPPORT_PILOT_DEPTHS_BY_GENERATION,
+        FAIL_FAST_SUPPORT_PILOT_TASKS_PER_GENERATION,
         FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION,
         FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION,
+        fail_fast_support_pilot_protocol_plan,
         failure_conflict_pilot_protocol_plan,
     )
     from tools.prepare_cognition_cycle_cohort import (
         audit_boolean_procedure_cycle_roster, audit_cycle_seed_cohort)
 
+    if pilot_mode not in {"failure_conflict", "fail_fast_support"}:
+        raise CognitionCycleLifecycleError(
+            "cycle_supervisor_native_search_pilot_mode_invalid")
+    fail_fast = pilot_mode == "fail_fast_support"
+    task_count = (FAIL_FAST_SUPPORT_PILOT_TASKS_PER_GENERATION if fail_fast
+        else FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION)
+    depth_schedule = (FAIL_FAST_SUPPORT_PILOT_DEPTHS_BY_GENERATION if fail_fast
+        else FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION)
+    plan_function = (fail_fast_support_pilot_protocol_plan if fail_fast
+        else failure_conflict_pilot_protocol_plan)
+    close_version = "v4" if fail_fast else "v3"
+    pilot_stem = "fail_fast_support" if fail_fast else "failure_conflict"
+    pilot_slug = "fail-fast-support" if fail_fast else "failure-conflict"
+    freeze_action = ("prepare_fail_fast_support_pilot" if fail_fast else
+        "prepare_failure_conflict_pilot")
+    freeze_schema = (
+        "sentientos.boolean_procedure_cycle_fail_fast_support_freeze:v1"
+        if fail_fast else
+        "sentientos.boolean_procedure_cycle_failure_conflict_freeze:v1")
+    freeze_summary_schema = (
+        "sentientos.native_fail_fast_support_pilot_freeze_summary:v1"
+        if fail_fast else
+        "sentientos.native_failure_conflict_pilot_freeze_summary:v1")
     if runtime is None:
         runtime = CycleLifecycleRuntime(repository_root=repository_root)
     if cycle_run_id() is None:
         raise CognitionCycleLifecycleError(
-            "cycle_supervisor_failure_conflict_run_id_required")
+            "cycle_supervisor_native_search_pilot_run_id_required")
     runtime.ensure_run_namespace()
     root = runtime.repository_root
-    plan = failure_conflict_pilot_protocol_plan(repository_root=root)
+    plan = plan_function(repository_root=root)
+    lifecycle_stages = (
+        f"{pilot_stem}_preflight_passed",
+        f"{pilot_stem}_cohort_frozen",
+        "generation_0_closed", "generation_1_closed", "generation_2_closed",
+        "lifecycle_reduced")
     checkpoint = load_lifecycle_checkpoint()
     if checkpoint is None:
         checkpoint = new_lifecycle_checkpoint(
             protocol_digest=plan["protocol_digest"],
-            stage_plan=FAILURE_CONFLICT_LIFECYCLE_STAGES)
+            stage_plan=lifecycle_stages)
         save_lifecycle_checkpoint(checkpoint=checkpoint)
     elif (checkpoint.get("protocol_digest") != plan["protocol_digest"]
             or checkpoint.get("stage_plan")
-                != list(FAILURE_CONFLICT_LIFECYCLE_STAGES)):
+                != list(lifecycle_stages)):
         raise CognitionCycleLifecycleError(
-            "cycle_supervisor_failure_conflict_checkpoint_protocol_mismatch")
+            "cycle_supervisor_native_search_pilot_checkpoint_protocol_mismatch")
 
-    preflight = runtime.run_os_boundary_preflight(
-        failure_conflict_pilot=True)
+    preflight = runtime.run_os_boundary_preflight(**(
+        {"fail_fast_support_pilot": True} if fail_fast else
+        {"failure_conflict_pilot": True}))
     if preflight.get("protocol_digest") != plan["protocol_digest"]:
         raise CognitionCycleLifecycleError(
-            "cycle_supervisor_failure_conflict_preflight_binding_invalid")
+            "cycle_supervisor_native_search_pilot_preflight_binding_invalid")
     checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
-        stage="failure_conflict_preflight_passed", evidence=preflight,
+        stage=f"{pilot_stem}_preflight_passed", evidence=preflight,
         process_measurements=[])
 
     key_identity, key_measurement = runtime.oracle_public_identity()
@@ -4951,18 +5009,18 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
             or re.fullmatch(r"[0-9a-f]{64}",
                 key_identity["oracle_public_key_hex"]) is None):
         raise CognitionCycleLifecycleError(
-            "cycle_supervisor_failure_conflict_oracle_identity_invalid")
+            "cycle_supervisor_native_search_pilot_oracle_identity_invalid")
     signing_key_id = key_identity["signing_key_id"]
     public_key = bytes.fromhex(key_identity["oracle_public_key_hex"])
     freeze_envelope, freeze_measurement = runtime.custodian_action(
-        request_name="failure-conflict-pilot-freeze.json",
-        payload={"action": "prepare_failure_conflict_pilot",
+        request_name=f"{pilot_slug}-pilot-freeze.json",
+        payload={"action": freeze_action,
             "cycle_design_digest": plan["cycle_design_digest"],
             "seed_design_digest": plan["seed_design_digest"],
             "protocol_digest": plan["protocol_digest"],
             "signing_key_id": signing_key_id})
     freeze_summary = _custodian_summary(response=freeze_envelope,
-        action="prepare_failure_conflict_pilot")
+        action=freeze_action)
     cohort = runtime.load_private_roster(roster_kind="target")
     seed_cohort = runtime.load_private_roster(roster_kind="seed")
     freeze = runtime.load_private_freeze()
@@ -4973,12 +5031,10 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
         seed_audit = audit_cycle_seed_cohort(cohort=seed_cohort)
     except (TypeError, ValueError) as exc:
         raise CognitionCycleLifecycleError(
-            "cycle_supervisor_failure_conflict_roster_invalid") from exc
+            "cycle_supervisor_native_search_pilot_roster_invalid") from exc
     expected_archive_digest = plan["source_archive_digest"]
-    if (freeze.get("schema_version") !=
-            "sentientos.boolean_procedure_cycle_failure_conflict_freeze:v1"
-            or freeze_summary.get("schema_version") !=
-            "sentientos.native_failure_conflict_pilot_freeze_summary:v1"
+    if (freeze.get("schema_version") != freeze_schema
+            or freeze_summary.get("schema_version") != freeze_summary_schema
             or freeze_summary.get("protocol_digest") != plan["protocol_digest"]
             or freeze_summary.get("cohort_digest") != cohort_digest
             or freeze_summary.get("seed_cohort_digest") != seed_digest
@@ -4986,11 +5042,11 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
                 != expected_archive_digest
             or freeze_summary.get("generation_count") != 3
             or freeze_summary.get("task_count")
-                != 3 * FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION
+                != 3 * task_count
             or freeze_summary.get("tasks_per_generation")
-                != FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION
+                != task_count
             or freeze_summary.get("target_depths_by_generation")
-                != FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION
+                != depth_schedule
             or freeze_summary.get("cross_stage_task_overlap_count") != 0
             or freeze_summary.get("cross_stage_context_overlap_count") != 0
             or freeze_summary.get("cross_stage_input_overlap_count") != 0
@@ -5014,14 +5070,14 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
             or cohort.get("cycle_design_digest")
                 != plan["cycle_design_digest"]
             or cohort.get("target_tasks_per_generation")
-                != FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION
+                != task_count
             or cohort.get("target_depths_by_generation")
-                != FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION
+                != depth_schedule
             or seed_cohort.get("seed_design_digest")
                 != plan["seed_design_digest"]
             or roster_audit.get("generation_count") != 3
             or roster_audit.get("unique_task_count")
-                != 3 * FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION
+                != 3 * task_count
             or roster_audit.get("matched_task_rosters_verified") is not True
             or roster_audit.get("cross_task_input_overlap_count") != 0
             or roster_audit.get("cross_generation_program_reuse_count") != 0
@@ -5031,7 +5087,7 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
             or seed_audit.get("cross_task_input_overlap_count") != 0
             or seed_audit.get("authority") is not False):
         raise CognitionCycleLifecycleError(
-            "cycle_supervisor_failure_conflict_freeze_binding_invalid")
+            "cycle_supervisor_native_search_pilot_freeze_binding_invalid")
     setup_costs = []
     for measurement in (key_measurement, freeze_measurement):
         if measurement is not None:
@@ -5045,7 +5101,7 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
         "seed_task_count", "cross_stage_task_overlap_count",
         "cross_stage_context_overlap_count", "cross_stage_input_overlap_count")}
     checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
-        stage="failure_conflict_cohort_frozen", evidence=freeze_evidence,
+        stage=f"{pilot_stem}_cohort_frozen", evidence=freeze_evidence,
         process_measurements=setup_costs)
 
     generation_summaries: list[dict[str, Any]] = []
@@ -5058,17 +5114,19 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
                 protocol_digest=plan["protocol_digest"],
                 scorer_software_digest=plan["scorer_software_digest"],
                 signing_key_id=signing_key_id, oracle_public_key=public_key,
-                request_prefix="failure-conflict-v3", treatment_version="v3"))
+                request_prefix=f"{pilot_slug}-{close_version}",
+                treatment_version=close_version))
         public_summary = _treatment_generation_public_summary(
             packet=close_packet, task_results=task_results,
-            shared_close_process_cost=close_cost, treatment_version="v3")
+            shared_close_process_cost=close_cost,
+            treatment_version=close_version)
         generation_summaries.append(public_summary)
         checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
             stage=f"generation_{generation_index}_closed",
             evidence=public_summary, process_measurements=generation_costs)
 
     reduced = {"schema_version":
-            "sentientos.native_failure_conflict_pilot_lifecycle_result:v1",
+            f"sentientos.native_{pilot_stem}_pilot_lifecycle_result:v1",
         "protocol_digest": plan["protocol_digest"],
         "cohort_digest": freeze_summary["cohort_digest"],
         "source_archive_digest": expected_archive_digest,
@@ -5085,6 +5143,22 @@ def run_failure_conflict_pilot_lifecycle(*, repository_root: str | Path | None =
         process_measurements=[])
     return {**reduced, "checkpoint_digest": checkpoint["state_digest"],
         "completed_stages": list(checkpoint["completed_stages"])}
+
+
+def run_failure_conflict_pilot_lifecycle(*,
+        repository_root: str | Path | None = None,
+        runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
+    """Run or resume the frozen three-generation failure-conflict pilot."""
+    return _run_no_library_search_control_pilot(pilot_mode="failure_conflict",
+        repository_root=repository_root, runtime=runtime)
+
+
+def run_fail_fast_support_pilot_lifecycle(*,
+        repository_root: str | Path | None = None,
+        runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
+    """Run or resume the frozen matched fail-fast support-search pilot."""
+    return _run_no_library_search_control_pilot(pilot_mode="fail_fast_support",
+        repository_root=repository_root, runtime=runtime)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -5117,9 +5191,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="add primitive, static-seed, and cumulative-procedure arms")
     parser.add_argument("--failure-conflict-pilot", action="store_true",
         help="run the fixed, fresh 3-generation native failure-conflict pilot")
+    parser.add_argument("--fail-fast-support-pilot", action="store_true",
+        help="run the fixed, fresh 3-generation native fail-fast support pilot")
     args = parser.parse_args(argv)
     try:
-        if args.failure_conflict_pilot:
+        if args.failure_conflict_pilot or args.fail_fast_support_pilot:
+            if args.failure_conflict_pilot and args.fail_fast_support_pilot:
+                parser.error("choose only one native search pilot")
             if (args.target_tasks_per_generation is not None
                     or args.target_family is not None
                     or args.target_depths_by_generation is not None
@@ -5128,9 +5206,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     or args.external_source_directory is not None
                     or args.include_stitch_treatment_comparison
                     or args.include_procedure_history_treatment):
-                parser.error("--failure-conflict-pilot uses its frozen protocol options")
-            result = run_failure_conflict_pilot_lifecycle(
-                repository_root=args.repository_root)
+                parser.error("native search pilots use their frozen protocol options")
+            run_pilot = (run_fail_fast_support_pilot_lifecycle
+                if args.fail_fast_support_pilot else
+                run_failure_conflict_pilot_lifecycle)
+            result = run_pilot(repository_root=args.repository_root)
             print(json.dumps(result, sort_keys=True, separators=(",", ":")))
             return 0
         if args.target_depths_by_generation is None:

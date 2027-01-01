@@ -23,7 +23,9 @@ from tools.prepare_cognition_cycle_frozen_cohorts import (
     _audit_confirmatory_nonoverlap,
     build_cycle_freeze_record,
     build_failure_conflict_pilot_freeze_record,
+    build_fail_fast_support_pilot_freeze_record,
     build_source_cycle_freeze_record,
+    fail_fast_support_pilot_protocol_plan,
     failure_conflict_pilot_protocol_plan,
     prepare_and_freeze_cycle_cohorts,
 )
@@ -39,6 +41,7 @@ from tools.score_boolean_procedure_cycle_packets import (
     SEQUENCE_FREEZE_SCHEMA,
     EXTERNAL_SEQUENCE_FREEZE_SCHEMA,
     FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA,
+    FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA,
     _check_freeze,
     _check_source_freeze,
     _cycle_history_profile_scope,
@@ -106,6 +109,39 @@ def test_failure_conflict_freeze_binds_empty_archive_and_fresh_matched_roster():
     assert audit["generation_count"] == 3
     assert audit["unique_task_count"] == 12
     assert freeze["schema_version"] == FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA
+    assert freeze["source_close_digest"] is None
+    assert freeze["source_mode"] == "empty_procedure_archive"
+    _check_freeze(freeze=freeze, cohort=cohort,
+        seed_cohort=seed_cohort, request=request)
+
+    changed = {**freeze, "source_archive_digest": "sha256:" + "d" * 64}
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_freeze_binding_invalid"):
+        _check_freeze(freeze=changed, cohort=cohort,
+            seed_cohort=seed_cohort, request=request)
+
+
+def test_fail_fast_freeze_binds_matched_full_and_partial_support_search():
+    plan = fail_fast_support_pilot_protocol_plan(repository_root=".")
+    cohort, audit = prepare_cognition_cycle_cohort(
+        cycle_design_digest=plan["cycle_design_digest"],
+        target_tasks_per_generation=4,
+        target_depths_by_generation=[[1, 2, 3, 3]] * 3)
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest=plan["seed_design_digest"])
+    freeze = build_fail_fast_support_pilot_freeze_record(cohort=cohort,
+        seed_cohort=seed_cohort, protocol_digest=plan["protocol_digest"],
+        signing_key_id=SIGNING_KEY_ID)
+    request = {"protocol_digest": plan["protocol_digest"],
+        "seed_cohort_digest": _digest(seed_cohort),
+        "scorer_software_digest": freeze["scorer_software_digest"],
+        "signing_key_id": SIGNING_KEY_ID}
+
+    assert audit["generation_count"] == 3
+    assert audit["unique_task_count"] == 12
+    assert plan["manifest"]["support_evaluation_modes"] == {
+        "primitive": "full", "fail_fast": "stop-after-first-mismatch"}
+    assert freeze["schema_version"] == FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA
     assert freeze["source_close_digest"] is None
     assert freeze["source_mode"] == "empty_procedure_archive"
     _check_freeze(freeze=freeze, cohort=cohort,
