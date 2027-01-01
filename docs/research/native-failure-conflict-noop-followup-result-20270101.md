@@ -15,9 +15,11 @@ the cohort digest is
 All three oracle close attestations and their roster/protocol bindings
 verified. Each close completed qualification before held-out scoring, and no
 answer values were revealed. The generator uses fresh randomized tokenized
-inputs, but the prior private roster was unavailable for a direct cross-run
-input-overlap check; describe this as a newly generated replication rather
-than a formally verified disjoint roster.
+inputs. A custodian-side audit also verified the three signed closes for the
+prior pilot and matched each roster through its close-bound cohort ID. It
+compared SHA-256 digests of the probe input strings only: each roster had 156
+unique inputs and the cross-run exact-input overlap count was zero. No task
+programs or expected values were emitted or used in that audit.
 
 The lifecycle checkpoint reconciled 101 process-cost receipts: 2 for cohort
 freeze and 33 for each of the three generation closes. It recorded no legacy
