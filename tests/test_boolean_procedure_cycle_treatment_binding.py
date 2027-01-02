@@ -8,6 +8,7 @@ from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_BINDING_SCHEMA_V3,
     TREATMENT_BINDING_SCHEMA_V4,
     TREATMENT_BINDING_SCHEMA_V5,
+    TREATMENT_BINDING_SCHEMA_V6,
     TREATMENT_BINDING_SCHEMA_V2,
     CycleTreatmentBindingError,
     build_cycle_treatment_binding,
@@ -21,7 +22,8 @@ DIGEST_B = "sha256:" + "b" * 64
 DIGEST_C = "sha256:" + "c" * 64
 
 
-def _binding(treatment_id: str, material: str | None = None):
+def _binding(treatment_id: str, material: str | None = None,
+        schema_version: str | None = None):
     return build_cycle_treatment_binding(
         treatment_id=treatment_id,
         task_digest=DIGEST_A,
@@ -29,7 +31,9 @@ def _binding(treatment_id: str, material: str | None = None):
         source_archive_digest=DIGEST_C,
         search_implementation_digest=DIGEST_A,
         max_candidate_evaluations=100,
-        authorized_material_digest=material)
+        authorized_material_digest=material,
+        **({"schema_version": schema_version}
+            if schema_version is not None else {}))
 
 
 @pytest.mark.parametrize("treatment,material", [
@@ -55,6 +59,23 @@ def test_treatment_requires_exact_authorized_material_pair(treatment, material):
             match="cycle_treatment_binding_input_invalid"):
         _binding(treatment, material)
 
+
+
+
+@pytest.mark.parametrize("treatment,cache_mode", [
+    ("primitive", "not_applicable"),
+    ("failure_conflict_cached", "cached"),
+    ("failure_conflict_uncached", "uncached"),
+])
+def test_v6_cache_ablation_binding_pins_cache_mode(treatment, cache_mode):
+    binding = _binding(treatment, schema_version=TREATMENT_BINDING_SCHEMA_V6)
+    assert binding["failure_conflict_noop_cache_mode"] == cache_mode
+    assert verify_cycle_treatment_binding(binding=binding) == binding
+    changed = {**binding, "failure_conflict_noop_cache_mode": "cached"}
+    if cache_mode != "cached":
+        with pytest.raises(CycleTreatmentBindingError,
+                match="cycle_treatment_binding_invalid"):
+            verify_cycle_treatment_binding(binding=changed)
 
 def test_treatment_binding_rejects_tampering_and_extra_fields():
     binding = _binding("stitch_abstraction", DIGEST_C)

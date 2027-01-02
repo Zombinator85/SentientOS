@@ -542,6 +542,38 @@ def test_custodian_action_binds_and_routes_failure_conflict_freeze(monkeypatch):
     }
 
 
+def test_custodian_action_binds_and_routes_cache_ablation_freeze(monkeypatch):
+    from tools import prepare_cognition_cycle_frozen_cohorts as frozen
+
+    plan = frozen.failure_conflict_cache_ablation_pilot_protocol_plan(
+        repository_root=".")
+    request = {"action": "prepare_failure_conflict_cache_ablation_pilot",
+        "cycle_design_digest": plan["cycle_design_digest"],
+        "seed_design_digest": plan["seed_design_digest"],
+        "protocol_digest": plan["protocol_digest"],
+        "signing_key_id": "cycle-oracle-0123456789abcdef"}
+    assert _check_request(request=request) == request["action"]
+    with pytest.raises(CognitionCycleCustodianActionError,
+            match="cycle_custodian_failure_conflict_cache_ablation_protocol_digest_mismatch"):
+        _check_request(request={**request,
+            "protocol_digest": "sha256:" + "f" * 64})
+
+    observed = {}
+    def prepare(**kwargs):
+        observed.update(kwargs)
+        return {"authority": False, "answer_values_recorded": False}
+    monkeypatch.setattr(frozen,
+        "prepare_and_freeze_failure_conflict_cache_ablation_pilot", prepare)
+    assert _execute(request=request,
+        action=request["action"])["authority"] is False
+    assert observed == {
+        "cycle_design_digest": plan["cycle_design_digest"],
+        "seed_design_digest": plan["seed_design_digest"],
+        "protocol_digest": plan["protocol_digest"],
+        "signing_key_id": request["signing_key_id"],
+    }
+
+
 def test_custodian_action_binds_and_routes_fail_fast_support_freeze(monkeypatch):
     from tools import prepare_cognition_cycle_frozen_cohorts as frozen
     import tools.cognition_cycle_custodian_action as custodian_action

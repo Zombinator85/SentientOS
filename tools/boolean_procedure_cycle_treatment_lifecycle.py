@@ -21,6 +21,7 @@ from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V3,
     TREATMENT_ARM_CONDITION_V4,
     TREATMENT_ARM_CONDITION_V5,
+    TREATMENT_ARM_CONDITION_V6,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
 )
@@ -40,7 +41,7 @@ TREATMENT_STATE_SCHEMA = (
 _TREATMENT_ARM_CONDITION_ALL = {
     **TREATMENT_ARM_CONDITION, **TREATMENT_ARM_CONDITION_V2,
     **TREATMENT_ARM_CONDITION_V3, **TREATMENT_ARM_CONDITION_V4,
-    **TREATMENT_ARM_CONDITION_V5}
+    **TREATMENT_ARM_CONDITION_V5, **TREATMENT_ARM_CONDITION_V6}
 QUALIFICATION_SCHEMA = (
     "sentientos.boolean_procedure_cycle_qualification_score:v1")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -285,13 +286,18 @@ def record_treatment_proposal(*, state: Mapping[str, Any],
         raise CycleTreatmentLifecycleError(
             "cycle_treatment_proposal_candidate_digest_invalid")
     failure_work = proposal.get("failure_conflict_work")
-    if checked["treatment_id"] == "failure_conflict":
+    if checked["treatment_id"] in {"failure_conflict",
+            "failure_conflict_cached", "failure_conflict_uncached"}:
+        cache_controlled = checked["treatment_id"] in {
+            "failure_conflict_cached", "failure_conflict_uncached"}
         fields = {"enabled", "explanations_derived", "applicability_checks",
             "candidate_programs_pruned", "partial_operator_applications",
             "partial_operator_application_budget", "noop_cache_entries",
             "noop_cache_hits", "noop_cache_misses",
             "noop_cache_capacity_bypasses", "noop_cache_capacity",
             "budget_exhausted"}
+        if cache_controlled:
+            fields.add("noop_cache_enabled")
         if (not isinstance(failure_work, Mapping)
                 or set(failure_work) != fields
                 or failure_work.get("enabled") is not True
@@ -305,12 +311,25 @@ def record_treatment_proposal(*, state: Mapping[str, Any],
                         "noop_cache_misses",
                         "noop_cache_capacity_bypasses",
                         "noop_cache_capacity"))
-                or failure_work["noop_cache_capacity"] < 1
+                or (cache_controlled and type(failure_work.get(
+                    "noop_cache_enabled")) is not bool)
+                or (cache_controlled and failure_work["noop_cache_enabled"]
+                    != (checked["treatment_id"] == "failure_conflict_cached"))
+                or (failure_work["noop_cache_capacity"] < 1
+                    if not cache_controlled or failure_work.get(
+                        "noop_cache_enabled") else
+                    failure_work["noop_cache_capacity"] != 0)
                 or failure_work["noop_cache_entries"]
                     > failure_work["noop_cache_capacity"]
-                or failure_work["noop_cache_hits"]
-                    + failure_work["noop_cache_misses"]
-                    != failure_work["applicability_checks"]
+                or ((not cache_controlled or failure_work.get(
+                        "noop_cache_enabled"))
+                    and failure_work["noop_cache_hits"]
+                        + failure_work["noop_cache_misses"]
+                        != failure_work["applicability_checks"])
+                or (cache_controlled and not failure_work["noop_cache_enabled"]
+                    and (failure_work["noop_cache_hits"] != 0
+                        or failure_work["noop_cache_misses"] != 0
+                        or failure_work["noop_cache_capacity_bypasses"] != 0))
                 or failure_work["noop_cache_capacity_bypasses"]
                     > failure_work["noop_cache_misses"]
                 or failure_work["partial_operator_applications"]
@@ -357,7 +376,8 @@ def record_treatment_proposal(*, state: Mapping[str, Any],
         "candidate_example_evaluations": proposal.get(
             "candidate_example_evaluations"),
     }
-    if checked["treatment_id"] == "failure_conflict":
+    if checked["treatment_id"] in {"failure_conflict",
+            "failure_conflict_cached", "failure_conflict_uncached"}:
         pending["failure_conflict_work"] = dict(failure_work)
     if checked["treatment_id"] == "shared_prefix":
         pending["shared_prefix_work"] = dict(prefix_work)

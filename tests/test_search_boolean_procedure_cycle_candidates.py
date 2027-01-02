@@ -522,6 +522,9 @@ def test_opt_in_failure_conflict_pruning_preserves_first_support_fit():
         support_example_count=len(acquisition["examples"]))
     controlled = propose_next_cycle_candidate(acquisition_release=acquisition,
         enable_failure_conflict_pruning=True, event_observer=trace)
+    uncached = propose_next_cycle_candidate(acquisition_release=acquisition,
+        enable_failure_conflict_pruning=True,
+        enable_failure_conflict_noop_cache=False)
     bounded = propose_next_cycle_candidate(acquisition_release=acquisition,
         enable_failure_conflict_pruning=True,
         max_failure_conflict_partial_operator_applications=0)
@@ -541,6 +544,22 @@ def test_opt_in_failure_conflict_pruning_preserves_first_support_fit():
     assert controlled["failure_conflict_noop_cache_entries"] <= controlled[
         "failure_conflict_noop_cache_capacity"]
     assert controlled["candidate_evaluations"] < baseline["candidate_evaluations"]
+    assert uncached["candidate_program_digest"] == controlled[
+        "candidate_program_digest"]
+    assert uncached["candidate_evaluations"] == controlled[
+        "candidate_evaluations"]
+    assert uncached["candidate_example_evaluations"] == controlled[
+        "candidate_example_evaluations"]
+    for field in ("failure_conflict_explanations_derived",
+            "failure_conflict_applicability_checks",
+            "failure_conflict_candidate_programs_pruned",
+            "failure_conflict_partial_operator_applications"):
+        assert uncached[field] == controlled[field]
+    assert uncached["failure_conflict_noop_cache_enabled"] is False
+    assert uncached["failure_conflict_noop_cache_capacity"] == 0
+    assert uncached["failure_conflict_noop_cache_entries"] == 0
+    assert uncached["failure_conflict_noop_cache_hits"] == 0
+    assert uncached["failure_conflict_noop_cache_misses"] == 0
     assert controlled["candidate_example_evaluations"] == (
         controlled["candidate_evaluations"] * len(acquisition["examples"]))
     assert trace.evidence_payload()["candidate_evaluations"] == controlled[

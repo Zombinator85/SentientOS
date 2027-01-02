@@ -673,6 +673,7 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
         max_candidate_evaluations: int = _MAX_CANDIDATE_EVALUATIONS,
         library_candidates: Sequence[Mapping[str, Any]] = (),
         enable_failure_conflict_pruning: bool = False,
+        enable_failure_conflict_noop_cache: bool = True,
         enable_fail_fast_support_evaluation: bool = False,
         enable_shared_prefix_execution: bool = False,
         max_failure_conflict_partial_operator_applications: int = (
@@ -712,7 +713,8 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
             or not 1 <= max_candidate_evaluations
                 <= _MAX_CANDIDATE_EVALUATIONS):
         raise ValueError("cycle_candidate_search_policy_invalid")
-    if type(enable_failure_conflict_pruning) is not bool:
+    if (type(enable_failure_conflict_pruning) is not bool
+            or type(enable_failure_conflict_noop_cache) is not bool):
         raise ValueError("cycle_candidate_failure_control_invalid")
     if type(enable_fail_fast_support_evaluation) is not bool:
         raise ValueError("cycle_candidate_fail_fast_control_invalid")
@@ -746,7 +748,8 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
     conflict_partial_operator_applications = 0
     conflict_budget_exhausted = False
     conflict_skip: set[tuple[str, str, str]] = set()
-    conflict_noop_cache: dict[tuple[str, str], bool] = {}
+    conflict_noop_cache: dict[tuple[str, str], bool] | None = (
+        {} if enable_failure_conflict_noop_cache else None)
     conflict_noop_cache_stats = {"hits": 0, "misses": 0,
         "capacity_bypasses": 0}
     ordered_rewrites: tuple[dict[str, Any], ...] = ()
@@ -771,7 +774,10 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
                 max_failure_conflict_partial_operator_applications),
             "failure_conflict_partial_operator_applications": (
                 conflict_partial_operator_applications),
-            "failure_conflict_noop_cache_entries": len(conflict_noop_cache),
+            "failure_conflict_noop_cache_enabled":
+                enable_failure_conflict_noop_cache,
+            "failure_conflict_noop_cache_entries":
+                len(conflict_noop_cache or {}),
             "failure_conflict_noop_cache_hits": (
                 conflict_noop_cache_stats["hits"]),
             "failure_conflict_noop_cache_misses": (
@@ -779,7 +785,8 @@ def propose_next_cycle_candidate(*, acquisition_release: Mapping[str, Any],
             "failure_conflict_noop_cache_capacity_bypasses": (
                 conflict_noop_cache_stats["capacity_bypasses"]),
             "failure_conflict_noop_cache_capacity": (
-                _MAX_FAILURE_CONFLICT_NOOP_CACHE_ENTRIES)}
+                _MAX_FAILURE_CONFLICT_NOOP_CACHE_ENTRIES
+                if enable_failure_conflict_noop_cache else 0)}
     if (not isinstance(library_candidates, Sequence)
             or isinstance(library_candidates, (str, bytes, bytearray))):
         raise ValueError("cycle_candidate_library_invalid")

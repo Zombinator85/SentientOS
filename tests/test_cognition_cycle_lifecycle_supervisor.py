@@ -2259,7 +2259,7 @@ def test_v2_generation_orchestrator_binds_static_and_cumulative_inventories(
     assert close["treatment_version"] == "v2"
 
 
-@pytest.mark.parametrize("treatment_version", ["v3", "v4", "v5"])
+@pytest.mark.parametrize("treatment_version", ["v3", "v4", "v5", "v6"])
 def test_no_library_search_generation_binds_matched_native_pair(monkeypatch,
         treatment_version):
     import tools.prepare_cognition_cycle_cohort as cohort_module
@@ -2268,14 +2268,18 @@ def test_no_library_search_generation_binds_matched_native_pair(monkeypatch,
         TREATMENT_BINDING_SCHEMA_V3,
         TREATMENT_BINDING_SCHEMA_V4,
         TREATMENT_BINDING_SCHEMA_V5,
+        TREATMENT_BINDING_SCHEMA_V6,
     )
 
     archive = "sha256:" + "b" * 64
     protocol = "sha256:" + "a" * 64
     fail_fast = treatment_version == "v4"
     shared_prefix = treatment_version == "v5"
-    treatment_ids = (("primitive", "fail_fast", "shared_prefix")
-        if shared_prefix else ("primitive", "fail_fast") if fail_fast else
+    cache_ablation = treatment_version == "v6"
+    treatment_ids = (("primitive", "failure_conflict_cached",
+        "failure_conflict_uncached") if cache_ablation else
+        ("primitive", "fail_fast", "shared_prefix") if shared_prefix else
+        ("primitive", "fail_fast") if fail_fast else
         ("primitive", "failure_conflict"))
     conditions = {
         treatment_id: "no-library-no-history" for treatment_id in treatment_ids
@@ -2329,8 +2333,18 @@ def test_no_library_search_generation_binds_matched_native_pair(monkeypatch,
             self.acquisitions.append((treatment_id, kwargs))
             packet = {"candidate_evaluations": 9,
                 "candidate_example_evaluations": 27}
-            if treatment_id == "failure_conflict":
-                packet["failure_conflict_work"] = failure_work
+            if treatment_id in {"failure_conflict", "failure_conflict_cached",
+                    "failure_conflict_uncached"}:
+                packet["failure_conflict_work"] = dict(failure_work)
+                if cache_ablation:
+                    packet["failure_conflict_work"]["noop_cache_enabled"] = (
+                        treatment_id == "failure_conflict_cached")
+                    if treatment_id == "failure_conflict_uncached":
+                        packet["failure_conflict_work"].update({
+                            "noop_cache_entries": 0, "noop_cache_hits": 0,
+                            "noop_cache_misses": 0,
+                            "noop_cache_capacity_bypasses": 0,
+                            "noop_cache_capacity": 0})
             if treatment_id == "shared_prefix":
                 packet["shared_prefix_work"] = {"enabled": True,
                     "cache_capacity": 8192, "cache_entries": 4,
@@ -2372,8 +2386,10 @@ def test_no_library_search_generation_binds_matched_native_pair(monkeypatch,
     assert set(results) == set(conditions)
     assert all(len(rows) == 2 for rows in results.values())
     assert len(runtime.bindings) == 2 * len(treatment_ids)
-    expected_schema = (TREATMENT_BINDING_SCHEMA_V5 if shared_prefix else
-        TREATMENT_BINDING_SCHEMA_V4 if fail_fast else TREATMENT_BINDING_SCHEMA_V3)
+    expected_schema = (TREATMENT_BINDING_SCHEMA_V6 if cache_ablation else
+        TREATMENT_BINDING_SCHEMA_V5 if shared_prefix else
+        TREATMENT_BINDING_SCHEMA_V4 if fail_fast else
+        TREATMENT_BINDING_SCHEMA_V3)
     assert all(binding["schema_version"] == expected_schema
         for binding in runtime.bindings)
     assert runtime.arm_conditions == ["no-library-no-history"] * (
@@ -2383,10 +2399,15 @@ def test_no_library_search_generation_binds_matched_native_pair(monkeypatch,
     assert all(kwargs["library_inventory"] is None
         and kwargs["stitch_template"] is None
         for _, kwargs in runtime.acquisitions)
-    if not fail_fast:
-        if not shared_prefix:
-            assert all(row["failure_conflict_work"] == failure_work
-                for row in results["failure_conflict"])
+    if cache_ablation:
+        assert all(row["failure_conflict_work"]["noop_cache_enabled"] is True
+            for row in results["failure_conflict_cached"])
+        assert all(row["failure_conflict_work"]["noop_cache_enabled"] is False
+            and row["failure_conflict_work"]["noop_cache_capacity"] == 0
+            for row in results["failure_conflict_uncached"])
+    elif not fail_fast and not shared_prefix:
+        assert all(row["failure_conflict_work"] == failure_work
+            for row in results["failure_conflict"])
     if shared_prefix:
         assert all(row["shared_prefix_work"]["operator_applications_avoided"] == 2
             for row in results["shared_prefix"])
@@ -2397,7 +2418,8 @@ def test_no_library_search_generation_binds_matched_native_pair(monkeypatch,
     assert close_cost is None
 
 
-@pytest.mark.parametrize("pilot_mode", ["failure_conflict", "fail_fast_support",
+@pytest.mark.parametrize("pilot_mode", ["failure_conflict",
+    "failure_conflict_cache_ablation", "fail_fast_support",
     "shared_prefix_support"])
 def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
         pilot_mode):
@@ -2414,18 +2436,23 @@ def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
         "seed_design_digest": "sha256:" + "d" * 64}
     cohort_digest = supervisor._digest(cohort)
     seed_digest = supervisor._digest(seed_cohort)
+    orchestration_digests = {"tools/cognition_cycle_lifecycle_supervisor.py":
+        "sha256:" + "6" * 64}
     plan = {"protocol_digest": protocol, "source_archive_digest": archive,
         "cycle_design_digest": "sha256:" + "c" * 64,
         "seed_design_digest": "sha256:" + "d" * 64,
         "scorer_software_digest": "sha256:" + "e" * 64,
         "implementation_file_digests": {"tools/example.py":
-            "sha256:" + "f" * 64}}
+            "sha256:" + "f" * 64},
+        "orchestration_file_digests": orchestration_digests}
+    cache_ablation = pilot_mode == "failure_conflict_cache_ablation"
     fail_fast = pilot_mode == "fail_fast_support"
     shared_prefix = pilot_mode == "shared_prefix_support"
     support_pilot = fail_fast or shared_prefix
     plan_name = ("shared_prefix_support_pilot_protocol_plan" if shared_prefix
-        else "fail_fast_support_pilot_protocol_plan" if fail_fast
-        else "failure_conflict_pilot_protocol_plan")
+        else "fail_fast_support_pilot_protocol_plan" if fail_fast else
+        "failure_conflict_cache_ablation_pilot_protocol_plan"
+        if cache_ablation else "failure_conflict_pilot_protocol_plan")
     monkeypatch.setattr(frozen, plan_name, lambda **kwargs: plan)
     monkeypatch.setattr(supervisor, "cycle_run_id", lambda: "failure-pilot-test")
     monkeypatch.setattr(supervisor, "load_lifecycle_checkpoint", lambda: None)
@@ -2442,11 +2469,17 @@ def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
         lambda **kwargs: {"task_count": 18,
             "cross_task_input_overlap_count": 0, "authority": False})
 
-    close_version = "v5" if shared_prefix else "v4" if fail_fast else "v3"
-    pilot_stem = ("shared_prefix_support" if shared_prefix else
+    close_version = ("v6" if cache_ablation else "v5" if shared_prefix
+        else "v4" if fail_fast else "v3")
+    pilot_stem = ("failure_conflict_cache_ablation" if cache_ablation else
+        "shared_prefix_support" if shared_prefix else
         "fail_fast_support" if fail_fast else "failure_conflict")
-    summary = {"schema_version":
-            f"sentientos.native_{pilot_stem}_pilot_freeze_summary:v1",
+    pilot_slug = ("fc-cache-v6" if cache_ablation else
+        pilot_stem.replace("_", "-"))
+    summary = {"schema_version": (
+            "sentientos.native_failure_conflict_cache_ablation_freeze_summary:v1"
+            if cache_ablation else
+            f"sentientos.native_{pilot_stem}_pilot_freeze_summary:v1"),
         "cohort_digest": cohort_digest, "seed_cohort_digest": seed_digest,
         "protocol_digest": protocol, "source_archive_digest": archive,
         "generation_count": 3, "task_count": 12,
@@ -2466,9 +2499,16 @@ def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
         "source_mode": "empty_procedure_archive",
         "signing_key_id": "fixture-key", "authority": False,
         "implementation_file_digests": plan["implementation_file_digests"],
+        "orchestration_file_digests": plan["orchestration_file_digests"],
         "scorer_software_digest": plan["scorer_software_digest"]}
 
-    class FakeRuntime:
+    from tools import cognition_cycle_public_progress as public_progress
+    progress_updates = []
+    monkeypatch.setattr(public_progress, "read_public_progress", lambda: None)
+    monkeypatch.setattr(public_progress, "publish_progress",
+        lambda **kwargs: progress_updates.append(kwargs))
+
+    class FakeRuntime(supervisor.CycleLifecycleRuntime):
         repository_root = Path(".").resolve()
 
         def __init__(self):
@@ -2479,7 +2519,8 @@ def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
 
         def run_os_boundary_preflight(self, **kwargs):
             expected_flag = ("shared_prefix_support_pilot" if shared_prefix else
-                "fail_fast_support_pilot" if support_pilot else
+                "fail_fast_support_pilot" if fail_fast else
+                "failure_conflict_cache_ablation_pilot" if cache_ablation else
                 "failure_conflict_pilot")
             assert kwargs == {expected_flag: True}
             return {"status": "passed", "protocol_digest": protocol,
@@ -2494,9 +2535,10 @@ def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
         def custodian_action(self, **kwargs):
             expected_action = ("prepare_shared_prefix_support_pilot"
                 if shared_prefix else "prepare_fail_fast_support_pilot" if fail_fast
-                else "prepare_failure_conflict_pilot")
+                else "prepare_failure_conflict_cache_ablation_pilot"
+                if cache_ablation else "prepare_failure_conflict_pilot")
             assert kwargs["request_name"] == (
-                f"{pilot_stem.replace('_', '-')}-pilot-freeze.json")
+                f"{pilot_slug}-pilot-freeze.json")
             assert kwargs["payload"]["action"] == expected_action
             semantic = {"action": expected_action,
                 "result_summary": summary, "authority": False}
@@ -2513,11 +2555,22 @@ def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
     def acquire_generation(**kwargs):
         assert kwargs["treatment_version"] == close_version
         assert kwargs["request_prefix"] == (
-            f"{pilot_stem.replace('_', '-')}-{close_version}")
+            f"{pilot_slug}-{close_version}")
         assert kwargs["library_inventory"] is None
         assert kwargs["stitch_template"] is None
         runtime.generations.append(kwargs["generation_index"])
+        callback = kwargs.get("progress_callback")
+        if callback is not None:
+            for treatment_id in ("primitive", "failure_conflict_cached",
+                    "failure_conflict_uncached") if cache_ablation else (
+                    "primitive", "failure_conflict"):
+                for completed in range(5):
+                    callback(kwargs["generation_index"],
+                        "no-library-no-history", completed, 4,
+                        f"treatment_{treatment_id}_target_resolved")
         return ({"fixture": kwargs["generation_index"]},
+            {"primitive": [], "failure_conflict_cached": [],
+                "failure_conflict_uncached": []} if cache_ablation else
             {"primitive": [], "failure_conflict": []}, [], None)
 
     monkeypatch.setattr(supervisor, "acquire_treatment_generation",
@@ -2528,8 +2581,10 @@ def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
             "authority": False})
 
     run_pilot = (supervisor.run_shared_prefix_support_pilot_lifecycle
-        if shared_prefix else supervisor.run_fail_fast_support_pilot_lifecycle if fail_fast
-        else supervisor.run_failure_conflict_pilot_lifecycle)
+        if shared_prefix else supervisor.run_fail_fast_support_pilot_lifecycle
+        if fail_fast else
+        supervisor.run_failure_conflict_cache_ablation_pilot_lifecycle
+        if cache_ablation else supervisor.run_failure_conflict_pilot_lifecycle)
     result = run_pilot(runtime=runtime)
 
     assert runtime.generations == [0, 1, 2]
@@ -2537,6 +2592,19 @@ def test_native_search_pilots_reuse_frozen_generation_path(monkeypatch,
     assert result["task_count"] == 12
     assert [row["generation_index"] for row in result["generations"]] == [0, 1, 2]
     assert result["model_inference"] is False and result["gpu"] is False
+    assert progress_updates[0]["last_successful_stage_transition"] == (
+        "lifecycle_started")
+    assert any(update["generation_index"] == 1
+        and update["completed_targets_in_arm"] == 4
+        and update["target_count_in_arm"] == 4
+        for update in progress_updates)
+    if cache_ablation:
+        assert any(update["last_successful_stage_transition"] ==
+            "treatment_failure_conflict_uncached_target_resolved"
+            for update in progress_updates)
+    assert progress_updates[-1]["status"] == "completed"
+    assert progress_updates[-1]["last_successful_stage_transition"] == (
+        "lifecycle_completed")
     assert result["schema_version"] == (
         f"sentientos.native_{pilot_stem}_pilot_lifecycle_result:v1")
     assert result["completed_stages"] == [
@@ -2574,6 +2642,40 @@ def test_failure_conflict_preflight_uses_v3_isolation_identities(monkeypatch):
     assert result["authority"] is False
     assert observed == [boundary.RUNNER_ARMS]
     assert observed[0]["failure_conflict"] == "fail-conflict-v3"
+
+
+def test_failure_conflict_cache_preflight_uses_v6_isolation_identities(
+        monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    import tools.prepare_cognition_cycle_frozen_cohorts as frozen
+    from tools.cognition_cycle_os_boundary_contract import (
+        FAILURE_CONFLICT_CACHE_V6_ARMS)
+
+    protocol = "sha256:" + "a" * 64
+    monkeypatch.setattr(supervisor, "_require_root_wsl", lambda: (1, 2))
+    monkeypatch.setattr(frozen,
+        "failure_conflict_cache_ablation_pilot_protocol_plan",
+        lambda **kwargs: {"protocol_digest": protocol})
+    observed = []
+
+    def fake_preflight(arms):
+        observed.append(dict(arms))
+        print("PASS:preflight-sentinels-removed")
+
+    boundary = SimpleNamespace(RUNNER_ARMS={
+        "primitive": "treat-primitive", **FAILURE_CONFLICT_CACHE_V6_ARMS},
+        preflight=fake_preflight)
+    monkeypatch.setitem(sys.modules,
+        "tools.preflight_cognition_cycle_os_boundary", boundary)
+    runtime = object.__new__(CycleLifecycleRuntime)
+    runtime.repository_root = Path(".").resolve()
+    result = runtime.run_os_boundary_preflight(
+        failure_conflict_cache_ablation_pilot=True)
+    assert result["protocol_digest"] == protocol
+    assert observed == [{"primitive": "treat-primitive",
+        "failure_conflict_cached": "fail-conflict-cache-v6",
+        "failure_conflict_uncached": "fail-conflict-uncached-v6"}]
 
 
 def test_fail_fast_preflight_uses_v4_isolation_identity(monkeypatch):
@@ -2969,6 +3071,59 @@ def test_treatment_public_summary_reports_depth_qualification_and_costs():
     assert by_depth["2"]["qualified_task_count"] == 0
     assert by_depth["2"]["heldout_accuracy_denominator"] == 0
     assert by_depth["2"]["candidate_evaluations"] == 2000
+
+
+def test_v6_treatment_summary_separates_cached_and_uncached_work():
+    from tools.boolean_procedure_cycle_treatment_binding import (
+        TREATMENT_ARM_CONDITION_V6,
+    )
+
+    task_digest = "sha256:" + "a" * 64
+    cost = summarize_process_costs([{
+        "wall_clock_ns": 25, "cpu_time_ns": 19, "peak_memory_bytes": 40}])
+    common = {
+        "explanations_derived": 2, "applicability_checks": 5,
+        "candidate_programs_pruned": 3,
+        "partial_operator_applications": 7,
+        "partial_operator_application_budget": 128,
+        "noop_cache_entries": 4, "noop_cache_hits": 2,
+        "noop_cache_misses": 3, "noop_cache_capacity_bypasses": 0,
+        "budget_exhausted": False}
+    cached = {**common, "noop_cache_capacity": 65536,
+        "noop_cache_enabled": True}
+    uncached = {**common, "noop_cache_entries": 0,
+        "noop_cache_hits": 0, "noop_cache_misses": 0,
+        "noop_cache_capacity_bypasses": 0, "noop_cache_capacity": 0,
+        "noop_cache_enabled": False}
+    rows = {arm: [] for arm in TREATMENT_ARM_CONDITION_V6}
+    for treatment, work in (("failure_conflict_cached", cached),
+            ("failure_conflict_uncached", uncached)):
+        rows[treatment] = [{
+            "task_digest": task_digest, "task_depth": 2,
+            "acquisition_status": "qualified", "candidate_evaluations": 9,
+            "candidate_example_evaluations": 27,
+            "failure_conflict_work": work, "process_cost": cost}]
+    final = {arm: {} for arm in TREATMENT_ARM_CONDITION_V6}
+    for treatment in ("failure_conflict_cached", "failure_conflict_uncached"):
+        final[treatment] = {task_digest: {
+            "qualification_score": {"candidate_qualified": True},
+            "heldout_score": {"heldout_accuracy_numerator": 8,
+                "heldout_accuracy_denominator": 8}}}
+    packet = {"close_receipt": {
+        "generation_index": 0, "close_digest": "sha256:" + "b" * 64,
+        "source_archive_digest": "sha256:" + "c" * 64,
+        "qualification_complete_before_heldout_scoring": True},
+        "final_score_packets": final}
+    summary = supervisor._treatment_generation_public_summary(
+        packet=packet, task_results=rows, shared_close_process_cost=None,
+        treatment_version="v6")
+    arms = summary["treatment_summary"]
+    assert arms["failure_conflict_cached"]["failure_conflict_work"][
+        "noop_cache_enabled"] is True
+    assert arms["failure_conflict_uncached"]["failure_conflict_work"][
+        "noop_cache_enabled"] is False
+    assert arms["failure_conflict_uncached"]["failure_conflict_work"][
+        "noop_cache_capacity"] == 0
 
 
 def test_v3_treatment_summary_accounts_failure_conflict_work_and_process_cost():

@@ -28,6 +28,7 @@ from tools.prepare_cognition_cycle_frozen_cohorts import (
     build_source_cycle_freeze_record,
     fail_fast_support_pilot_protocol_plan,
     failure_conflict_pilot_protocol_plan,
+    failure_conflict_cache_ablation_pilot_protocol_plan,
     shared_prefix_support_pilot_protocol_plan,
     prepare_and_freeze_cycle_cohorts,
 )
@@ -91,6 +92,24 @@ def test_cycle_freeze_binds_both_answer_bearing_rosters_and_implementation():
         _check_freeze(freeze=freeze, cohort=cohort,
             seed_cohort=changed_seed, request={**request,
                 "seed_cohort_digest": _digest(changed_seed)})
+
+
+def test_failure_conflict_cache_ablation_protocol_is_distinct_and_matched():
+    plan = failure_conflict_cache_ablation_pilot_protocol_plan(
+        repository_root=".")
+    manifest = plan["manifest"]
+    assert manifest["treatment_ids"] == ["primitive",
+        "failure_conflict_cached", "failure_conflict_uncached"]
+    assert manifest["failure_conflict_noop_cache_modes"] == {
+        "primitive": "not_applicable",
+        "failure_conflict_cached": "cached",
+        "failure_conflict_uncached": "uncached"}
+    assert manifest["matched_condition"] == "no-library-no-history"
+    assert manifest["history_transfer_between_tasks_or_generations"] is False
+    assert manifest["model_inference"] is False
+    assert manifest["gpu"] is False
+    assert plan["protocol_digest"] != failure_conflict_pilot_protocol_plan(
+        repository_root=".")["protocol_digest"]
 
 
 def test_failure_conflict_freeze_binds_empty_archive_and_fresh_matched_roster():
