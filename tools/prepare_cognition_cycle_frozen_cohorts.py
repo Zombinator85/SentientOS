@@ -48,6 +48,15 @@ EXTERNAL_SEQUENCE_FREEZE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_external_sequence_freeze:v1")
 FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_failure_conflict_freeze:v1")
+FAILURE_CONFLICT_CACHE_ABLATION_FREEZE_SCHEMA = (
+    "sentientos.boolean_procedure_cycle_failure_conflict_cache_ablation_freeze:v1")
+FAILURE_CONFLICT_CACHE_ABLATION_ORCHESTRATION_FILES = (
+    "tools/boolean_procedure_cycle_treatment_lifecycle.py",
+    "tools/cognition_cycle_lifecycle_supervisor.py",
+    "tools/cognition_cycle_custodian_action.py",
+    "tools/cognition_cycle_os_boundary_contract.py",
+    "tools/preflight_cognition_cycle_os_boundary.py",
+)
 FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA = (
     "sentientos.boolean_procedure_cycle_fail_fast_support_freeze:v1")
 SHARED_PREFIX_SUPPORT_PILOT_FREEZE_SCHEMA = (
@@ -507,13 +516,7 @@ def failure_conflict_cache_ablation_pilot_protocol_plan(*,
     root = Path(repository_root).resolve(strict=True)
     base = failure_conflict_pilot_protocol_plan(
         repository_root=root)
-    orchestration_files = (
-        "tools/boolean_procedure_cycle_treatment_lifecycle.py",
-        "tools/cognition_cycle_lifecycle_supervisor.py",
-        "tools/cognition_cycle_custodian_action.py",
-        "tools/cognition_cycle_os_boundary_contract.py",
-        "tools/preflight_cognition_cycle_os_boundary.py",
-    )
+    orchestration_files = FAILURE_CONFLICT_CACHE_ABLATION_ORCHESTRATION_FILES
     orchestration_digests = {}
     for relative in orchestration_files:
         data = (root / relative).read_bytes()
@@ -593,8 +596,7 @@ def prepare_and_freeze_failure_conflict_cache_ablation_pilot(*,
     freeze = build_failure_conflict_pilot_freeze_record(cohort=cohort,
         seed_cohort=seed_cohort, protocol_digest=protocol_digest,
         signing_key_id=signing_key_id)
-    freeze["schema_version"] = (
-        "sentientos.boolean_procedure_cycle_failure_conflict_cache_ablation_freeze:v1")
+    freeze["schema_version"] = FAILURE_CONFLICT_CACHE_ABLATION_FREEZE_SCHEMA
     freeze["orchestration_file_digests"] = plan[
         "orchestration_file_digests"]
     _publish_bundle(payloads={

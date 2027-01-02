@@ -31,6 +31,8 @@ from tools.cognition_cycle_os_boundary_contract import (
 from tools.cognition_cycle_paths import cycle_root
 from tools.prepare_cognition_cycle_frozen_cohorts import (
     FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA,
+    FAILURE_CONFLICT_CACHE_ABLATION_FREEZE_SCHEMA,
+    FAILURE_CONFLICT_CACHE_ABLATION_ORCHESTRATION_FILES,
     FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA,
     SHARED_PREFIX_SUPPORT_PILOT_FREEZE_SCHEMA,
     NO_LIBRARY_SOURCE_ARCHIVE,
@@ -4280,6 +4282,8 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
     external_sequence = schema_version == EXTERNAL_SEQUENCE_FREEZE_SCHEMA
     failure_conflict_no_library = (
         schema_version == FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA)
+    failure_conflict_cache_ablation_no_library = (
+        schema_version == FAILURE_CONFLICT_CACHE_ABLATION_FREEZE_SCHEMA)
     fail_fast_support_no_library = (
         schema_version == FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA)
     shared_prefix_support_no_library = (
@@ -4288,8 +4292,12 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
         "external_source_evidence_digest"} if external_sequence else
         common_fields | {"sequence_depth_audit"}
             if schema_version == SEQUENCE_FREEZE_SCHEMA else
+        common_fields | {"source_mode", "orchestration_file_digests"}
+            if failure_conflict_cache_ablation_no_library else
         common_fields | {"source_mode"}
-            if (failure_conflict_no_library or fail_fast_support_no_library
+            if (failure_conflict_no_library
+                or failure_conflict_cache_ablation_no_library
+                or fail_fast_support_no_library
                 or shared_prefix_support_no_library) else
         common_fields)
     files = freeze.get("implementation_file_digests")
@@ -4297,12 +4305,14 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
             or schema_version not in {FREEZE_SCHEMA, SEQUENCE_FREEZE_SCHEMA,
                 EXTERNAL_SEQUENCE_FREEZE_SCHEMA,
                 FAILURE_CONFLICT_PILOT_FREEZE_SCHEMA,
+                FAILURE_CONFLICT_CACHE_ABLATION_FREEZE_SCHEMA,
                 FAIL_FAST_SUPPORT_PILOT_FREEZE_SCHEMA,
                 SHARED_PREFIX_SUPPORT_PILOT_FREEZE_SCHEMA}
             or freeze.get("cohort_digest") != _digest(cohort)
             or freeze.get("seed_cohort_digest") != _digest(seed_cohort)
             or not _valid_digest(freeze.get("source_archive_digest"))
-            or (failure_conflict_no_library
+            or ((failure_conflict_no_library
+                    or failure_conflict_cache_ablation_no_library)
                 and (freeze.get("source_archive_digest")
                         != _digest(NO_LIBRARY_SOURCE_ARCHIVE)
                     or freeze.get("source_close_digest") is not None
@@ -4321,6 +4331,7 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
                     or freeze.get("source_mode")
                         != "empty_procedure_archive"))
             or (not external_sequence and not failure_conflict_no_library
+                and not failure_conflict_cache_ablation_no_library
                 and not fail_fast_support_no_library
                 and not shared_prefix_support_no_library
                 and not _valid_digest(freeze.get("source_close_digest")))
@@ -4337,7 +4348,12 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
             or freeze.get("signing_key_id") != request.get("signing_key_id")
             or freeze.get("authority") is not False
             or not isinstance(files, Mapping)
-            or set(files) != set(_IMPLEMENTATION_FILES)):
+            or set(files) != set(_IMPLEMENTATION_FILES)
+            or (failure_conflict_cache_ablation_no_library
+                and (not isinstance(freeze.get("orchestration_file_digests"),
+                        Mapping)
+                    or set(freeze["orchestration_file_digests"])
+                        != set(FAILURE_CONFLICT_CACHE_ABLATION_ORCHESTRATION_FILES)))):
         raise CycleOraclePacketError("cycle_oracle_freeze_binding_invalid")
     try:
         audit_cycle_seed_cohort(cohort=seed_cohort)
@@ -4387,6 +4403,11 @@ def _check_freeze(*, freeze: Mapping[str, Any], cohort: Mapping[str, Any],
         for relative in _SCORER_FILES})
     if (dict(files) != observed
             or scorer_digest != request["scorer_software_digest"]):
+        raise CycleOraclePacketError("cycle_oracle_implementation_pin_mismatch")
+    if (failure_conflict_cache_ablation_no_library
+            and dict(freeze["orchestration_file_digests"]) != {
+                relative: observed[relative]
+                for relative in FAILURE_CONFLICT_CACHE_ABLATION_ORCHESTRATION_FILES}):
         raise CycleOraclePacketError("cycle_oracle_implementation_pin_mismatch")
 
 
