@@ -43,7 +43,7 @@ FAILURE_CONFLICT_V3_ARMS = {
 # matched ablation; neither can read custodian material.
 FAILURE_CONFLICT_CACHE_V6_ARMS = {
     "failure_conflict_cached": "fail-conflict-cache-v6",
-    "failure_conflict_uncached": "fail-conflict-uncached-v6",
+    "failure_conflict_uncached": "fc-uncached-v6",
 }
 
 # The fail-fast baseline gets a separate least-privilege identity, request

@@ -3,7 +3,8 @@
 Run as root inside WSL after installing the custodian and oracle accounts.
 This provisions the seven cycle arms, four history-baseline arms, three
 Stitch-comparison treatment arms, two v2 procedure-history library arms, one
-failure-conflict arm, and one fail-fast support-search arm.
+failure-conflict arm, two V6 cache-ablation arms, and one fail-fast
+support-search arm.
 The operation is additive and refuses to replace directories or accounts.
 """
 from __future__ import annotations
@@ -19,6 +20,7 @@ try:
     from .cognition_cycle_os_boundary_contract import (
         BASELINE_ARMS,
         FAILURE_CONFLICT_V3_ARMS,
+        FAILURE_CONFLICT_CACHE_V6_ARMS,
         FAIL_FAST_V4_ARMS,
         SHARED_PREFIX_V5_ARMS,
         LIBRARY_ARMS,
@@ -31,6 +33,7 @@ except ImportError:  # direct `python tools/provision_...py` invocation
     from cognition_cycle_os_boundary_contract import (
         BASELINE_ARMS,
         FAILURE_CONFLICT_V3_ARMS,
+        FAILURE_CONFLICT_CACHE_V6_ARMS,
         FAIL_FAST_V4_ARMS,
         SHARED_PREFIX_V5_ARMS,
         LIBRARY_ARMS,
@@ -65,7 +68,7 @@ ARMS = {
 }
 RUNNER_ARMS = {**ARMS, **BASELINE_ARMS, **TREATMENT_ARMS,
     **PROCEDURE_HISTORY_V2_ARMS, **FAILURE_CONFLICT_V3_ARMS,
-    **FAIL_FAST_V4_ARMS}
+    **FAILURE_CONFLICT_CACHE_V6_ARMS, **FAIL_FAST_V4_ARMS}
 RUNNER_ARMS.update(SHARED_PREFIX_V5_ARMS)
 
 
