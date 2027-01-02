@@ -68,3 +68,5 @@ The experiment does not separately attribute retrieval, validation, serializatio
 This pilot finds no material cache-driven change in search work, selection outcome, qualification, or held-out performance. It shows a small measured CPU and wall-time difference in favor of caching, but the one-cohort result is too small to establish a reliable break-even. Failure-conflict search reduced candidate evaluations and increased qualification coverage, while costing more treatment CPU than primitive search.
 
 The result concerns a fixed, task-local failure-conflict mechanism. It does not demonstrate transferable explanation knowledge, cumulative developmental learning, or improvement of the acquisition process from prior generations.
+
+A disposable source-path microprofile of the shared setup cost is documented in [cognition cycle observability and cost decomposition](cognition-cycle-observability-and-cost-decomposition.md).
