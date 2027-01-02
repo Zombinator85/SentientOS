@@ -1,6 +1,7 @@
 from tools.cognition_cycle_os_boundary_contract import (
     BASELINE_ARMS,
     FAILURE_CONFLICT_V3_ARMS,
+    FAILURE_CONFLICT_CACHE_V6_ARMS,
     FAIL_FAST_V4_ARMS,
     LIBRARY_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
@@ -80,3 +81,17 @@ def test_main_library_arms_have_distinct_inventory_directories():
     }
     assert len(set(LIBRARY_ARMS.values())) == 3
     assert all(slug.startswith("lib-") for slug in LIBRARY_ARMS.values())
+
+
+def test_v6_failure_conflict_cache_arms_are_provisioned_and_isolated():
+    from tools.provision_cognition_cycle_os_boundary import RUNNER_ARMS
+
+    assert FAILURE_CONFLICT_CACHE_V6_ARMS == {
+        "failure_conflict_cached": "fail-conflict-cache-v6",
+        "failure_conflict_uncached": "fc-uncached-v6",
+    }
+    assert all(RUNNER_ARMS[condition] == slug
+        for condition, slug in FAILURE_CONFLICT_CACHE_V6_ARMS.items())
+    assert len(set(RUNNER_ARMS.values())) == len(RUNNER_ARMS)
+    assert all(len("sc-runner-" + slug) <= 32
+        for slug in FAILURE_CONFLICT_CACHE_V6_ARMS.values())
