@@ -15,9 +15,9 @@ This is a separately frozen run. Exact-input overlap with earlier failure-confli
 
 ## Matched outcomes and per-generation treatment costs
 
-CPU and process-wall figures below sum the recorded treatment-process measurements for that arm and generation. Held-out denominators cover only qualified tasks.
+CPU and process-wall figures below sum arm-associated process measurements, including treatment-runner calls and per-target oracle scoring, for that arm and generation. Generation-close process costs are shown separately. Held-out denominators cover only qualified tasks.
 
-| Generation | Arm | Qualified | Held-out correct | Candidate evaluations | Treatment CPU | Summed process wall |
+| Generation | Arm | Qualified | Held-out correct | Candidate evaluations | Arm-associated CPU | Summed process wall |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: |
 | 0 | Primitive | 2/4 | 12/16 | 2,184 | 2.53 s | 3.059 s |
 | 0 | Failure-conflict cached | 4/4 | 20/32 | 1,982 | 2.82 s | 3.359 s |
@@ -42,6 +42,20 @@ Treatment CPU totals were 7.62 seconds for primitive, 8.43 seconds for cached fa
 ## Lifecycle accounting and limits
 
 The reducer reported 149 process measurements: 106.50 seconds of child-process CPU, 108.556 seconds of summed child-process wall time, and a maximum measured per-process memory of 50,159,616 bytes. Shared setup accounted for 81.00 CPU seconds and 78.100 summed process-wall seconds. The three generation closes accounted for 0.87 CPU seconds and 0.951 summed process-wall seconds. The separate operational progress channel recorded about 146 seconds from lifecycle start through completion.
+
+The checkpoint stage totals clarify the scale of shared setup:
+
+| Lifecycle stage | Processes | CPU | Summed process wall |
+| --- | ---: | ---: | ---: |
+| Cohort freeze and shared setup | 2 | 81.00 s | 78.100 s |
+| Generation 0, all arms and close | 49 | 8.55 s | 10.097 s |
+| Generation 1, all arms and close | 49 | 8.51 s | 10.203 s |
+| Generation 2, all arms and close | 49 | 8.44 s | 10.157 s |
+| Total | 149 | 106.50 s | 108.556 s |
+
+The two setup processes were one custodian cohort-freeze action (80.92 CPU seconds, 77.983 summed process-wall seconds) and one oracle key-identity check (0.08 CPU seconds, 0.116 seconds). The custodian action generates, audits, and freezes the target and seed rosters; its cost is part of the experiment and is not subtracted as infrastructure overhead.
+
+Across the whole lifecycle, the oracle role accounted for 75 processes and 17.71 CPU seconds, including per-target scoring and the three generation closes. The treatment-runner role accounted for 24 worker processes per arm: primitive 2.03 CPU seconds, cached 2.81 seconds, and uncached 2.95 seconds. Per-target oracle scoring is included in each arm-associated table above; generation-close costs are separately identified, so the role totals must not be added again to the lifecycle stage totals.
 
 An answer-free receipt audit found all 149 checkpoint-referenced receipts, zero missing receipts, zero unbound extras, matching checkpoint totals, and matching runtime-observed request and record digests. Audit digest: `sha256:0b44dc0f31f800bb792e02de44e96a28714e93d74956b3facfd5a37c3fdccc25`. The audit's `complete_process_costs_validated` field remains false. Receipt binding and total reconciliation do not validate every economic dimension.
 
