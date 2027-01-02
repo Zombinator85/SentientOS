@@ -76,6 +76,18 @@ def test_custodian_action_bounds_v2_generation_material_inputs():
                 "treatment_output:v1"}}}
     assert _check_request(request=request) == (
         "build_procedure_history_generation_material")
+    packets = {"sha256:" + f"{index:064x}": {
+        "schema_version": "sentientos.boolean_procedure_cycle_"
+            "treatment_output:v1"} for index in range(134)}
+    assert _check_request(request={**request,
+        "runner_packets": packets}) == (
+            "build_procedure_history_generation_material")
+    with pytest.raises(ValueError,
+            match="cycle_custodian_procedure_history_material_invalid"):
+        _check_request(request={**request, "runner_packets": {
+            **packets, "sha256:" + "f" * 64: {
+                "schema_version": "sentientos.boolean_procedure_cycle_"
+                    "treatment_output:v1"}}})
     with pytest.raises(ValueError,
             match="cycle_custodian_procedure_history_material_invalid"):
         _check_request(request={**request, "generation_index": 3})

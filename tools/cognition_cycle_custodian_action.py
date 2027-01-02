@@ -362,6 +362,10 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
         raise CognitionCycleCustodianActionError(
             "cycle_custodian_library_inventory_output_type_invalid")
     if action == "build_procedure_history_generation_material":
+        from tools.score_boolean_procedure_cycle_independent import (
+            MAX_TARGET_TASKS_PER_GENERATION,
+        )
+
         generation_index = request.get("generation_index")
         if type(generation_index) is not int:
             raise CognitionCycleCustodianActionError(
@@ -392,7 +396,7 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
                 or re.fullmatch(r"[0-9a-f]{64}",
                     request["oracle_public_key_hex"]) is None
                 or not isinstance(packets, Mapping)
-                or not 1 <= len(packets) <= 100
+                or not 1 <= len(packets) <= MAX_TARGET_TASKS_PER_GENERATION
                 or any(not isinstance(key, str)
                     or _DIGEST.fullmatch(key) is None
                     or not isinstance(value, Mapping)
