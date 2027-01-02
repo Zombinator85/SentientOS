@@ -27,6 +27,7 @@
 - [Three-generation procedure-history CPU pilot](development/cumulative_acquisition_min3_procedure_history_result_20270214.md) — receipt-audited minimum cohort; cumulative history changed no choices relative to static history and increased measured process CPU cost.
 - [Eight-task-per-generation procedure-history CPU pilot](development/cumulative_acquisition_scale8_procedure_history_result_20270214.md) — a larger fresh cycle confirms a generation-2 strategy shift versus no-history, but no incremental effect from cumulative over static history and no retained-procedure search saving.
 - [Native failure-conflict cached lifecycle CPU pilot](development/native_failure_conflict_cached_lifecycle_result_20270215.md) — a separately frozen matched cohort repeats the coverage-aware yield signal, while the cached treatment still costs more CPU and full lifecycle savings remain unestablished.
+- [Native failure-conflict cache ablation V6 CPU pilot](development/native_failure_conflict_cache_ablation_v6_result.md)  --  matched cached and uncached arms had identical outcomes and search work; measured lifecycle costs and receipt-audit limits are reported.
 
 SentientOS aims to become a continuing, world-coupled developmental operating
 environment in which experience can affect later cognition, strategy, procedure,
