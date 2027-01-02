@@ -40,3 +40,21 @@ Storage and initialization decomposition is not available from current receipts.
 Use a WSL-native checkout for future runs to avoid the repeated Windows-mount p9_client_rpc waits observed during the current run. Pin and record the exact repository commit and implementation digests before freezing the next cohort. Keep all matched arms within one environment and treat a native-filesystem run as a new measurement context; do not compare its wall times directly with a Windows-mounted run as if the environments were identical.
 
 This instrumentation is not retroactive: the existing frozen run remains unchanged, and its v1 snapshot cannot record a failed status. Do not infer its stage from I/O counters or rerun it to add instrumentation. When its independent close arrives, reconcile existing receipts and report the observability gaps explicitly.
+
+## V6 custodian setup source-path microprofile
+
+The V6 receipt audit measured the custodian cohort-freeze process at 80.92 CPU seconds and 77.983 seconds of process wall time. The receipts do not split that process internally. A disposable, in-memory reproduction of its roster-construction workload tested whether task generation itself could explain the observed setup cost.
+
+The reproduction used the V6 target schedule (12 tasks, depths 1, 2, 3, and 3 in each generation) and the normal 18-task seed schedule (six tasks at each depth). It used the same implementation files as the V6 pin: at commit `a22589e148f9e40a02178262312838330b5397b5`, `tools/prepare_cognition_cycle_cohort.py` has blob `3eca365b6faae0037ac7c7c9944a0820eabe5b88` and `tools/prepare_cognition_cycle_frozen_cohorts.py` has blob `5138ff12625c5f04ade39978704a5bb9748d9dd5`; both blobs match current `main`.
+
+| In-memory construction | Tasks | CPU | Wall |
+| --- | ---: | ---: | ---: |
+| Target roster, depths 1/2/3/3 per generation | 12 | 38.527 s | 36.321 s |
+| Seed roster, six tasks per depth | 18 | 40.822 s | 38.495 s |
+| Combined | 30 | 79.349 s | 74.816 s |
+
+The two construction calls together account for 98.1% of the V6 custodian process's measured CPU and 95.9% of its process wall time. These are separate disposable generations, not the frozen V6 tasks. They did not write or sign a cohort. Synthetic task programs and computed target outputs remained in memory; no task program or output was printed or written, and no frozen answer-bearing artifact was opened. This close timing match is strong evidence that roster construction explains most of the setup cost, but it is not a direct stage attribution of the V6 receipt.
+
+Function-level timing identifies discriminative held-out input selection as the main measured work: the depth-three selector consumed 36.271 CPU seconds in the target roster and 36.498 CPU seconds in the seed roster. The selector enumerates fitting candidate programs and their predictions over a bounded input pool to choose held-out examples. Minimum-depth auditing of one disposable depth-three task took about 23 milliseconds, so that audit does not explain the multi-second per-task cost.
+
+This resolves a useful part of the infrastructure question: the large setup cost is reproducible inside the in-memory task-generation path, without WSL storage work. It remains a shared cohort-design cost and must stay in full lifecycle accounting. It must not be assigned to one arm or subtracted from the experiment. The run still lacks direct per-stage receipt attribution and per-arm filesystem measurements. Any optimization of held-out selection must preserve its declared candidate grammar, balanced target labels, and held-out separation, then be evaluated as a new pinned cohort design.
