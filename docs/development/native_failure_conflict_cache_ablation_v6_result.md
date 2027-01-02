@@ -69,4 +69,4 @@ This pilot finds no material cache-driven change in search work, selection outco
 
 The result concerns a fixed, task-local failure-conflict mechanism. It does not demonstrate transferable explanation knowledge, cumulative developmental learning, or improvement of the acquisition process from prior generations.
 
-A disposable source-path microprofile of the shared setup cost is documented in [cognition cycle observability and cost decomposition](cognition-cycle-observability-and-cost-decomposition.md).
+A source-pinned, disposable in-memory profile of the shared custodian setup cost is documented in [cognition cycle observability and cost decomposition](cognition-cycle-observability-and-cost-decomposition.md).
