@@ -3432,6 +3432,7 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
     previous = [{"close_receipt": {"generation_index": index}}
         for index in range(generation_index)]
     runtime = FakeRuntime()
+    progress_events = []
     close_packet, task_results, costs, close_cost = acquire_target_generation(
         runtime=runtime, cohort=cohort, seed_cohort=seed_cohort,
         generation_index=generation_index,
@@ -3443,7 +3444,17 @@ def test_target_generation_coordinator_preserves_seven_arm_closed_prefix(
         protocol_digest="sha256:" + "2" * 64,
         scorer_software_digest="sha256:" + "3" * 64,
         signing_key_id="cycle-oracle-test", oracle_public_key=b"x" * 32,
-        oracle_public_key_hex=(b"x" * 32).hex(), request_prefix="pilot")
+        oracle_public_key_hex=(b"x" * 32).hex(), request_prefix="pilot",
+        progress_callback=lambda *event: progress_events.append(event))
+
+    expected_progress_events = []
+    for condition in CYCLE_CONDITIONS:
+        expected_progress_events.extend([
+            (generation_index, condition, 0, 2, "generation_arm_started"),
+            (generation_index, condition, 1, 2, "target_attempt_resolved"),
+            (generation_index, condition, 2, 2, "target_attempt_resolved"),
+        ])
+    assert progress_events == expected_progress_events
 
     expected_count = len(CYCLE_CONDITIONS) * 2
     history_conditions = sum(condition in {

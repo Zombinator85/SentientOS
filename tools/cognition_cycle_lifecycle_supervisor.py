@@ -14,9 +14,10 @@ import re
 import secrets
 import stat
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from tools.cognition_cycle_paths import BASE_ROOT, cycle_root, cycle_run_id
 
@@ -3362,6 +3363,8 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
         oracle_public_key: bytes, oracle_public_key_hex: str,
         request_prefix: str,
         sequence_minimum_depth_certificates: Mapping[str, Mapping[str, Any]]
+            | None = None,
+        progress_callback: Callable[[int, str, int, int, str], None]
             | None = None) -> tuple[Mapping[str, Any],
             dict[str, list[dict[str, Any]]], list[dict[str, Any]],
             Mapping[str, Any] | None]:
@@ -3400,6 +3403,9 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
     generation = cohort["generations"][generation_index]
     for arm_condition in CYCLE_CONDITIONS:
         tasks = generation["tasks_by_condition"][arm_condition]
+        if progress_callback is not None:
+            progress_callback(generation_index, arm_condition, 0, len(tasks),
+                "generation_arm_started")
         condition_responses[arm_condition] = {}
         condition_bindings[arm_condition] = {}
         task_results[arm_condition] = []
@@ -3531,6 +3537,9 @@ def acquire_target_generation(*, runtime: CycleLifecycleRuntime,
                 "acquisition_process_cost": summarize_process_costs(
                     acquisition_costs),
                 "process_cost": summarize_process_costs(task_costs)})
+            if progress_callback is not None:
+                progress_callback(generation_index, arm_condition,
+                    task_index + 1, len(tasks), "target_attempt_resolved")
     close_packet, measurement = runtime.close_cohort(
         request_name=f"cycle-score-generation-{generation_index}-close.json",
         action="generation_close", cohort_digest=cohort_digest,
@@ -4397,6 +4406,31 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         runtime = CycleLifecycleRuntime(repository_root=repository_root)
     if isinstance(runtime, CycleLifecycleRuntime):
         runtime.ensure_run_namespace()
+    progress_callback = None
+    if isinstance(runtime, CycleLifecycleRuntime):
+        from tools.cognition_cycle_public_progress import (
+            publish_progress, read_public_progress)
+        progress_started_at_unix_ns = time.time_ns()
+        previous_progress = read_public_progress()
+        if (previous_progress is not None
+                and previous_progress.get("run_id") == cycle_run_id()
+                and previous_progress.get("status") == "running"):
+            progress_started_at_unix_ns = previous_progress[
+                "started_at_unix_ns"]
+
+        def _publish_progress(generation_index: int | None,
+                arm_condition: str | None, completed: int, target_count: int,
+                transition: str, status: str = "running") -> None:
+            publish_progress(status=status,
+                started_at_unix_ns=progress_started_at_unix_ns,
+                generation_index=generation_index,
+                arm_condition=arm_condition,
+                completed_targets_in_arm=completed,
+                target_count_in_arm=target_count,
+                last_successful_stage_transition=transition)
+
+        progress_callback = _publish_progress
+        progress_callback(None, None, 0, 0, "lifecycle_started")
     if (type(include_stitch_treatment_comparison) is not bool
             or (include_stitch_treatment_comparison
                 and (target_family != TEXT_COHORT_FAMILY or external_source))):
@@ -4826,7 +4860,8 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
                 scorer_software_digest=scorer, signing_key_id=signing_key_id,
                 oracle_public_key=public_key,
                 oracle_public_key_hex=public_hex,
-                request_prefix="target"))
+                request_prefix="target",
+                progress_callback=progress_callback))
         close_results.append(close_packet)
         public_summary = _generation_public_summary(packet=close_packet,
             task_results=task_results,
@@ -4835,6 +4870,9 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
         checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
             stage=f"generation_{generation_index}_closed",
             evidence=public_summary, process_measurements=generation_costs)
+        if progress_callback is not None:
+            progress_callback(generation_index, None, 0, 0,
+                f"generation_{generation_index}_closed")
         if include_stitch_treatment_comparison:
             if library_inventory is None or stitch_template is None:
                 raise CognitionCycleLifecycleError(
@@ -5093,6 +5131,9 @@ def run_cumulative_acquisition_lifecycle(*, repository_root: str | Path | None =
             "authority": False}
     checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
         stage="lifecycle_reduced", evidence=reduced, process_measurements=[])
+    if progress_callback is not None:
+        progress_callback(None, None, 0, 0, "lifecycle_completed",
+            status="completed")
     return {**reduced, "checkpoint_digest": checkpoint["state_digest"],
         "completed_stages": list(checkpoint["completed_stages"])}
 
