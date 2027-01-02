@@ -20,7 +20,8 @@ from tools.cognition_cycle_paths import cycle_root, cycle_run_id
 
 
 PUBLIC_PROGRESS_FILENAME = "public-progress.json"
-PUBLIC_PROGRESS_SCHEMA = "sentientos.boolean_cycle_public_progress:v1"
+PUBLIC_PROGRESS_SCHEMA_V1 = "sentientos.boolean_cycle_public_progress:v1"
+PUBLIC_PROGRESS_SCHEMA = "sentientos.boolean_cycle_public_progress:v2"
 MAX_PUBLIC_PROGRESS_BYTES = 4096
 _ARM_CONDITIONS = {
     "no-library-no-history", "library-no-history",
@@ -50,7 +51,12 @@ def validate_public_progress(*, progress: Mapping[str, Any]) -> dict[str, Any]:
     if run_id is not None and (not isinstance(run_id, str)
             or _RUN_ID.fullmatch(run_id) is None):
         raise PublicProgressError("public_progress_run_id_invalid")
-    if progress.get("status") not in {"running", "completed"}:
+    schema = progress.get("schema_version")
+    allowed_statuses = ({"running", "completed"}
+        if schema == PUBLIC_PROGRESS_SCHEMA_V1 else
+        {"running", "completed", "failed"}
+        if schema == PUBLIC_PROGRESS_SCHEMA else set())
+    if progress.get("status") not in allowed_statuses:
         raise PublicProgressError("public_progress_status_invalid")
     started = progress.get("started_at_unix_ns")
     updated = progress.get("updated_at_unix_ns")
@@ -76,7 +82,7 @@ def validate_public_progress(*, progress: Mapping[str, Any]) -> dict[str, Any]:
     stage = progress.get("last_successful_stage_transition")
     if not isinstance(stage, str) or _STAGE.fullmatch(stage) is None:
         raise PublicProgressError("public_progress_stage_invalid")
-    if (progress.get("schema_version") != PUBLIC_PROGRESS_SCHEMA
+    if (schema not in {PUBLIC_PROGRESS_SCHEMA_V1, PUBLIC_PROGRESS_SCHEMA}
             or progress.get("authority") is not False
             or progress.get("scope") != "operational-only"):
         raise PublicProgressError("public_progress_binding_invalid")
@@ -230,3 +236,22 @@ def publish_progress(*, status: str, started_at_unix_ns: int,
         completed_targets_in_arm=completed_targets_in_arm,
         target_count_in_arm=target_count_in_arm,
         last_successful_stage_transition=last_successful_stage_transition))
+
+
+def publish_failed_progress(*, root: Path | None = None) -> bool:
+    """Mark this run's existing operational snapshot failed, without details."""
+    run_id = cycle_run_id()
+    current = read_public_progress(root=root)
+    if (current is None or current.get("status") != "running"
+            or current.get("run_id") != run_id):
+        return False
+    failed = make_public_progress(run_id=run_id, status="failed",
+        started_at_unix_ns=current["started_at_unix_ns"],
+        generation_index=current["generation_index"],
+        arm_condition=current["arm_condition"],
+        completed_targets_in_arm=current["completed_targets_in_arm"],
+        target_count_in_arm=current["target_count_in_arm"],
+        last_successful_stage_transition=(
+            current["last_successful_stage_transition"]))
+    write_public_progress(progress=failed, root=root)
+    return True

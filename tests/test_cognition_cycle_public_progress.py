@@ -93,3 +93,78 @@ def test_public_progress_reader_rejects_symlink_snapshot(tmp_path: Path):
     with pytest.raises(progress.PublicProgressError,
             match="public_progress_file_invalid"):
         progress.read_public_progress(root=root)
+
+
+def test_public_progress_v1_remains_readable_but_cannot_claim_failed():
+    legacy = _record()
+    legacy["schema_version"] = progress.PUBLIC_PROGRESS_SCHEMA_V1
+    assert progress.validate_public_progress(progress=legacy) == legacy
+
+    legacy["status"] = "failed"
+    with pytest.raises(progress.PublicProgressError,
+            match="public_progress_status_invalid"):
+        progress.validate_public_progress(progress=legacy)
+
+
+def test_failed_progress_preserves_only_existing_operational_fields(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    if os.name != "posix" or not hasattr(os, "geteuid") or os.geteuid() != 0:
+        pytest.skip("root-owned WSL namespace contract")
+
+    monkeypatch.setenv("SENTIENT_CYCLE_RUN_ID", "smoke-cycle")
+    root = tmp_path / "run"
+    root.mkdir(mode=0o711)
+    root.chmod(0o711)
+    original = _record()
+    progress.write_public_progress(progress=original, root=root)
+
+    assert progress.publish_failed_progress(root=root) is True
+    failed = progress.read_public_progress(root=root)
+    assert failed is not None
+    assert failed["schema_version"] == progress.PUBLIC_PROGRESS_SCHEMA
+    assert failed["status"] == "failed"
+    assert failed["generation_index"] == original["generation_index"]
+    assert failed["arm_condition"] == original["arm_condition"]
+    assert failed["completed_targets_in_arm"] == original[
+        "completed_targets_in_arm"]
+    assert failed["last_successful_stage_transition"] == original[
+        "last_successful_stage_transition"]
+    assert set(failed) == set(original)
+    assert "failure_code" not in failed
+
+
+def test_progress_watcher_exits_on_failed_snapshot(
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    from tools import show_cognition_cycle_public_progress as watcher
+
+    monkeypatch.setenv("SENTIENT_CYCLE_RUN_ID", "smoke-cycle")
+    monkeypatch.setattr(watcher, "read_public_progress",
+        lambda: _record(status="failed"))
+
+    assert watcher.main(["--run-id", "smoke-cycle", "--watch"]) == 1
+    assert "status=failed" in capsys.readouterr().out
+
+
+def test_supervisor_marks_existing_public_progress_failed(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    if os.name != "posix" or not hasattr(os, "geteuid") or os.geteuid() != 0:
+        pytest.skip("root-owned WSL namespace contract")
+    from tools import cognition_cycle_lifecycle_supervisor as supervisor
+
+    monkeypatch.setenv("SENTIENT_CYCLE_RUN_ID", "smoke-cycle")
+    root = tmp_path / "run"
+    root.mkdir(mode=0o711)
+    root.chmod(0o711)
+    monkeypatch.setattr(progress, "cycle_root", lambda: root)
+    progress.write_public_progress(progress=_record())
+
+    def fail_run(**_: object) -> dict[str, object]:
+        raise supervisor.CognitionCycleLifecycleError(
+            "cycle_supervisor_fixture_failure")
+
+    monkeypatch.setattr(supervisor, "run_cumulative_acquisition_lifecycle",
+        fail_run)
+    assert supervisor.main(["--run"]) == 2
+    failed = progress.read_public_progress(root=root)
+    assert failed is not None and failed["status"] == "failed"
+    assert "cycle_supervisor_fixture_failure" not in str(failed)
