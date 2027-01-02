@@ -67,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
                 stale_reported = False
             if progress["status"] == "completed":
                 return 0
+            if progress["status"] == "failed":
+                return 1
             if not args.watch:
                 return 0
             if (not stale_reported
