@@ -315,6 +315,47 @@ def test_cycle_freeze_pins_full_implementation_surface():
             cohort=cohort, seed_cohort=seed_cohort, request=request)
 
 
+def test_v6_failure_conflict_cache_freeze_binds_orchestration_digests():
+    from tools.prepare_cognition_cycle_frozen_cohorts import (
+        FAILURE_CONFLICT_CACHE_ABLATION_FREEZE_SCHEMA,
+        build_failure_conflict_pilot_freeze_record,
+        failure_conflict_cache_ablation_pilot_protocol_plan,
+    )
+
+    plan = failure_conflict_cache_ablation_pilot_protocol_plan(
+        repository_root=".")
+    cohort, _ = prepare_cognition_cycle_cohort(
+        cycle_design_digest=plan["cycle_design_digest"],
+        target_tasks_per_generation=plan["manifest"][
+            "target_tasks_per_generation"],
+        target_depths_by_generation=plan["manifest"][
+            "target_depths_by_generation"])
+    seed_cohort, _ = prepare_cycle_seed_cohort(
+        seed_design_digest=plan["seed_design_digest"])
+    freeze = build_failure_conflict_pilot_freeze_record(cohort=cohort,
+        seed_cohort=seed_cohort, protocol_digest=plan["protocol_digest"],
+        signing_key_id=KEY_ID)
+    freeze["schema_version"] = FAILURE_CONFLICT_CACHE_ABLATION_FREEZE_SCHEMA
+    freeze["orchestration_file_digests"] = plan[
+        "orchestration_file_digests"]
+    request = {"protocol_digest": plan["protocol_digest"],
+        "seed_cohort_digest": _digest(seed_cohort),
+        "scorer_software_digest": plan["scorer_software_digest"],
+        "signing_key_id": KEY_ID}
+
+    _check_freeze(freeze=freeze, cohort=cohort, seed_cohort=seed_cohort,
+        request=request)
+
+    orchestration = dict(freeze["orchestration_file_digests"])
+    first_file = sorted(orchestration)[0]
+    orchestration[first_file] = "sha256:" + "0" * 64
+    with pytest.raises(CycleOraclePacketError,
+            match="cycle_oracle_implementation_pin_mismatch"):
+        _check_freeze(freeze={**freeze,
+            "orchestration_file_digests": orchestration},
+            cohort=cohort, seed_cohort=seed_cohort, request=request)
+
+
 def _selection(*, task_profile_digest=PROFILE_DIGEST):
     import hashlib
     import json
