@@ -277,6 +277,7 @@ def _parse_response(*, role: str, output: bytes) -> dict[str, Any]:
                     "prepare_confirmatory", "prepare_binary_history_baseline",
                     "prepare_native_query_policy_pilot",
                     "prepare_failure_conflict_pilot",
+                    "prepare_failure_conflict_cache_ablation_pilot",
                     "prepare_fail_fast_support_pilot",
                     "prepare_shared_prefix_support_pilot",
                     "build_procedure_history_generation_material",
