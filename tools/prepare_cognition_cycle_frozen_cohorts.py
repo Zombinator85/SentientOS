@@ -490,6 +490,146 @@ def failure_conflict_pilot_protocol_plan(*, repository_root: str | Path
     }
 
 
+def failure_conflict_cache_ablation_pilot_protocol_plan(*,
+        repository_root: str | Path) -> dict[str, Any]:
+    """Bind a fresh three-arm cache-on/off failure-control cohort."""
+    from tools.boolean_procedure_cycle_treatment_binding import (
+        TREATMENT_BINDING_SCHEMA_V6,
+    )
+    from tools.score_boolean_procedure_cycle_packets import (
+        current_implementation_file_digests,
+        current_scorer_software_digest,
+    )
+    from tools.boolean_procedure_cycle_treatment_runner import (
+        current_treatment_search_implementation_digest,
+    )
+
+    root = Path(repository_root).resolve(strict=True)
+    base = failure_conflict_pilot_protocol_plan(
+        repository_root=root)
+    orchestration_files = (
+        "tools/boolean_procedure_cycle_treatment_lifecycle.py",
+        "tools/cognition_cycle_lifecycle_supervisor.py",
+        "tools/cognition_cycle_custodian_action.py",
+        "tools/cognition_cycle_os_boundary_contract.py",
+        "tools/preflight_cognition_cycle_os_boundary.py",
+    )
+    orchestration_digests = {}
+    for relative in orchestration_files:
+        data = (root / relative).read_bytes()
+        orchestration_digests[relative] = "sha256:" + hashlib.sha256(
+            data).hexdigest()
+    design = dict(base["manifest"])
+    design.update({
+        "schema_version":
+            "sentientos.native_failure_conflict_cache_ablation_protocol:v1",
+        "treatment_binding_schema": TREATMENT_BINDING_SCHEMA_V6,
+        "treatment_ids": ["primitive", "failure_conflict_cached",
+            "failure_conflict_uncached"],
+        "failure_conflict_noop_cache_modes": {
+            "primitive": "not_applicable",
+            "failure_conflict_cached": "cached",
+            "failure_conflict_uncached": "uncached"},
+        "search_implementation_digest":
+            current_treatment_search_implementation_digest(),
+        "orchestration_file_digests": orchestration_digests,
+    })
+    implementation_files = current_implementation_file_digests()
+    scorer_digest = current_scorer_software_digest()
+    manifest_digest = _digest(design)
+    protocol_digest = _digest({
+        "schema_version":
+            "sentientos.native_failure_conflict_cache_ablation_binding:v1",
+        "manifest_digest": manifest_digest,
+        "implementation_file_digests": implementation_files,
+        "scorer_software_digest": scorer_digest,
+    })
+    return {
+        "manifest": design,
+        "manifest_digest": manifest_digest,
+        "protocol_digest": protocol_digest,
+        "cycle_design_digest": _digest({"protocol": protocol_digest,
+            "stage": "matched-failure-conflict-cache-ablation-target-cohort"}),
+        "seed_design_digest": _digest({"protocol": protocol_digest,
+            "stage": "sealed-no-history-close-roster"}),
+        "source_archive_digest": base["source_archive_digest"],
+        "implementation_file_digests": implementation_files,
+        "orchestration_file_digests": orchestration_digests,
+        "scorer_software_digest": scorer_digest,
+        "authority": False,
+    }
+
+
+def prepare_and_freeze_failure_conflict_cache_ablation_pilot(*,
+        cycle_design_digest: str, seed_design_digest: str,
+        protocol_digest: str, signing_key_id: str,
+        repository_root: str | Path | None = None) -> dict[str, Any]:
+    """Freeze an independent matched roster bound to the V6 cache arms."""
+    from tools.prepare_cognition_cycle_cohort import (
+        audit_boolean_procedure_cycle_roster, audit_cycle_seed_cohort)
+
+    root = (Path(repository_root) if repository_root is not None else
+        Path(__file__).resolve().parents[1])
+    plan = failure_conflict_cache_ablation_pilot_protocol_plan(
+        repository_root=root)
+    if (cycle_design_digest != plan["cycle_design_digest"]
+            or seed_design_digest != plan["seed_design_digest"]
+            or protocol_digest != plan["protocol_digest"]):
+        raise ValueError(
+            "failure_conflict_cache_ablation_protocol_binding_invalid")
+    owner, group = _verify_private_directory()
+    cohort, roster_audit = prepare_cognition_cycle_cohort(
+        cycle_design_digest=cycle_design_digest,
+        target_tasks_per_generation=FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION,
+        target_depths_by_generation=FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION)
+    seed_cohort, seed_audit = prepare_cycle_seed_cohort(
+        seed_design_digest=seed_design_digest)
+    separation = _audit_confirmatory_nonoverlap(source_seed_cohort=None,
+        seed_cohort=seed_cohort, cohort=cohort)
+    if (not roster_audit["matched_task_rosters_verified"]
+            or roster_audit["cross_task_input_overlap_count"] != 0
+            or seed_audit["task_count"] < 1):
+        raise ValueError("failure_conflict_cache_ablation_roster_invalid")
+    freeze = build_failure_conflict_pilot_freeze_record(cohort=cohort,
+        seed_cohort=seed_cohort, protocol_digest=protocol_digest,
+        signing_key_id=signing_key_id)
+    freeze["schema_version"] = (
+        "sentientos.boolean_procedure_cycle_failure_conflict_cache_ablation_freeze:v1")
+    freeze["orchestration_file_digests"] = plan[
+        "orchestration_file_digests"]
+    _publish_bundle(payloads={
+        "cohort.json": (_canonical(cohort), 0o640),
+        "seed-cohort.json": (_canonical(seed_cohort), 0o640),
+        "cycle-freeze.json": (_canonical(freeze), 0o440),
+    }, owner=owner, group=group)
+    return {
+        "schema_version":
+            "sentientos.native_failure_conflict_cache_ablation_freeze_summary:v1",
+        "cohort_digest": freeze["cohort_digest"],
+        "seed_cohort_digest": freeze["seed_cohort_digest"],
+        "protocol_digest": protocol_digest,
+        "source_archive_digest": freeze["source_archive_digest"],
+        "generation_count": roster_audit["generation_count"],
+        "task_count": roster_audit["unique_task_count"],
+        "tasks_per_generation": FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION,
+        "target_depths_by_generation": [list(row) for row in
+            FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION],
+        "seed_task_count": seed_audit["task_count"],
+        "cross_stage_task_overlap_count": separation[
+            "cross_stage_task_overlap_count"],
+        "cross_stage_context_overlap_count": separation[
+            "cross_stage_context_overlap_count"],
+        "cross_stage_input_overlap_count": separation[
+            "cross_stage_input_overlap_count"],
+        "answer_values_recorded": False,
+        "heldout_answers_accessed": False,
+        "model_inference": False,
+        "gpu": False,
+        "nonoverlap_audit_digest": _digest(separation),
+        "authority": False,
+    }
+
+
 def fail_fast_support_pilot_protocol_plan(*, repository_root: str | Path
         ) -> dict[str, Any]:
     """Bind a fresh matched full-row versus fail-fast CPU cohort."""

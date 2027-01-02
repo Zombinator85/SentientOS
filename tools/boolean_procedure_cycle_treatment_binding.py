@@ -60,6 +60,20 @@ TREATMENT_ARM_CONDITION_V5 = {
     "fail_fast": "no-library-no-history",
     "shared_prefix": "no-library-no-history",
 }
+TREATMENT_BINDING_SCHEMA_V6 = (
+    "sentientos.boolean_procedure_cycle_treatment_binding:v6")
+TREATMENT_ATTESTATION_SCHEMA_V6 = (
+    "sentientos.boolean_procedure_cycle_treatment_attestation:v6")
+TREATMENTS_V6 = {
+    "primitive", "failure_conflict_cached", "failure_conflict_uncached"}
+TREATMENT_ARM_CONDITION_V6 = {
+    "primitive": "no-library-no-history",
+    "failure_conflict_cached": "no-library-no-history",
+    "failure_conflict_uncached": "no-library-no-history",
+}
+FAILURE_CONFLICT_TREATMENT_IDS = frozenset({
+    "failure_conflict", "failure_conflict_cached",
+    "failure_conflict_uncached"})
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 
@@ -113,6 +127,9 @@ def build_cycle_treatment_binding(*, treatment_id: str, task_digest: str,
     elif schema_version == TREATMENT_BINDING_SCHEMA_V5:
         accepted_treatments = TREATMENTS_V5
         expected_material = False
+    elif schema_version == TREATMENT_BINDING_SCHEMA_V6:
+        accepted_treatments = TREATMENTS_V6
+        expected_material = False
     else:
         raise CycleTreatmentBindingError(
             "cycle_treatment_binding_input_invalid")
@@ -150,6 +167,11 @@ def build_cycle_treatment_binding(*, treatment_id: str, task_digest: str,
         semantic["prefix_execution_mode"] = (
             "shared_exact_prefix" if treatment_id == "shared_prefix" else
             "none")
+    elif schema_version == TREATMENT_BINDING_SCHEMA_V6:
+        semantic["failure_conflict_noop_cache_mode"] = (
+            "uncached" if treatment_id == "failure_conflict_uncached" else
+            "cached" if treatment_id == "failure_conflict_cached" else
+            "not_applicable")
     return {**semantic, "binding_digest": _digest(semantic)}
 
 
@@ -165,7 +187,8 @@ def verify_cycle_treatment_binding(*, binding: Mapping[str, Any]
             or frozenset(binding) not in {frozenset(fields),
                 frozenset(fields | {"support_evaluation_mode"}),
                 frozenset(fields | {"support_evaluation_mode",
-                    "prefix_execution_mode"})}):
+                    "prefix_execution_mode"}),
+                frozenset(fields | {"failure_conflict_noop_cache_mode"})}):
         raise CycleTreatmentBindingError("cycle_treatment_binding_invalid")
     semantic = {key: value for key, value in binding.items()
         if key != "binding_digest"}
@@ -189,6 +212,9 @@ def verify_cycle_treatment_binding(*, binding: Mapping[str, Any]
     elif schema_version == TREATMENT_BINDING_SCHEMA_V5:
         accepted_treatments = TREATMENTS_V5
         expected_material = False
+    elif schema_version == TREATMENT_BINDING_SCHEMA_V6:
+        accepted_treatments = TREATMENTS_V6
+        expected_material = False
     else:
         accepted_treatments = set()
         expected_material = False
@@ -210,10 +236,17 @@ def verify_cycle_treatment_binding(*, binding: Mapping[str, Any]
                     or binding.get("prefix_execution_mode") != (
                         "shared_exact_prefix" if treatment == "shared_prefix"
                         else "none")))
+            or (schema_version == TREATMENT_BINDING_SCHEMA_V6
+                and binding.get("failure_conflict_noop_cache_mode") != (
+                    "uncached" if treatment == "failure_conflict_uncached"
+                    else "cached" if treatment == "failure_conflict_cached"
+                    else "not_applicable"))
             or (schema_version not in {TREATMENT_BINDING_SCHEMA_V4,
                     TREATMENT_BINDING_SCHEMA_V5}
                 and ("support_evaluation_mode" in binding
                     or "prefix_execution_mode" in binding))
+            or (schema_version != TREATMENT_BINDING_SCHEMA_V6
+                and "failure_conflict_noop_cache_mode" in binding)
             or binding.get("answer_values_recorded") is not False
             or binding.get("heldout_answers_accessed") is not False
             or binding.get("authority") is not False
@@ -239,6 +272,8 @@ def create_cycle_treatment_attestation(*, binding: Mapping[str, Any],
         if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V2 else
         TREATMENT_ATTESTATION_SCHEMA_V3
         if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V3 else
+        TREATMENT_ATTESTATION_SCHEMA_V6
+        if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V6 else
         TREATMENT_ATTESTATION_SCHEMA_V5
         if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V5 else
         TREATMENT_ATTESTATION_SCHEMA_V4)
@@ -283,6 +318,8 @@ def verify_cycle_treatment_attestation(*, binding: Mapping[str, Any],
             if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V2 else
             TREATMENT_ATTESTATION_SCHEMA_V3
             if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V3 else
+            TREATMENT_ATTESTATION_SCHEMA_V6
+            if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V6 else
             TREATMENT_ATTESTATION_SCHEMA_V5
             if checked["schema_version"] == TREATMENT_BINDING_SCHEMA_V5 else
             TREATMENT_ATTESTATION_SCHEMA_V4)

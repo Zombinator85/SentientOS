@@ -31,6 +31,9 @@ from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_ARM_CONDITION_V3,
     TREATMENT_ARM_CONDITION_V4,
     TREATMENT_ARM_CONDITION_V5,
+    TREATMENT_ARM_CONDITION_V6,
+    TREATMENT_BINDING_SCHEMA_V6,
+    FAILURE_CONFLICT_TREATMENT_IDS,
     build_cycle_treatment_binding,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
@@ -41,6 +44,7 @@ from tools.boolean_procedure_cycle_treatment_runner import (
 )
 from tools.cognition_cycle_os_boundary_contract import (
     FAILURE_CONFLICT_V3_ARMS,
+    FAILURE_CONFLICT_CACHE_V6_ARMS,
     FAIL_FAST_V4_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
     SHARED_PREFIX_V5_ARMS,
@@ -131,6 +135,14 @@ PROCEDURE_HISTORY_LIFECYCLE_STAGES = tuple(
 FAILURE_CONFLICT_LIFECYCLE_STAGES = (
     "failure_conflict_preflight_passed",
     "failure_conflict_cohort_frozen",
+    "generation_0_closed",
+    "generation_1_closed",
+    "generation_2_closed",
+    "lifecycle_reduced",
+)
+FAILURE_CONFLICT_CACHE_ABLATION_LIFECYCLE_STAGES = (
+    "failure_conflict_cache_ablation_preflight_passed",
+    "failure_conflict_cache_ablation_cohort_frozen",
     "generation_0_closed",
     "generation_1_closed",
     "generation_2_closed",
@@ -361,6 +373,7 @@ _TREATMENT_SLUGS = {
     "stitch_abstraction": "treat-stitch",
     **PROCEDURE_HISTORY_V2_ARMS,
     **FAILURE_CONFLICT_V3_ARMS,
+    **FAILURE_CONFLICT_CACHE_V6_ARMS,
     **FAIL_FAST_V4_ARMS,
     **SHARED_PREFIX_V5_ARMS,
 }
@@ -372,7 +385,7 @@ _TREATMENT_ARM_CONDITION = {
 _TREATMENT_ARM_CONDITION_ALL = {
     **_TREATMENT_ARM_CONDITION, **TREATMENT_ARM_CONDITION_V2,
     **TREATMENT_ARM_CONDITION_V3, **TREATMENT_ARM_CONDITION_V4,
-    **TREATMENT_ARM_CONDITION_V5}
+    **TREATMENT_ARM_CONDITION_V5, **TREATMENT_ARM_CONDITION_V6}
 
 
 class CognitionCycleLifecycleError(ValueError):
@@ -436,6 +449,7 @@ def _validate_checkpoint_value(*, checkpoint: Any) -> dict[str, Any]:
                 tuple(TREATMENT_LIFECYCLE_STAGES),
                 tuple(PROCEDURE_HISTORY_LIFECYCLE_STAGES),
                 tuple(FAILURE_CONFLICT_LIFECYCLE_STAGES),
+                tuple(FAILURE_CONFLICT_CACHE_ABLATION_LIFECYCLE_STAGES),
                 tuple(FAIL_FAST_SUPPORT_LIFECYCLE_STAGES),
                 tuple(SHARED_PREFIX_SUPPORT_LIFECYCLE_STAGES)}
             or len(completed) > len(stage_plan)
@@ -495,6 +509,7 @@ def new_lifecycle_checkpoint(*, protocol_digest: str,
                 tuple(TREATMENT_LIFECYCLE_STAGES),
                 tuple(PROCEDURE_HISTORY_LIFECYCLE_STAGES),
                     tuple(FAILURE_CONFLICT_LIFECYCLE_STAGES),
+                    tuple(FAILURE_CONFLICT_CACHE_ABLATION_LIFECYCLE_STAGES),
                     tuple(FAIL_FAST_SUPPORT_LIFECYCLE_STAGES),
                     tuple(SHARED_PREFIX_SUPPORT_LIFECYCLE_STAGES)}):
         raise CognitionCycleLifecycleError(
@@ -1062,6 +1077,7 @@ class CycleLifecycleRuntime:
             include_stitch_treatment_comparison: bool = False,
             include_procedure_history_treatment: bool = False,
             failure_conflict_pilot: bool = False,
+            failure_conflict_cache_ablation_pilot: bool = False,
             fail_fast_support_pilot: bool = False,
             shared_prefix_support_pilot: bool = False
             ) -> dict[str, Any]:
@@ -1074,14 +1090,16 @@ class CycleLifecycleRuntime:
             RUNNER_ARMS, preflight)
 
         if (type(failure_conflict_pilot) is not bool
+                or type(failure_conflict_cache_ablation_pilot) is not bool
                 or type(fail_fast_support_pilot) is not bool
                 or type(shared_prefix_support_pilot) is not bool
-                or sum((failure_conflict_pilot, fail_fast_support_pilot,
-                    shared_prefix_support_pilot)) > 1):
+                or sum((failure_conflict_pilot,
+                    failure_conflict_cache_ablation_pilot,
+                    fail_fast_support_pilot, shared_prefix_support_pilot)) > 1):
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_failure_conflict_preflight_mode_invalid")
-        if (failure_conflict_pilot or fail_fast_support_pilot
-                or shared_prefix_support_pilot):
+        if (failure_conflict_pilot or failure_conflict_cache_ablation_pilot
+                or fail_fast_support_pilot or shared_prefix_support_pilot):
             if (external_source_evidence_digest is not None
                     or include_stitch_treatment_comparison
                     or include_procedure_history_treatment):
@@ -1090,14 +1108,19 @@ class CycleLifecycleRuntime:
             from tools.prepare_cognition_cycle_frozen_cohorts import (
                 fail_fast_support_pilot_protocol_plan,
                 failure_conflict_pilot_protocol_plan,
+                failure_conflict_cache_ablation_pilot_protocol_plan,
                 shared_prefix_support_pilot_protocol_plan,
             )
             plan = (shared_prefix_support_pilot_protocol_plan(
                 repository_root=self.repository_root)
                 if shared_prefix_support_pilot else
                 fail_fast_support_pilot_protocol_plan(
-                repository_root=self.repository_root) if fail_fast_support_pilot
-                else failure_conflict_pilot_protocol_plan(
+                    repository_root=self.repository_root)
+                if fail_fast_support_pilot else
+                failure_conflict_cache_ablation_pilot_protocol_plan(
+                    repository_root=self.repository_root)
+                if failure_conflict_cache_ablation_pilot else
+                failure_conflict_pilot_protocol_plan(
                     repository_root=self.repository_root))
             protocol_digest = plan["protocol_digest"]
         else:
@@ -2035,7 +2058,8 @@ class CycleLifecycleRuntime:
         task_digest = acquisition_release.get("task_digest")
         material_ok = (
             (treatment_id in {"primitive", "failure_conflict", "fail_fast",
-                    "shared_prefix"}
+                    "shared_prefix", "failure_conflict_cached",
+                    "failure_conflict_uncached"}
                 and library_inventory is None and stitch_template is None)
             or (treatment_id in {"retained_procedure", "retained_static",
                     "retained_cumulative"}
@@ -2090,6 +2114,11 @@ class CycleLifecycleRuntime:
                 "noop_cache_misses": 0, "noop_cache_capacity_bypasses": 0,
                 "noop_cache_capacity": 0,
                 "budget_exhausted": False}}
+        if treatment_id in {"failure_conflict_cached",
+                "failure_conflict_uncached"}:
+            cumulative_search_work["failure_conflict_work"][
+                "noop_cache_enabled"] = (
+                    treatment_id == "failure_conflict_cached")
         cumulative_search_work["shared_prefix_work"] = {
             "cache_capacity": 0, "cache_entries": 0, "cache_hits": 0,
             "cache_misses": 0, "capacity_bypasses": 0,
@@ -2139,7 +2168,9 @@ class CycleLifecycleRuntime:
                     raise CognitionCycleLifecycleError(
                         "cycle_supervisor_treatment_proposal_work_invalid")
                 cumulative_search_work[field] += value
-            if treatment_id == "failure_conflict":
+            if treatment_id in FAILURE_CONFLICT_TREATMENT_IDS:
+                cache_controlled = treatment_id in {
+                    "failure_conflict_cached", "failure_conflict_uncached"}
                 failure_work = proposal.get("failure_conflict_work")
                 expected_failure_fields = {
                     "enabled", "explanations_derived", "applicability_checks",
@@ -2149,6 +2180,8 @@ class CycleLifecycleRuntime:
                     "noop_cache_hits", "noop_cache_misses",
                     "noop_cache_capacity_bypasses", "noop_cache_capacity",
                     "budget_exhausted"}
+                if cache_controlled:
+                    expected_failure_fields.add("noop_cache_enabled")
                 if (not isinstance(failure_work, Mapping)
                         or set(failure_work) != expected_failure_fields
                         or failure_work.get("enabled") is not True
@@ -2161,12 +2194,28 @@ class CycleLifecycleRuntime:
                                 "noop_cache_entries", "noop_cache_hits",
                                 "noop_cache_misses", "noop_cache_capacity_bypasses",
                                 "noop_cache_capacity"))
-                        or failure_work["noop_cache_capacity"] < 1
+                        or (cache_controlled and type(failure_work.get(
+                            "noop_cache_enabled")) is not bool)
+                        or (cache_controlled and failure_work[
+                            "noop_cache_enabled"] != (treatment_id ==
+                                "failure_conflict_cached"))
+                        or (failure_work["noop_cache_capacity"] < 1
+                            if not cache_controlled or failure_work.get(
+                                "noop_cache_enabled") else
+                            failure_work["noop_cache_capacity"] != 0)
                         or failure_work["noop_cache_entries"]
                             > failure_work["noop_cache_capacity"]
-                        or failure_work["noop_cache_hits"]
-                            + failure_work["noop_cache_misses"]
-                            != failure_work["applicability_checks"]
+                        or ((not cache_controlled or failure_work.get(
+                                "noop_cache_enabled"))
+                            and failure_work["noop_cache_hits"]
+                                + failure_work["noop_cache_misses"]
+                                != failure_work["applicability_checks"])
+                        or (cache_controlled and not failure_work[
+                            "noop_cache_enabled"] and (
+                                failure_work["noop_cache_hits"] != 0
+                                or failure_work["noop_cache_misses"] != 0
+                                or failure_work[
+                                    "noop_cache_capacity_bypasses"] != 0))
                         or failure_work["noop_cache_capacity_bypasses"]
                             > failure_work["noop_cache_misses"]
                         or type(failure_work.get("budget_exhausted")) is not bool):
@@ -2600,6 +2649,10 @@ class CycleLifecycleRuntime:
             treatment_ids_ordered = ["primitive", "fail_fast",
                 "shared_prefix"]
             close_action = "shared_prefix_generation_close_v5"
+        elif treatment_version == "v6":
+            treatment_ids_ordered = ["primitive", "failure_conflict_cached",
+                "failure_conflict_uncached"]
+            close_action = "failure_conflict_cache_ablation_generation_close_v6"
         else:
             raise CognitionCycleLifecycleError(
                 "cycle_supervisor_treatment_close_version_invalid")
@@ -3595,7 +3648,9 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
         protocol_digest: str, scorer_software_digest: str,
         signing_key_id: str, oracle_public_key: bytes,
         request_prefix: str, treatment_version: str = "v1",
-        treatment_inventories: Mapping[str, Mapping[str, Any]] | None = None
+        treatment_inventories: Mapping[str, Mapping[str, Any]] | None = None,
+        progress_callback: Callable[[int | None, str | None, int, int, str],
+            None] | None = None
         ) -> tuple[Mapping[str, Any],
             dict[str, list[dict[str, Any]]], list[dict[str, Any]],
             Mapping[str, Any] | None]:
@@ -3604,9 +3659,11 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
         TREATMENT_ARM_CONDITION_V2,
         TREATMENT_ARM_CONDITION_V4,
         TREATMENT_ARM_CONDITION_V5,
+        TREATMENT_ARM_CONDITION_V6,
         TREATMENT_BINDING_SCHEMA_V3,
         TREATMENT_BINDING_SCHEMA_V4,
         TREATMENT_BINDING_SCHEMA_V5,
+        TREATMENT_BINDING_SCHEMA_V6,
         TREATMENT_BINDING_SCHEMA,
         TREATMENT_BINDING_SCHEMA_V2,
     )
@@ -3638,7 +3695,7 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
             or len(oracle_public_key) != 32):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_binding_invalid")
-    if treatment_version not in {"v1", "v2", "v3", "v4", "v5"}:
+    if treatment_version not in {"v1", "v2", "v3", "v4", "v5", "v6"}:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_version_invalid")
     if treatment_version == "v1" and treatment_inventories is not None:
@@ -3651,7 +3708,7 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                 "retained_cumulative"}):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_material_invalid")
-    if treatment_version in {"v3", "v4", "v5"} and (library_inventory is not None
+    if treatment_version in {"v3", "v4", "v5", "v6"} and (library_inventory is not None
             or stitch_template is not None or treatment_inventories is not None):
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_generation_material_invalid")
@@ -3707,6 +3764,7 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
     search_digest = current_treatment_search_implementation_digest()
 
     treatment_conditions = (
+        TREATMENT_ARM_CONDITION_V6 if treatment_version == "v6" else
         TREATMENT_ARM_CONDITION if treatment_version == "v1" else
         TREATMENT_ARM_CONDITION_V2 if treatment_version == "v2" else
         TREATMENT_ARM_CONDITION_V5 if treatment_version == "v5" else
@@ -3718,6 +3776,9 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
         TREATMENT_CANDIDATE_EVALUATIONS_PER_ATTEMPT)
     for treatment_id, arm_condition in treatment_conditions.items():
         tasks = generation["tasks_by_condition"][arm_condition]
+        if progress_callback is not None:
+            progress_callback(generation_index, arm_condition, 0, len(tasks),
+                f"treatment_{treatment_id}_acquisition_started")
         treatment_results[treatment_id] = {}
         task_results[treatment_id] = []
         for task_index, task in enumerate(tasks):
@@ -3727,7 +3788,8 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                 library if treatment_id == "retained_procedure" else None)
             material_digest = (None if treatment_id in {
                 "primitive", "failure_conflict", "fail_fast",
-                "shared_prefix"} else
+                "shared_prefix", "failure_conflict_cached",
+                "failure_conflict_uncached"} else
                 selected_inventory["inventory_digest"]
                 if treatment_id in {"retained_static", "retained_cumulative"}
                     or treatment_id == "retained_procedure" else
@@ -3741,7 +3803,9 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                     max_candidate_evaluations=(
                         candidate_evaluations_per_attempt),
                     authorized_material_digest=material_digest,
-                    schema_version=(TREATMENT_BINDING_SCHEMA_V3
+                    schema_version=(TREATMENT_BINDING_SCHEMA_V6
+                        if treatment_version == "v6" else
+                        TREATMENT_BINDING_SCHEMA_V3
                         if treatment_version == "v3" else
                         TREATMENT_BINDING_SCHEMA_V5
                         if treatment_version == "v5" else
@@ -3871,14 +3935,20 @@ def acquire_treatment_generation(*, runtime: CycleLifecycleRuntime,
                     "candidate_example_evaluations"],
                 **({"failure_conflict_work": dict(cumulative_search_work[
                     "failure_conflict_work"])}
-                    if treatment_id == "failure_conflict" else {}),
+                    if treatment_id in FAILURE_CONFLICT_TREATMENT_IDS else {}),
                 **({"shared_prefix_work": {"enabled": True,
                     **dict(cumulative_search_work["shared_prefix_work"])}}
                     if treatment_id == "shared_prefix" else {}),
                 "process_cost": summarize_process_costs(task_costs)})
+            if progress_callback is not None:
+                progress_callback(generation_index, arm_condition,
+                    task_index + 1, len(tasks),
+                    f"treatment_{treatment_id}_target_resolved")
 
     close_packet, measurement = runtime.close_treatment_generation(
-        request_name=(f"cycle-score-failure-conflict-v3-g{generation_index}-"
+        request_name=(f"cycle-score-failure-conflict-cache-ablation-v6-g{generation_index}-"
+            "close.json" if treatment_version == "v6" else
+            f"cycle-score-failure-conflict-v3-g{generation_index}-"
             "close.json" if treatment_version == "v3" else
             f"cycle-score-procedure-history-v2-g{generation_index}-"
             "close.json" if treatment_version == "v2" else
@@ -3923,6 +3993,8 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
         treatment_conditions = TREATMENT_ARM_CONDITION_V4
     elif treatment_version == "v5":
         treatment_conditions = TREATMENT_ARM_CONDITION_V5
+    elif treatment_version == "v6":
+        treatment_conditions = TREATMENT_ARM_CONDITION_V6
     else:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_treatment_summary_version_invalid")
@@ -3977,7 +4049,7 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
                         "cycle_supervisor_treatment_summary_invalid")
             candidate_evaluations += row["candidate_evaluations"]
             example_evaluations += row["candidate_example_evaluations"]
-            if treatment_id == "failure_conflict":
+            if treatment_id in FAILURE_CONFLICT_TREATMENT_IDS:
                 work = row.get("failure_conflict_work")
                 if not isinstance(work, Mapping):
                     raise CognitionCycleLifecycleError(
@@ -3992,11 +4064,28 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
                         raise CognitionCycleLifecycleError(
                             "cycle_supervisor_treatment_failure_work_invalid")
                     failure_work_totals[field] += work[field]
+                cache_controlled = treatment_id in {
+                    "failure_conflict_cached", "failure_conflict_uncached"}
+                if (cache_controlled and (
+                        type(work.get("noop_cache_enabled")) is not bool
+                        or work["noop_cache_enabled"] != (treatment_id ==
+                            "failure_conflict_cached")
+                        or (not work["noop_cache_enabled"] and (
+                            work["noop_cache_hits"] != 0
+                            or work["noop_cache_misses"] != 0
+                            or work["noop_cache_capacity_bypasses"] != 0)))):
+                    raise CognitionCycleLifecycleError(
+                        "cycle_supervisor_treatment_failure_work_invalid")
                 if (type(work.get("noop_cache_capacity")) is not int
-                        or work["noop_cache_capacity"] < 1
-                        or work["noop_cache_hits"]
-                            + work["noop_cache_misses"]
-                            != work["applicability_checks"]
+                        or (work["noop_cache_capacity"] < 1
+                            if not cache_controlled or work.get(
+                                "noop_cache_enabled") else
+                            work["noop_cache_capacity"] != 0)
+                        or ((not cache_controlled or work.get(
+                                "noop_cache_enabled"))
+                            and work["noop_cache_hits"]
+                                + work["noop_cache_misses"]
+                                != work["applicability_checks"])
                         or work["noop_cache_capacity_bypasses"]
                             > work["noop_cache_misses"]):
                     raise CognitionCycleLifecycleError(
@@ -4105,8 +4194,13 @@ def _treatment_generation_public_summary(*, packet: Mapping[str, Any],
             "candidate_evaluations": candidate_evaluations,
             "candidate_example_evaluations": example_evaluations,
             "depth_summary": depth_summary_by_depth,
-            **({"failure_conflict_work": failure_work_totals}
-                if treatment_id == "failure_conflict" else {}),
+            **({"failure_conflict_work": {
+                    **failure_work_totals,
+                    **({"noop_cache_enabled": treatment_id ==
+                        "failure_conflict_cached"}
+                        if treatment_id in {"failure_conflict_cached",
+                            "failure_conflict_uncached"} else {})}}
+                if treatment_id in FAILURE_CONFLICT_TREATMENT_IDS else {}),
             **({"shared_prefix_work": shared_prefix_work_totals}
                 if treatment_id == "shared_prefix" else {}),
             "process_cost": summarize_process_costs(task_costs)}
@@ -5156,15 +5250,17 @@ def _run_no_library_search_control_pilot(*, pilot_mode: str,
         FAILURE_CONFLICT_PILOT_TASKS_PER_GENERATION,
         fail_fast_support_pilot_protocol_plan,
         failure_conflict_pilot_protocol_plan,
+        failure_conflict_cache_ablation_pilot_protocol_plan,
         shared_prefix_support_pilot_protocol_plan,
     )
     from tools.prepare_cognition_cycle_cohort import (
         audit_boolean_procedure_cycle_roster, audit_cycle_seed_cohort)
 
-    if pilot_mode not in {"failure_conflict", "fail_fast_support",
-            "shared_prefix_support"}:
+    if pilot_mode not in {"failure_conflict", "failure_conflict_cache_ablation",
+            "fail_fast_support", "shared_prefix_support"}:
         raise CognitionCycleLifecycleError(
             "cycle_supervisor_native_search_pilot_mode_invalid")
+    cache_ablation = pilot_mode == "failure_conflict_cache_ablation"
     fail_fast = pilot_mode == "fail_fast_support"
     shared_prefix = pilot_mode == "shared_prefix_support"
     support_pilot = fail_fast or shared_prefix
@@ -5174,24 +5270,33 @@ def _run_no_library_search_control_pilot(*, pilot_mode: str,
         else FAILURE_CONFLICT_PILOT_DEPTHS_BY_GENERATION)
     plan_function = (shared_prefix_support_pilot_protocol_plan
         if shared_prefix else fail_fast_support_pilot_protocol_plan
-        if fail_fast else failure_conflict_pilot_protocol_plan)
-    close_version = "v5" if shared_prefix else "v4" if fail_fast else "v3"
-    pilot_stem = ("shared_prefix_support" if shared_prefix else
+        if fail_fast else failure_conflict_cache_ablation_pilot_protocol_plan
+        if cache_ablation else failure_conflict_pilot_protocol_plan)
+    close_version = ("v6" if cache_ablation else "v5" if shared_prefix
+        else "v4" if fail_fast else "v3")
+    pilot_stem = ("failure_conflict_cache_ablation" if cache_ablation else
+        "shared_prefix_support" if shared_prefix else
         "fail_fast_support" if fail_fast else "failure_conflict")
-    pilot_slug = ("shared-prefix-support" if shared_prefix else
+    pilot_slug = ("fc-cache-v6" if cache_ablation else
+        "shared-prefix-support" if shared_prefix else
         "fail-fast-support" if fail_fast else "failure-conflict")
-    freeze_action = ("prepare_shared_prefix_support_pilot" if shared_prefix else
+    freeze_action = ("prepare_failure_conflict_cache_ablation_pilot"
+        if cache_ablation else "prepare_shared_prefix_support_pilot" if shared_prefix else
         "prepare_fail_fast_support_pilot" if fail_fast else
         "prepare_failure_conflict_pilot")
     freeze_schema = (
         "sentientos.boolean_procedure_cycle_shared_prefix_support_freeze:v1"
         if shared_prefix else
+        "sentientos.boolean_procedure_cycle_failure_conflict_cache_ablation_freeze:v1"
+        if cache_ablation else
         "sentientos.boolean_procedure_cycle_fail_fast_support_freeze:v1"
         if fail_fast else
         "sentientos.boolean_procedure_cycle_failure_conflict_freeze:v1")
     freeze_summary_schema = (
         "sentientos.native_shared_prefix_support_pilot_freeze_summary:v1"
         if shared_prefix else
+        "sentientos.native_failure_conflict_cache_ablation_freeze_summary:v1"
+        if cache_ablation else
         "sentientos.native_fail_fast_support_pilot_freeze_summary:v1"
         if fail_fast else
         "sentientos.native_failure_conflict_pilot_freeze_summary:v1")
@@ -5203,6 +5308,31 @@ def _run_no_library_search_control_pilot(*, pilot_mode: str,
     runtime.ensure_run_namespace()
     root = runtime.repository_root
     plan = plan_function(repository_root=root)
+    progress_callback = None
+    if isinstance(runtime, CycleLifecycleRuntime):
+        from tools.cognition_cycle_public_progress import (
+            publish_progress, read_public_progress)
+        progress_started_at_unix_ns = time.time_ns()
+        previous_progress = read_public_progress()
+        if (previous_progress is not None
+                and previous_progress.get("run_id") == cycle_run_id()
+                and previous_progress.get("status") == "running"):
+            progress_started_at_unix_ns = previous_progress[
+                "started_at_unix_ns"]
+
+        def _publish_native_progress(generation_index: int | None,
+                arm_condition: str | None, completed: int, target_count: int,
+                transition: str, status: str = "running") -> None:
+            publish_progress(status=status,
+                started_at_unix_ns=progress_started_at_unix_ns,
+                generation_index=generation_index,
+                arm_condition=arm_condition,
+                completed_targets_in_arm=completed,
+                target_count_in_arm=target_count,
+                last_successful_stage_transition=transition)
+
+        progress_callback = _publish_native_progress
+        progress_callback(None, None, 0, 0, "lifecycle_started")
     lifecycle_stages = (
         f"{pilot_stem}_preflight_passed",
         f"{pilot_stem}_cohort_frozen",
@@ -5222,7 +5352,8 @@ def _run_no_library_search_control_pilot(*, pilot_mode: str,
 
     preflight = runtime.run_os_boundary_preflight(**(
         {"shared_prefix_support_pilot": True} if shared_prefix else
-        {"fail_fast_support_pilot": True} if support_pilot else
+        {"fail_fast_support_pilot": True} if fail_fast else
+        {"failure_conflict_cache_ablation_pilot": True} if cache_ablation else
         {"failure_conflict_pilot": True}))
     if preflight.get("protocol_digest") != plan["protocol_digest"]:
         raise CognitionCycleLifecycleError(
@@ -5230,6 +5361,9 @@ def _run_no_library_search_control_pilot(*, pilot_mode: str,
     checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
         stage=f"{pilot_stem}_preflight_passed", evidence=preflight,
         process_measurements=[])
+    if progress_callback is not None:
+        progress_callback(None, None, 0, 0,
+            f"{pilot_stem}_preflight_passed")
 
     key_identity, key_measurement = runtime.oracle_public_identity()
     if (not isinstance(key_identity, Mapping)
@@ -5295,6 +5429,8 @@ def _run_no_library_search_control_pilot(*, pilot_mode: str,
             or freeze.get("authority") is not False
             or freeze.get("implementation_file_digests")
                 != plan["implementation_file_digests"]
+            or (cache_ablation and freeze.get("orchestration_file_digests")
+                != plan.get("orchestration_file_digests"))
             or freeze.get("scorer_software_digest")
                 != plan["scorer_software_digest"]
             or cohort.get("cycle_design_digest")
@@ -5333,6 +5469,9 @@ def _run_no_library_search_control_pilot(*, pilot_mode: str,
     checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
         stage=f"{pilot_stem}_cohort_frozen", evidence=freeze_evidence,
         process_measurements=setup_costs)
+    if progress_callback is not None:
+        progress_callback(None, None, 0, 0,
+            f"{pilot_stem}_cohort_frozen")
 
     generation_summaries: list[dict[str, Any]] = []
     for generation_index in range(3):
@@ -5345,7 +5484,8 @@ def _run_no_library_search_control_pilot(*, pilot_mode: str,
                 scorer_software_digest=plan["scorer_software_digest"],
                 signing_key_id=signing_key_id, oracle_public_key=public_key,
                 request_prefix=f"{pilot_slug}-{close_version}",
-                treatment_version=close_version))
+                treatment_version=close_version,
+                progress_callback=progress_callback))
         public_summary = _treatment_generation_public_summary(
             packet=close_packet, task_results=task_results,
             shared_close_process_cost=close_cost,
@@ -5354,6 +5494,9 @@ def _run_no_library_search_control_pilot(*, pilot_mode: str,
         checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
             stage=f"generation_{generation_index}_closed",
             evidence=public_summary, process_measurements=generation_costs)
+        if progress_callback is not None:
+            progress_callback(generation_index, None, 0, 0,
+                f"generation_{generation_index}_closed")
 
     reduced = {"schema_version":
             f"sentientos.native_{pilot_stem}_pilot_lifecycle_result:v1",
@@ -5371,6 +5514,9 @@ def _run_no_library_search_control_pilot(*, pilot_mode: str,
     checkpoint = _record_lifecycle_stage(checkpoint=checkpoint,
         stage="lifecycle_reduced", evidence=reduced,
         process_measurements=[])
+    if progress_callback is not None:
+        progress_callback(None, None, 0, 0, "lifecycle_completed",
+            status="completed")
     return {**reduced, "checkpoint_digest": checkpoint["state_digest"],
         "completed_stages": list(checkpoint["completed_stages"])}
 
@@ -5380,6 +5526,15 @@ def run_failure_conflict_pilot_lifecycle(*,
         runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
     """Run or resume the frozen three-generation failure-conflict pilot."""
     return _run_no_library_search_control_pilot(pilot_mode="failure_conflict",
+        repository_root=repository_root, runtime=runtime)
+
+
+def run_failure_conflict_cache_ablation_pilot_lifecycle(*,
+        repository_root: str | Path | None = None,
+        runtime: CycleLifecycleRuntime | None = None) -> dict[str, Any]:
+    """Run or resume the frozen V6 cached versus uncached CPU pilot."""
+    return _run_no_library_search_control_pilot(
+        pilot_mode="failure_conflict_cache_ablation",
         repository_root=repository_root, runtime=runtime)
 
 
@@ -5430,6 +5585,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="add primitive, static-seed, and cumulative-procedure arms")
     parser.add_argument("--failure-conflict-pilot", action="store_true",
         help="run the fixed, fresh 3-generation native failure-conflict pilot")
+    parser.add_argument("--failure-conflict-cache-ablation-pilot",
+        action="store_true",
+        help="run the fixed three-arm failure-conflict cache ablation")
     parser.add_argument("--fail-fast-support-pilot", action="store_true",
         help="run the fixed, fresh 3-generation native fail-fast support pilot")
     parser.add_argument("--shared-prefix-support-pilot", action="store_true",
@@ -5437,9 +5595,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             "prefix CPU pilot"))
     args = parser.parse_args(argv)
     try:
-        if (args.failure_conflict_pilot or args.fail_fast_support_pilot
-                or args.shared_prefix_support_pilot):
+        if (args.failure_conflict_pilot
+                or args.failure_conflict_cache_ablation_pilot
+                or args.fail_fast_support_pilot or args.shared_prefix_support_pilot):
             if sum((args.failure_conflict_pilot,
+                    args.failure_conflict_cache_ablation_pilot,
                     args.fail_fast_support_pilot,
                     args.shared_prefix_support_pilot)) > 1:
                 parser.error("choose only one native search pilot")
@@ -5454,6 +5614,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 parser.error("native search pilots use their frozen protocol options")
             run_pilot = (run_shared_prefix_support_pilot_lifecycle
                 if args.shared_prefix_support_pilot else
+                run_failure_conflict_cache_ablation_pilot_lifecycle
+                if args.failure_conflict_cache_ablation_pilot else
                 run_fail_fast_support_pilot_lifecycle
                 if args.fail_fast_support_pilot else
                 run_failure_conflict_pilot_lifecycle)

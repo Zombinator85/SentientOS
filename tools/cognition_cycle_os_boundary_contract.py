@@ -39,6 +39,13 @@ FAILURE_CONFLICT_V3_ARMS = {
     "failure_conflict": "fail-conflict-v3",
 }
 
+# Cache-on and cache-off use separate worker identities and state for the V6
+# matched ablation; neither can read custodian material.
+FAILURE_CONFLICT_CACHE_V6_ARMS = {
+    "failure_conflict_cached": "fail-conflict-cache-v6",
+    "failure_conflict_uncached": "fail-conflict-uncached-v6",
+}
+
 # The fail-fast baseline gets a separate least-privilege identity, request
 # inbox, response channel, and learner state from the full-row primitive arm.
 FAIL_FAST_V4_ARMS = {

@@ -122,6 +122,9 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
         "prepare_failure_conflict_pilot": {"action",
             "cycle_design_digest", "seed_design_digest", "protocol_digest",
             "signing_key_id"},
+        "prepare_failure_conflict_cache_ablation_pilot": {"action",
+            "cycle_design_digest", "seed_design_digest", "protocol_digest",
+            "signing_key_id"},
         "prepare_fail_fast_support_pilot": {"action",
             "cycle_design_digest", "seed_design_digest", "protocol_digest",
             "signing_key_id"},
@@ -171,6 +174,8 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
             "protocol_digest"),
         "prepare_failure_conflict_pilot": ("cycle_design_digest",
             "seed_design_digest", "protocol_digest"),
+        "prepare_failure_conflict_cache_ablation_pilot": (
+            "cycle_design_digest", "seed_design_digest", "protocol_digest"),
         "prepare_fail_fast_support_pilot": ("cycle_design_digest",
             "seed_design_digest", "protocol_digest"),
         "prepare_shared_prefix_support_pilot": ("cycle_design_digest",
@@ -184,6 +189,7 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
             "prepare_binary_history_baseline",
             "prepare_native_query_policy_pilot",
             "prepare_failure_conflict_pilot",
+            "prepare_failure_conflict_cache_ablation_pilot",
             "prepare_fail_fast_support_pilot",
             "prepare_shared_prefix_support_pilot"}:
         if (not isinstance(request.get("signing_key_id"), str)
@@ -203,6 +209,19 @@ def _check_request(*, request: Mapping[str, Any]) -> str:
                     != plan["seed_design_digest"]):
             raise CognitionCycleCustodianActionError(
                 "cycle_custodian_failure_conflict_protocol_digest_mismatch")
+    if action == "prepare_failure_conflict_cache_ablation_pilot":
+        from tools.prepare_cognition_cycle_frozen_cohorts import (
+            failure_conflict_cache_ablation_pilot_protocol_plan,
+        )
+        plan = failure_conflict_cache_ablation_pilot_protocol_plan(
+            repository_root=Path(__file__).resolve().parents[1])
+        if (request["protocol_digest"] != plan["protocol_digest"]
+                or request["cycle_design_digest"]
+                    != plan["cycle_design_digest"]
+                or request["seed_design_digest"]
+                    != plan["seed_design_digest"]):
+            raise CognitionCycleCustodianActionError(
+                "cycle_custodian_failure_conflict_cache_ablation_protocol_digest_mismatch")
     if action == "prepare_fail_fast_support_pilot":
         from tools.prepare_cognition_cycle_frozen_cohorts import (
             fail_fast_support_pilot_protocol_plan,
@@ -903,6 +922,15 @@ def _execute(*, request: Mapping[str, Any], action: str) -> dict[str, Any]:
                 "binary-history-baseline-bundle.json"))
     if action == "prepare_native_query_policy_pilot":
         return _prepare_native_query_policy_pilot(request=request)
+    if action == "prepare_failure_conflict_cache_ablation_pilot":
+        from tools.prepare_cognition_cycle_frozen_cohorts import (
+            prepare_and_freeze_failure_conflict_cache_ablation_pilot,
+        )
+        return prepare_and_freeze_failure_conflict_cache_ablation_pilot(
+            cycle_design_digest=request["cycle_design_digest"],
+            seed_design_digest=request["seed_design_digest"],
+            protocol_digest=request["protocol_digest"],
+            signing_key_id=request["signing_key_id"])
     if action == "prepare_failure_conflict_pilot":
         from tools.prepare_cognition_cycle_frozen_cohorts import (
             prepare_and_freeze_failure_conflict_pilot,

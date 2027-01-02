@@ -16,6 +16,7 @@ from tools.boolean_procedure_cycle_treatment_binding import (
     TREATMENT_BINDING_SCHEMA_V3,
     TREATMENT_BINDING_SCHEMA_V4,
     TREATMENT_BINDING_SCHEMA_V5,
+    TREATMENT_BINDING_SCHEMA_V6,
     TREATMENT_BINDING_SCHEMA_V2,
     build_cycle_treatment_binding,
     create_cycle_treatment_attestation,
@@ -471,6 +472,42 @@ def test_v3_failure_conflict_arm_is_bound_and_reports_search_control_work():
     assert pending["pending_candidate"]["failure_conflict_work"] == proposal[
         "failure_conflict_work"]
 
+
+
+
+@pytest.mark.parametrize("treatment_id,expected_cache", [
+    ("failure_conflict_cached", True),
+    ("failure_conflict_uncached", False),
+])
+def test_v6_failure_conflict_cache_arms_report_exact_cache_mode(
+        treatment_id, expected_cache):
+    release = _text_release()
+    binding, attestation, public = _signed_binding(
+        treatment_id, release=release,
+        schema_version=TREATMENT_BINDING_SCHEMA_V6)
+    proposal = propose_treatment_candidate(
+        treatment_binding=binding, treatment_attestation=attestation,
+        public_key=public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release,
+        max_candidate_evaluations=100)
+    work = proposal["failure_conflict_work"]
+    assert work["noop_cache_enabled"] is expected_cache
+    if expected_cache:
+        assert work["noop_cache_capacity"] > 0
+        assert work["noop_cache_hits"] + work["noop_cache_misses"] == work[
+            "applicability_checks"]
+    else:
+        assert work["noop_cache_capacity"] == 0
+        assert work["noop_cache_entries"] == 0
+        assert work["noop_cache_hits"] == 0
+        assert work["noop_cache_misses"] == 0
+        assert work["noop_cache_capacity_bypasses"] == 0
+    state = new_cycle_treatment_state(
+        treatment_binding=binding, treatment_attestation=attestation,
+        public_key=public, scorer_software_digest=SCORER_DIGEST,
+        signing_key_id=KEY_ID, acquisition_release=release)
+    pending = record_treatment_proposal(state=state, proposal=proposal)
+    assert pending["pending_candidate"]["failure_conflict_work"] == work
 
 def test_v4_fail_fast_arm_is_signed_and_costs_executed_support_rows():
     release = _text_release()
