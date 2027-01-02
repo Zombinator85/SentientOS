@@ -5490,6 +5490,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(result, sort_keys=True, separators=(",", ":")))
         return 0
     except (CognitionCycleLifecycleError, OSError, ValueError) as exc:
+        try:
+            from tools.cognition_cycle_public_progress import (
+                publish_failed_progress,
+            )
+
+            publish_failed_progress()
+        except (OSError, ValueError):
+            # Progress is operational-only and must not mask the lifecycle error.
+            pass
         print(_public_lifecycle_error_message(str(exc)), file=sys.stderr)
         return 2
 
