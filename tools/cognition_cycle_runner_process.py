@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from tools.cognition_cycle_os_boundary_contract import (
+    FAILURE_CONFLICT_CACHE_V6_ARMS,
     FAILURE_CONFLICT_V3_ARMS,
     FAIL_FAST_V4_ARMS,
     PROCEDURE_HISTORY_V2_ARMS,
@@ -49,6 +50,7 @@ _TREATMENT_SLUGS = {
     "stitch_abstraction": "treat-stitch",
     **PROCEDURE_HISTORY_V2_ARMS,
     **FAILURE_CONFLICT_V3_ARMS,
+    **FAILURE_CONFLICT_CACHE_V6_ARMS,
     **FAIL_FAST_V4_ARMS,
     **SHARED_PREFIX_V5_ARMS,
 }
