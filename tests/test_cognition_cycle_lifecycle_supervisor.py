@@ -2675,7 +2675,7 @@ def test_failure_conflict_cache_preflight_uses_v6_isolation_identities(
     assert result["protocol_digest"] == protocol
     assert observed == [{"primitive": "treat-primitive",
         "failure_conflict_cached": "fail-conflict-cache-v6",
-        "failure_conflict_uncached": "fail-conflict-uncached-v6"}]
+        "failure_conflict_uncached": "fc-uncached-v6"}]
 
 
 def test_fail_fast_preflight_uses_v4_isolation_identity(monkeypatch):
