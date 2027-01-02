@@ -8,6 +8,9 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import tools.boolean_procedure_cycle_treatment_runner as treatment_runner
+from tools.run_boolean_procedure_cycle_treatment_runner import (
+    _SLUGS as TREATMENT_PROCESS_SLUGS,
+)
 from tools.boolean_procedure_cycle_library import (
     _SELECTION_RULE,
     _SELECTION_RULE_V2,
@@ -50,6 +53,16 @@ from tools.stitch_procedure_template import build_text_rewrite_template
 SOURCE_ARCHIVE_DIGEST = "sha256:" + "d" * 64
 SCORER_DIGEST = "sha256:" + "e" * 64
 KEY_ID = "cycle-oracle-test"
+
+
+@pytest.mark.no_legacy_skip
+@pytest.mark.parametrize(("treatment_id", "slug"), [
+    ("failure_conflict_cached", "fail-conflict-cache-v6"),
+    ("failure_conflict_uncached", "fc-uncached-v6"),
+])
+def test_v6_treatment_process_accepts_provisioned_runner_identity(
+        treatment_id: str, slug: str):
+    assert TREATMENT_PROCESS_SLUGS[treatment_id] == slug
 
 
 def _digest(value):
