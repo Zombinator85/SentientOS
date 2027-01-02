@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from tools.boolean_procedure_cycle_treatment_binding import (
+    FAILURE_CONFLICT_TREATMENT_IDS,
     verify_cycle_treatment_attestation,
     verify_cycle_treatment_binding,
 )
@@ -299,7 +300,7 @@ def run_treatment_request(*, request_name: str) -> dict[str, Any]:
                 "candidate_evaluations": pending["candidate_evaluations"],
                 "candidate_example_evaluations": pending[
                     "candidate_example_evaluations"]}
-            if treatment_id == "failure_conflict":
+            if treatment_id in FAILURE_CONFLICT_TREATMENT_IDS:
                 proposal["failure_conflict_work"] = pending[
                     "failure_conflict_work"]
             if treatment_id == "shared_prefix":
@@ -319,7 +320,7 @@ def run_treatment_request(*, request_name: str) -> dict[str, Any]:
             "candidate_evaluations": proposal["candidate_evaluations"],
             "candidate_example_evaluations": proposal[
                 "candidate_example_evaluations"], "authority": False}
-        if treatment_id == "failure_conflict":
+        if treatment_id in FAILURE_CONFLICT_TREATMENT_IDS:
             output["failure_conflict_work"] = proposal[
                 "failure_conflict_work"]
         if treatment_id == "shared_prefix":
